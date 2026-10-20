@@ -96,4 +96,14 @@ spec, plan and metadata travel with each archived directory.
 
 ## Active Tracks
 
-*(None. The §8.4 set is complete.)*
+Seven tracks from the 2026-10-20 scan (`SCAN_REPORT_Dfs_20261020.md`), in
+execution order. `conductor/tracks.md` carries the rank table and the ordering
+rationale.
+
+1. **Gates that measure nothing** — every gate inspects a real input and covers the shipped package
+2. **Case bundle hardening** — a received bundle cannot read outside its case or lose audit records
+3. **Evidence integrity the report can defend** — tampering makes the custody verdict fail
+4. **Truncation and failure must not read as empty** — bounded or failed acquisition never publishes `empty`
+5. **Exploitation claims that match what happened** — success requires evidence; simulations are labelled
+6. **The interface stops claiming** — every GUI action that reports an effect performs it
+7. **Surface parity for custody artifacts** — two custody actions produce one kind of registered artifact

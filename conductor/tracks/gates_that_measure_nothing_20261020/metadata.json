@@ -1,0 +1,9 @@
+{
+  "track_id": "gates_that_measure_nothing_20261020",
+  "type": "refactor",
+  "status": "in_progress",
+  "created_at": "2026-10-20T21:29:42Z",
+  "updated_at": "2026-10-20T21:29:42Z",
+  "description": "Every gate inspects at least one real input and covers the shipped package",
+  "notes": "Initialized via conductor-new-track skill."
+}

@@ -2,16 +2,35 @@
 
 This file tracks all major development tracks for the project. Each track has its own detailed plan and specification in its respective folder under `conductor/tracks/` (active) or `conductor/archive/` (archived).
 
-All eight tracks below were derived from the Project X-Ray scan report
-(`SCAN_REPORT_Dfs_20261016.md`, §8.4 ranked options and §9 handoff). **The rank
-order is the execution order** — the ranking is impact ÷ (effort × risk), and the
-ordering rationale is in report §8.4.
+Two scan sets are recorded here. The eight tracks from the first Project X-Ray
+scan (`SCAN_REPORT_Dfs_20261016.md`, §8.4) are archived and verified below. The
+seven tracks from the second scan (`SCAN_REPORT_Dfs_20261020.md`, §8.4) are
+active. **The rank order is the execution order** — the ranking is
+impact ÷ (effort × risk), and the ordering rationale is in report §8.4.
 
 ---
 
 ## Active Tracks
 
-*(None. The §8.4 set is complete — every track is archived and verified below.)*
+All seven were scaffolded 2026-10-20 from `SCAN_REPORT_Dfs_20261020.md`. Each
+directory carries the report's evidence, the acceptance commands and a phased
+plan with a manual-verification checkpoint per phase.
+
+| Rank | Track | Type | Findings | Phases |
+|------|-------|------|----------|--------|
+| 1 | [Gates that measure nothing](./tracks/gates_that_measure_nothing_20261020/) | refactor | F-13, F-14, F-15 | 2 |
+| 2 | [Case bundle hardening](./tracks/case_bundle_hardening_20261020/) | bugfix | F-4, F-17 | 2 |
+| 3 | [Evidence integrity the report can defend](./tracks/evidence_integrity_the_report_can_defend_20261020/) | bugfix | F-1, F-2, F-3 | 3 |
+| 4 | [Truncation and failure must not read as empty](./tracks/truncation_and_failure_must_not_read_as_empty_20261020/) | bugfix | F-5, F-6 | 2 |
+| 5 | [Exploitation claims that match what happened](./tracks/exploitation_claims_that_match_what_happened_20261020/) | bugfix | F-7, F-8, F-9 | 3 |
+| 6 | [The interface stops claiming](./tracks/the_interface_stops_claiming_20261020/) | bugfix | F-10, F-11, F-12 | 3 |
+| 7 | [Surface parity for custody artifacts](./tracks/surface_parity_for_custody_artifacts_20261020/) | bugfix | F-16 | 1 |
+
+**Execution order: 1 → 3 → 4 → 5 → 2 → 6 → 7.** Gates first (cheap, and they
+guard every later change); integrity before any report work, because a report
+built on a circular verdict encodes the defect; status-truthfulness before
+exploit claims, since the exploit paths reuse the same result types; the bundle
+before the UI, because the bundle is what the UI exports; parity last.
 
 ---
 

@@ -535,9 +535,11 @@ executed for this report.
 from dfs.core._case_common import create_case_workspace
 from dfs.core._case_artifacts import register_case_artifact
 from dfs.core._case_reporting import case_integrity_report
+
 d = pathlib.Path(tempfile.mkdtemp()) / "case"
 create_case_workspace(case_dir=d, case_id="C-1", examiner="ex", title="t")
-f = d / "evidence" / "dump.bin"; f.write_bytes(b"original evidence bytes")
+f = d / "evidence" / "dump.bin"
+f.write_bytes(b"original evidence bytes")
 register_case_artifact(case_dir=d, path=f, category="evidence", source_command="pull")
 f.write_bytes(b"tampered evidence bytes")
 s = case_integrity_report(d)["summary"]
@@ -551,6 +553,7 @@ Observed: `1 verified`.
 ```python
 # 500 x assets/fN.txt = "hello world", then assets/zzz_last.txt = "key=AKIAIOSFODNN7EXAMPLE"
 from dfs.modules.apk.secrets import scan_archive_with_status
+
 r = scan_archive_with_status(apk)
 print(r.status.value, len(r.matches), len(r.acquisition_errors))
 ```
@@ -561,7 +564,8 @@ Observed: `empty 0 0`.
 
 ```python
 from dfs.modules.network.parser import analyze_pcap
-print(sorted(analyze_pcap(p)))   # p contains b"not a capture"
+
+print(sorted(analyze_pcap(p)))  # p contains b"not a capture"
 ```
 
 Observed: `['connections','dns','hosts','http','pcap','protocols','texts','tls','top_ports','total_packets']` — no status field.

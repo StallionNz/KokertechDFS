@@ -1,0 +1,9 @@
+{
+  "track_id": "evidence_integrity_the_report_can_defend_20261020",
+  "type": "bugfix",
+  "status": "in_progress",
+  "created_at": "2026-10-20T21:29:43Z",
+  "updated_at": "2026-10-20T21:29:43Z",
+  "description": "Tampering makes the custody verdict fail",
+  "notes": "Initialized via conductor-new-track skill."
+}

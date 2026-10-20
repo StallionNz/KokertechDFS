@@ -1,0 +1,9 @@
+{
+  "track_id": "truncation_and_failure_must_not_read_as_empty_20261020",
+  "type": "bugfix",
+  "status": "in_progress",
+  "created_at": "2026-10-20T21:29:43Z",
+  "updated_at": "2026-10-20T21:29:43Z",
+  "description": "A bounded or failed acquisition publishes failed or partial, never empty",
+  "notes": "Initialized via conductor-new-track skill."
+}
