@@ -61,7 +61,8 @@ F-6, then the track's documentation.
 | R4, well-formed capture | scapy-written 4-packet pcap | `status="ok"`, `error=None`, `total_packets >= 4` |
 | R4, valid but empty | header-only pcap | `status="empty"`, `error=None` — distinguishable from the failure above |
 | R4 reaches storage | `summarize_pcap` / `extract_api_endpoints_from_pcap` on a broken file | both carry `status="failed"`; the summary also carries an `acquisition_errors` entry |
-| Product property | `build_report_context(artifacts=…)` for either result | acquisition `partial` with the source named, and the "Acquisition is incomplete" highlight — for both the truncated APK scan and the failed capture |
+| Product property, payload | `build_report_context(artifacts=…)` for either result | acquisition `partial` with the source named, and the "Acquisition is incomplete" highlight — for both the truncated APK scan and the failed capture |
+| Product property, stored artifact | case with a registered `network-analysis` artifact built by `summarize_pcap`, executive report rendered | acquisition `partial: 1 source unreadable`, the section's detail names `bad.pcap`, and the rendered report carries the "Acquisition is incomplete" highlight (see deviation 4 — this did **not** work on the first attempt) |
 | Whole gate | `pytest -q` (entire tree) | exit **0** |
 | Lint, types | `ruff check`, `ruff format --check`, `ty check` | exit **0** each (617 files) |
 
@@ -94,6 +95,21 @@ While threading the analysis through, `summarize_pcap` stopped parsing the same
 file twice (`extract_api_endpoints_from_pcap` now accepts the analysis the
 caller already has), so the stored summary and the discovery cannot disagree and
 the capture is read once instead of twice.
+
+### Deviation 4 — the report-level check caught a gap the unit tests missed
+
+The first version of the report test passed `summarize_pcap`'s output straight
+into `build_report_context(artifacts=…)`, which the acquisition scan walks. The
+real path is different: the summary is stored as a registered
+`network-analysis` artifact and rendered through `_traffic_analysis_payload`,
+and `summarize_acquisition` was only given `{artifacts, evidence}` — so the
+context rendered `status: failed` in the traffic section while the acquisition
+summary still said `complete`, with no highlight and no detail line. Caught by
+building a real case and rendering the executive report, not by the unit tests.
+The acquisition payload now also carries `traffic_analyses` and `apk_analyses`,
+and `test_a_registered_analysis_of_a_failed_capture_marks_the_report_partial`
+pins the registered-artifact path (acquisition `partial`, section `high`, detail
+naming the capture).
 
 ### Out of scope, unchanged
 

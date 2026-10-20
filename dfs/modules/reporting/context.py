@@ -88,9 +88,25 @@ def build_report_context(
             f"Report payload includes {row_count} top-level artifact row(s) for review."
         )
 
-    # Acquisition completeness (scan finding F-4): a source that could not be read
-    # has to appear here, or a partly-read case exports as a clean result.
-    acquisition = summarize_acquisition({"artifacts": artifacts, "evidence": evidence_inventory})
+    runtime_session_replays = (
+        _runtime_session_replays(case_dir, manifest) if case_dir and manifest else []
+    )
+    traffic_analyses, traffic_captures, traffic_summary = _traffic_sections(evidence_inventory)
+    apk_analyses = _apk_analyses(evidence_inventory)
+
+    # Acquisition completeness (scan findings F-4, F-6): a source that could not be
+    # read has to appear here, or a partly-read case exports as a clean result.
+    # The analyses are part of the walked payload because a capture whose parse
+    # failed is recorded there, not in the artifact rows: registered network
+    # analyses and APK scans carry the outcome of the read that produced them.
+    acquisition = summarize_acquisition(
+        {
+            "artifacts": artifacts,
+            "evidence": evidence_inventory,
+            "traffic_analyses": traffic_analyses,
+            "apk_analyses": apk_analyses,
+        }
+    )
     acquisition_section = {
         "title": "Acquisition completeness",
         "summary": acquisition["summary"] or "All examined sources were read.",
@@ -116,12 +132,6 @@ def build_report_context(
             f"Partial acquisition: {acquisition['failed_count']} source(s) unreadable; "
             "treat the affected sections as incomplete."
         )
-
-    runtime_session_replays = (
-        _runtime_session_replays(case_dir, manifest) if case_dir and manifest else []
-    )
-    traffic_analyses, traffic_captures, traffic_summary = _traffic_sections(evidence_inventory)
-    apk_analyses = _apk_analyses(evidence_inventory)
 
     return {
         "case_id": resolved_case_id,

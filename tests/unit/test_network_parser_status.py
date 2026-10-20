@@ -57,6 +57,51 @@ def test_the_stored_summary_carries_the_failed_parse(tmp_path: pathlib.Path) -> 
     )
 
 
+def test_a_registered_analysis_of_a_failed_capture_marks_the_report_partial(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The stored payload the report actually reads, not the parser's return value.
+
+    ``summarize_pcap`` output is what a case stores as a ``network-analysis``
+    artifact, and the report renders it through ``_traffic_analysis_payload``.
+    Carrying ``status`` there is not enough: the acquisition summary has to walk
+    the traffic analyses too, or the report says ``complete`` while the section
+    it renders says ``failed``.
+    """
+    import json
+
+    from dfs.core._case_artifacts import register_case_artifact
+    from dfs.core._case_common import create_case_workspace
+    from dfs.modules.network.api_discovery import summarize_pcap
+    from dfs.modules.reporting.context import build_report_context
+
+    case_dir = tmp_path / "case"
+    create_case_workspace(case_dir=case_dir, case_id="C-NET", examiner="ex", title="t")
+    broken = tmp_path / "not-a-capture.pcap"
+    broken.write_bytes(b"not a capture")
+    analysis = case_dir / "derived" / "network-analysis.json"
+    analysis.write_text(json.dumps(summarize_pcap(broken)), encoding="utf-8")
+    register_case_artifact(
+        case_dir=case_dir,
+        path=analysis,
+        category="network-analysis",
+        source_command="network analyze",
+    )
+
+    context = build_report_context(case_id="C-NET", artifacts=[], case_dir=case_dir)
+
+    assert [item["status"] for item in context["traffic_analyses"]] == ["failed"]
+    assert context["acquisition"]["status"] == "partial"
+    assert any(
+        "not-a-capture.pcap" in failure["source"] for failure in context["acquisition"]["failures"]
+    )
+    section = next(
+        item for item in context["report_sections"] if item["title"] == "Acquisition completeness"
+    )
+    assert section["status"] == "high"
+    assert any("not-a-capture.pcap" in detail for detail in section["details"])
+
+
 def test_a_well_formed_capture_reports_ok(tmp_path: pathlib.Path) -> None:
     pytest.importorskip("scapy.all")
     from scapy.all import DNS, DNSQR, IP, UDP, PcapWriter

@@ -329,10 +329,13 @@ completes (see `conductor/workflow.md`).
   `total_packets: None` with no status key (F-6). It now returns `status`
   (`ok`/`empty`/`failed`) and `error` beside the existing keys, and
   `summarize_pcap` / `extract_api_endpoints_from_pcap` carry both into the
-  stored analysis, which the report turns into an acquisition failure — a
-  failed capture now marks the report's acquisition as partial instead of
-  rendering as a capture with no traffic. `summarize_pcap` also parses each
-  capture once instead of twice.
+  stored analysis, which the report turns into an acquisition failure. The
+  report's acquisition summary now also walks the traffic and APK analyses it
+  renders: without that it printed `complete` for a case whose registered
+  `network-analysis` artifact said `failed`, so the section and the summary
+  disagreed. A failed capture now marks the report as partial, names the file in
+  the acquisition section, and raises the "Acquisition is incomplete" highlight.
+  `summarize_pcap` also parses each capture once instead of twice.
 - An integrity report no longer reads the whole case twice. It built the
   evidence inventory for the verdict, then the chain-of-custody items rebuilt
   the same inventory, so every artifact was hashed twice per report; an
