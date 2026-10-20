@@ -1725,7 +1725,6 @@ def _prepare_context(context: dict[str, Any]) -> dict[str, Any]:
             prepared.get("evidence_inventory"),
         )
     )
-    prepared.update(_report_version_stamp(prepared))
     # Computed from the raw inventory (before anchoring caps it for the table)
     # so the dependency tree represents every registered artifact.
     prepared["evidence_chain"] = _evidence_chain(
@@ -1751,6 +1750,10 @@ def _prepare_context(context: dict[str, Any]) -> dict[str, Any]:
     prepared["recommendations"] = _recommendations(
         prepared.get("artifacts"), prepared.get("integrity")
     )
+    # Stamped after the conclusions exist, so the digest covers them too (scan
+    # F-2). Nothing between here and here reads the hash, and the template only
+    # reads it at render time.
+    prepared.update(_report_version_stamp(prepared))
     export_data = prepared.get("report_export_data")
     if export_data is None:
         comparison = prepared.get("comparison")
@@ -1903,25 +1906,75 @@ def _category_distribution(rows: Any, inventory: Any = None) -> list[dict[str, A
     return bars
 
 
+#: Row keys the renderer adds after reading the case: navigation anchors, child
+#: links derived from the inventory, and display projections of fields already
+#: in the row. Hashing them would add nothing an examiner could not recompute
+#: from the evidence, and would make the fingerprint change whenever the
+#: presentation does.
+_RENDER_DERIVED_ROW_KEYS = frozenset(
+    {
+        "detail_anchor",
+        "child_artifact_ids",
+        "anchors",
+        "verification_status",
+        "verification_class",
+        "sha256_short",
+        "sha256_title",
+    }
+)
+
+
+def _digest_rows(rows: Any) -> list[Any]:
+    """Return *rows* with renderer-only decoration removed, for hashing."""
+    if not isinstance(rows, list):
+        return []
+    return [
+        {key: value for key, value in row.items() if key not in _RENDER_DERIVED_ROW_KEYS}
+        if isinstance(row, Mapping)
+        else row
+        for row in rows
+    ]
+
+
 def _report_version_stamp(context: dict[str, Any]) -> dict[str, Any]:
     """Build the report audit stamp: version, content hash, and generated-at.
 
     The content hash is a SHA-256 digest over the stable JSON serialization of
-    the report's evidence-bearing data (case id, artifacts, evidence
-    inventory, integrity summary) so identical inputs always produce the same
-    fingerprint — an examiner can re-run the report and detect any payload
-    drift. Render-only decoration (timestamps, titles) is excluded.
+    the report's evidence-bearing data *and* the conclusions written on top of
+    it: case id, artifacts, evidence inventory, integrity summary, the report
+    sections, the rendered timeline, the job and runtime-session outcomes, and
+    the recommendations. Identical inputs always produce the same fingerprint,
+    so an examiner can re-run the report and detect any payload drift.
+
+    The conclusions are in the digest because they used to be outside it (scan
+    F-2): only the inventory was hashed, so a report whose recommendations or
+    sections had been rewritten still carried a matching fingerprint while the
+    docstring claimed to cover "the report's evidence-bearing data". A digest
+    that skips what the report concludes is a hash of the inputs to a claim, not
+    of the claim. Render-only decoration (generated-at, titles, CSS, anchors) is
+    still excluded.
     """
     try:
         from dfs import __version__ as report_version
     except ImportError:
         report_version = "unknown"
+    case_summary = context.get("case_summary") or {}
     hash_payload = _json_safe(
         {
             "case_id": context.get("case_id"),
-            "artifacts": context.get("artifacts") or [],
-            "evidence_inventory": context.get("evidence_inventory") or [],
-            "integrity_summary": (context.get("integrity") or {}).get("summary") or {},
+            "artifacts": _digest_rows(context.get("artifacts")),
+            "evidence_inventory": _digest_rows(context.get("evidence_inventory")),
+            "integrity": {
+                "summary": (context.get("integrity") or {}).get("summary") or {},
+                "advisory": (context.get("integrity") or {}).get("advisory"),
+            },
+            "report_sections": context.get("report_sections") or [],
+            "highlights": context.get("highlights") or [],
+            "collection_timeline": context.get("collection_timeline") or [],
+            "collection_timeline_by_device": context.get("collection_timeline_by_device") or [],
+            "recommendations": _digest_rows(context.get("recommendations")),
+            "job_outcomes": case_summary.get("jobs") or {},
+            "runtime_sessions": case_summary.get("runtime_sessions") or {},
         }
     )
     serialized = dumps(hash_payload, sort_keys=True, separators=(",", ":"))

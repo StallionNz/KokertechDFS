@@ -11,6 +11,7 @@ from typing import Any
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
+from dfs.core.hashing import sha256_file
 from dfs.core.process_runner import run_process
 
 
@@ -74,14 +75,6 @@ def build_chain_of_custody_payload(
         "entries": entries,
         "verification": verification,
     }
-
-
-def _sha256_file(path: pathlib.Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def generate_chain_of_custody(
@@ -316,7 +309,7 @@ def _resolved_evidence(item: EvidenceItem) -> EvidenceItem:
     if path.exists() and path.is_file():
         if sha256 is None:
             try:
-                sha256 = _sha256_file(path)
+                sha256 = sha256_file(path)[0]
             except OSError:
                 sha256 = None
         if size_bytes is None:

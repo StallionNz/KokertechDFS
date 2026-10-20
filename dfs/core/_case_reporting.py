@@ -12,7 +12,6 @@ from dfs.core._case_artifacts import _artifact_filter_payload, _select_case_arti
 from dfs.core._case_common import (
     _manifest_path,
     _normalize_case_path,
-    _sha256_file,
     _utc_now,
     load_case_manifest,
 )
@@ -20,6 +19,7 @@ from dfs.core._case_jobs import _job_resumable_status, _job_summary_payload
 from dfs.core._case_models import CaseArtifact
 from dfs.core._case_runtime import _runtime_session_summary_payload
 from dfs.core.exceptions import ReportingError
+from dfs.core.hashing import sha256_file
 from dfs.modules.reporting.chain_of_custody import (
     EvidenceItem,
     build_chain_of_custody_payload,
@@ -160,7 +160,7 @@ def case_evidence_inventory(
 
         if exists and artifact_path.is_file():
             try:
-                current_sha256, current_size_bytes = _sha256_file(artifact_path)
+                current_sha256, current_size_bytes = sha256_file(artifact_path)
                 status = "verified" if artifact.sha256 == current_sha256 else "modified"
             except OSError:
                 status = "unreadable"
@@ -275,9 +275,20 @@ def case_integrity_report(
         "custody_chain_status": custody_status,
         "custody_entry_chain_status": entry_chain_status,
     }
-    if summary["modified_count"] > 0:
-        advisory = "Integrity verification detected modified artifacts; preserve originals and investigate drift before relying on derived conclusions."
-    elif summary["missing_count"] > 0:
+    # The advisory is chosen from the verdict, not from its own recount of the
+    # inventory: picking it from ``modified_count``/``missing_count`` alone let an
+    # ``invalid`` verdict (an unreadable artifact) sit beside "completed without
+    # detected artifact drift" (F-1, advisory half).
+    if custody_status == "invalid":
+        if summary["modified_count"] > 0:
+            advisory = "Integrity verification detected modified artifacts; preserve originals and investigate drift before relying on derived conclusions."
+        else:
+            advisory = (
+                f"Integrity verification could not read {summary['unreadable_count']} "
+                "artifact(s); the evidence cannot be verified as recorded and derived "
+                "conclusions must not be relied on until access is restored."
+            )
+    elif custody_status == "unverified":
         advisory = "Integrity verification detected missing artifacts; the case workspace is incomplete and downstream reporting should be reviewed carefully."
     else:
         advisory = "Integrity verification completed without detected artifact drift across the selected case inventory."

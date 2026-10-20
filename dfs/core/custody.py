@@ -26,6 +26,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from dfs.core.exceptions import CustodyConfigError
+from dfs.core.hashing import sha256_file
 
 _lock = threading.Lock()
 _entries: list[CustodyEntry] = []
@@ -44,23 +45,14 @@ class CustodyEntry:
     timestamp_utc: str  # ISO-8601
 
 
-def _sha256_file(path: pathlib.Path) -> tuple[str, int]:
-    """Return (hex_digest, size_bytes) for *path*."""
-    h = hashlib.sha256()
-    total = 0
-    try:
-        with path.open("rb") as fh:
-            for chunk in iter(lambda: fh.read(1 << 20), b""):
-                h.update(chunk)
-                total += len(chunk)
-    except OSError:
-        return "unreadable", 0
-    return h.hexdigest(), total
-
-
 def log_pull(*, serial: str, remote_path: str, local_path: pathlib.Path) -> None:
-    """Record a completed ADB pull operation into the custody log."""
-    sha256, size = _sha256_file(local_path)
+    """Record a completed ADB pull operation into the custody log.
+
+    Raises ``OSError`` if the pulled file cannot be read: an audit entry whose
+    digest is a placeholder would verify against any other unreadable file, so
+    the operation fails instead of recording a hash it does not have.
+    """
+    sha256, size = sha256_file(local_path)
     entry = CustodyEntry(
         op="pull",
         serial=serial,
@@ -78,8 +70,12 @@ def log_pull(*, serial: str, remote_path: str, local_path: pathlib.Path) -> None
 
 
 def log_push(*, serial: str, local_path: pathlib.Path, remote_path: str) -> None:
-    """Record a completed ADB push operation into the custody log."""
-    sha256, size = _sha256_file(local_path)
+    """Record a completed ADB push operation into the custody log.
+
+    Raises ``OSError`` if the pushed file cannot be read, for the same reason as
+    :func:`log_pull`.
+    """
+    sha256, size = sha256_file(local_path)
     entry = CustodyEntry(
         op="push",
         serial=serial,
@@ -150,9 +146,7 @@ def seal_artifact(
     if not local_path.exists():
         raise OSError(f"Local file does not exist: {local_path}")
 
-    sha256, size = _sha256_file(local_path)
-    if sha256 == "unreadable":
-        raise OSError(f"Could not read local file: {local_path}")
+    sha256, size = sha256_file(local_path)
 
     resolved_key = _resolve_signing_key(signing_key)
     hmac_key, aes_key = _derive_seal_keys(resolved_key)
@@ -238,8 +232,12 @@ def verify_artifact_seal(
         if not target_path.exists():
             raise CustodyTamperError(f"Target evidence file not found: {local_path_str}")
 
-    # 1. Compute current hash and verify file integrity
-    current_sha256, current_size = _sha256_file(target_path)
+    # 1. Compute current hash and verify file integrity. An unreadable file is a
+    # tamper verdict here, not a placeholder digest that could match anything.
+    try:
+        current_sha256, _current_size = sha256_file(target_path)
+    except OSError as exc:
+        raise CustodyTamperError(f"Evidence file could not be read: {exc}") from exc
     if current_sha256 != expected_sha256:
         raise CustodyTamperError(
             f"Evidence file content tampered! Hash mismatch: expected {expected_sha256}, got {current_sha256}"

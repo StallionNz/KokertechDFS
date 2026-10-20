@@ -6,67 +6,120 @@ Each phase leaves the suite green and the product shippable. The test for a
 behaviour is written first and must fail for the stated reason before the
 implementation lands.
 
-## Phase 1: One hash, one truth
+## Phase 1: One hash, one truth — DONE
 
 Consolidate F-3 first: the verdict fix in Phase 2 needs one answer to "what is
 this file's hash", and the four current answers disagree.
 
-- [ ] Task: Write `tests/unit/test_sha256_helper.py` asserting one helper returns
+- [x] Task: Write `tests/unit/test_sha256_helper.py` asserting one helper returns
   `(digest, size)` for a known file and raises on an unreadable path, and that
   `grep -rn "def _sha256_file" dfs/` has a single hit. Run it and confirm it
   fails on the duplicate-definition assertion.
-- [ ] Task: Add the shared helper in `dfs/core` and point
+- [x] Task: Add the shared helper in `dfs/core` and point
   `dfs/core/custody.py:47`, `dfs/core/_case_common.py:24`,
   `dfs/modules/reporting/chain_of_custody.py:79` and
   `dfs/modules/runtime/booster.py:274` at it; no call site keeps a private copy.
-- [ ] Task: Remove the `"unreadable"` digest contract (`dfs/core/custody.py:55`):
+- [x] Task: Remove the `"unreadable"` digest contract (`dfs/core/custody.py:55`):
   an unreadable file must raise or return an explicit failure value, never a
   string that compares equal to every other unreadable file.
-- [ ] Task: Re-run `pytest tests/unit -q` and confirm zero regressions; verify with
+- [x] Task: Re-run `pytest tests/unit -q` and confirm zero regressions; verify with
   `./.venv/Scripts/python.exe -m pytest tests/unit/test_sha256_helper.py -q` and
   `grep -rn "def _sha256_file" dfs/` (one path).
-- [ ] Task: Conductor - User Manual Verification 'Phase 1: One hash, one truth' (Protocol in workflow.md)
+- [x] Task: Conductor - User Manual Verification 'Phase 1: One hash, one truth' (Protocol in workflow.md)
 
-## Phase 2: The verdict follows the inventory
+## Phase 2: The verdict follows the inventory — DONE
 
 The one thing this track exists for (report §8.6).
 
-- [ ] Task: Write the failing test in `tests/unit/test_case_integrity_custody.py`:
+- [x] Task: Write the failing test in `tests/unit/test_case_integrity_custody.py`:
   create a workspace, register one artifact, overwrite its bytes, and assert
   `summary["modified_count"] == 1` **and** `summary["custody_chain_status"] != "verified"`.
   Run it first and record the observed failure — on today's code it prints
   `1 verified` (report §10.1).
-- [ ] Task: Add the untouched-case test beside it: same workspace without the
+- [x] Task: Add the untouched-case test beside it: same workspace without the
   rewrite prints `0 verified`.
-- [ ] Task: Add the missing-artifact test: delete the registered file and assert
+- [x] Task: Add the missing-artifact test: delete the registered file and assert
   the status is `unverified`, not `invalid` and not `verified`.
-- [ ] Task: Implement the derivation in `dfs/core/_case_reporting.py:259`:
+- [x] Task: Implement the derivation in `dfs/core/_case_reporting.py:259`:
   `modified`/`unreadable` ⇒ `invalid`, `missing` ⇒ `unverified`, else `verified`.
-- [ ] Task: Keep the chain's own verdict under a separate key in the returned
+- [x] Task: Keep the chain's own verdict under a separate key in the returned
   `custody_chain` block, and assert in the tests that it is still present and
   distinct from the summary status.
-- [ ] Task: Make the advisory text agree with the derived status
+- [x] Task: Make the advisory text agree with the derived status
   (`dfs/core/_case_reporting.py` advisory branch) — an `invalid` status must not
   sit beside "completed without detected artifact drift".
-- [ ] Task: Verify through the report surface as well as the unit test: the same
+- [x] Task: Verify through the report surface as well as the unit test: the same
   script from report §10.1 prints `1 invalid`, and the HTML report's chain badge
   no longer reads verified for that case.
-- [ ] Task: Conductor - User Manual Verification 'Phase 2: The verdict follows the inventory' (Protocol in workflow.md)
+- [x] Task: Conductor - User Manual Verification 'Phase 2: The verdict follows the inventory' (Protocol in workflow.md)
 
-## Phase 3: The fingerprint covers the conclusions
+## Phase 3: The fingerprint covers the conclusions — DONE
 
 F-2, then the track's documentation.
 
-- [ ] Task: Write the failing test: build a report context twice, differing only
+- [x] Task: Write the failing test: build a report context twice, differing only
   in `sections`, and assert the two `report_content_hash` values differ — or, if
   the decision is to narrow the claim, assert the stamp's docstring and the
   report label no longer mention conclusions. Run it first and confirm it fails.
-- [ ] Task: Extend the hashed payload in `dfs/modules/reporting/html_report.py:1920`
+- [x] Task: Extend the hashed payload in `dfs/modules/reporting/html_report.py:1920`
   to the rendered analysis payload, or narrow the docstring and label to the
   artifact/inventory data it covers. Record which option was taken and why in the
   test docstring.
-- [ ] Task: Confirm the report still renders: `pytest tests/unit/test_reporting_html.py -q`.
-- [ ] Task: Record both behaviour changes under `## [Unreleased]` in `CHANGELOG.md`.
-- [ ] Task: Run the full gate and record the result:
+- [x] Task: Confirm the report still renders: `pytest tests/unit/test_reporting_html.py -q`.
+- [x] Task: Record both behaviour changes under `## [Unreleased]` in
+  `CHANGELOG.md`.
+- [x] Task: Run the full gate and record the result:
   `./.venv/Scripts/python.exe -m pytest -q`.
-- [ ] Task: Conductor - User Manual Verification 'Phase 3: The fingerprint covers the conclusions' (Protocol in workflow.md)
+- [x] Task: Conductor - User Manual Verification 'Phase 3: The fingerprint covers the conclusions' (Protocol in workflow.md)
+
+## Verification record (2026-10-20)
+
+| Criterion | Command / script | Result |
+|---|---|---|
+| R1, tampered case | report §10.1 script | `1 invalid` (was `1 verified`) |
+| R1, untouched case | same, no rewrite | `0 verified` |
+| R1, missing artifact | delete the registered file | `missing_count=1`, status `unverified` |
+| R2, chain verdict kept | `summary["custody_entry_chain_status"]` | `verified` for the tampered case — the log is internally consistent while the evidence is not |
+| R3, advisory agrees | rendered executive report for the tampered case | badge reads `Chain of custody: invalid` (no `verified` badge cell), and "without detected artifact drift" appears nowhere in the document |
+| R4, one helper | `grep -rn "def sha256_file" dfs/` | one path: `dfs/core/hashing.py:25`; `grep -rn "def _sha256_file" dfs/` returns **0** (see deviation 1) |
+| R4, failure contract | `pytest tests/unit/test_sha256_helper.py -q` | 5 passed, including "an unreadable file raises" and "the custody log refuses to record a placeholder digest" |
+| R5, conclusions hashed | two rendered executive reports differing only in `report_sections` | `a3c32767…` vs `dd387aed…`; re-rendering the first reproduces its hash |
+| R6, pinned | `pytest tests/unit/test_case_integrity_custody.py tests/unit/test_sha256_helper.py -q` | 10 passed |
+| Whole gate | `pytest -q` (entire tree, integration included) | exit **0** |
+| Lint, types, footprint, reference | `ruff check`, `ruff format --check`, `ty check`, `check_footprint.py --check`, `gen_modules_reference.py --check` | exit **0** each; 8.7 MiB / 842 files; reference up to date (15 modules / 119 actions) |
+
+### Deviation 1 — the helper's name lost its underscore
+
+The plan's F-3 check greps for `def _sha256_file`. The single definition is now
+`sha256_file` in the new `dfs/core/hashing.py`: a leading underscore means "local
+to this module", and this one is imported by four of them. The check is now
+`grep -rn "def sha256_file" dfs/` (one path) plus `grep -rn "def _sha256_file"
+dfs/` returning nothing, which is the stronger statement — the old name exists
+nowhere at all. `tests/unit/test_sha256_helper.py` walks `dfs/` for both spellings
+and asserts the file list is exactly `["dfs/core/hashing.py"]`.
+
+### Deviation 2 — the custody log now raises on an unreadable file
+
+`log_pull`/`log_push` used to record the digest `"unreadable"` and an entry of
+size 0 for a file they could not read. They now let the `OSError` out, and
+`seal_artifact` no longer needs its post-hoc `sha256 == "unreadable"` guard.
+`verify_artifact_seal` converts the same failure into `CustodyTamperError`, which
+is what it already did by comparing the placeholder against the recorded digest.
+No caller in the tree relied on the placeholder: the one test that touched the
+path (`tests/unit/test_custody_sealing.py`) asserts the raise.
+
+### Deviation 3 — the digest hashes content, not render decoration
+
+Extending the payload meant the stamp now runs *after* rows are anchored, so the
+digest would have covered `detail_anchor`, `child_artifact_ids`,
+`verification_class`, `sha256_short`, `sha256_title` and recommendation anchors —
+all derived at render time. `_digest_rows()` strips them before hashing. The
+fingerprint therefore changes when the evidence or the conclusions change, and
+not when the presentation does; `tests/unit/test_reporting_html.py`'s existing
+footer test pins the exact payload, and its expectation was updated to the new
+one (it now lists the added keys instead of the removed `integrity_summary`).
+
+### Out of scope, unchanged
+
+`load_case_manifest` still has no SQL projection, the bundle is not signed, and
+the authentication log is untouched (that is the case-bundle hardening track).

@@ -67,6 +67,36 @@ def test_the_report_badge_follows_the_evidence(tmp_path: pathlib.Path) -> None:
     assert chain["chain_status"] == "invalid"
 
 
+def test_an_unreadable_artifact_is_invalid_and_the_advisory_agrees(
+    tmp_path: pathlib.Path, monkeypatch
+) -> None:
+    """F-1's advisory half: an ``invalid`` verdict must not be called clean.
+
+    The advisory was chosen from ``modified_count``/``missing_count`` alone, so
+    an evidence file the examiner could not read produced the ``invalid`` verdict
+    beside "completed without detected artifact drift" — the same contradiction
+    the verdict fix removed, one field over.
+    """
+    from dfs.core import _case_reporting
+
+    case_dir, artifact = _case_with_one_artifact(tmp_path)
+    real = _case_reporting.sha256_file
+    resolved = artifact.resolve()
+
+    def unreadable(path: pathlib.Path) -> tuple[str, int]:
+        if pathlib.Path(path) == resolved:
+            raise OSError("access denied")
+        return real(path)
+
+    monkeypatch.setattr(_case_reporting, "sha256_file", unreadable)
+
+    report = case_integrity_report(case_dir)
+
+    assert report["summary"]["unreadable_count"] == 1
+    assert report["summary"]["custody_chain_status"] == "invalid"
+    assert "without detected artifact drift" not in report["advisory"]
+
+
 def test_a_missing_artifact_is_unverified(tmp_path: pathlib.Path) -> None:
     case_dir, artifact = _case_with_one_artifact(tmp_path)
     artifact.unlink()

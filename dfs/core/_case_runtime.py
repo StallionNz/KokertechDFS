@@ -11,12 +11,12 @@ from dfs.core._case_common import (
     _next_case_sequence_id,
     _runtime_session_log_path,
     _runtime_session_summary_path,
-    _sha256_file,
     _utc_now,
     load_case_manifest,
 )
 from dfs.core._case_models import CaseManifest, CaseRuntimeScript, CaseRuntimeSession
 from dfs.core._case_store import CaseStore
+from dfs.core.hashing import sha256_file
 from dfs.core.serialize import write_json
 
 
@@ -216,7 +216,7 @@ def add_case_runtime_session_script(
     existing = CaseStore.open(case_dir).get_runtime_session(session_id)
     if existing is None:
         raise ValueError(f"Runtime session {session_id} not found")
-    sha256, _size = _sha256_file(pathlib.Path(path))
+    sha256, _size = sha256_file(pathlib.Path(path))
     try:
         script_text = pathlib.Path(path).read_text(encoding="utf-8", errors="ignore")
     except Exception:

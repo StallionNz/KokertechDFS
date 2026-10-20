@@ -1,9 +1,9 @@
 {
   "track_id": "evidence_integrity_the_report_can_defend_20261020",
   "type": "bugfix",
-  "status": "in_progress",
-  "created_at": "2026-10-20T21:29:43Z",
-  "updated_at": "2026-10-20T21:29:43Z",
-  "description": "Tampering makes the custody verdict fail",
-  "notes": "Initialized via conductor-new-track skill."
+  "status": "completed",
+  "created_at": "2026-10-20T21:29:42Z",
+  "updated_at": "2026-10-20T22:58:00Z",
+  "description": "Tampering makes the custody verdict fail and the report hash covers its conclusions",
+  "notes": "All three phases implemented and verified 2026-10-20. F-1: custody_chain_status follows the inventory (modified/unreadable => invalid, missing => unverified), the entry-hash verdict stays under custody_entry_chain_status, and the advisory is chosen from the verdict so an unreadable artifact can no longer sit beside 'completed without detected artifact drift'; the rendered executive report for a tampered case reads 'Chain of custody: invalid'. F-3: one sha256_file helper in dfs/core/hashing.py returning (digest, size) and raising OSError; the four former copies are gone, and the custody log now raises instead of recording the digest 'unreadable'. F-2: the report content hash covers report sections, highlights, timeline, recommendations and job/runtime outcomes, with render-derived keys stripped; two reports differing only in their sections hash differently and a re-render reproduces the digest. Whole suite exit 0; ruff, ruff format --check, ty, footprint (8.7 MiB / 842 files) and the module-reference drift check all exit 0. Deviations recorded in plan.md: the helper is named sha256_file (no leading underscore, since four modules import it), and the footer test's expected payload was updated to the new digest input."
 }

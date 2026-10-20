@@ -7,12 +7,12 @@ from typing import Any
 
 from dfs.core._case_common import (
     _normalize_case_path,
-    _sha256_file,
     _utc_now,
     load_case_manifest,
 )
 from dfs.core._case_models import CaseArtifact, CaseArtifactRegistration, CaseManifest
 from dfs.core._case_store import CaseStore
+from dfs.core.hashing import sha256_file
 
 
 def _artifact_ids_for_paths(
@@ -345,7 +345,7 @@ def register_case_artifact_with_status(
     store = CaseStore.open(case_dir)
     manifest = store.load_manifest()
     resolved = path.resolve()
-    sha256, size_bytes = _sha256_file(resolved)
+    sha256, size_bytes = sha256_file(resolved)
     created_at = _utc_now()
     normalized_input_paths = [_normalize_case_path(case_dir, p) for p in list(input_paths or [])]
     resolved_parent_ids = list(parent_artifact_ids or [])

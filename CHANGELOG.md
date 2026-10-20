@@ -295,6 +295,24 @@ completes (see `conductor/workflow.md`).
   Coverage total is 81.85% against the 80% floor, with `interactive.py` measured
   at 15% rather than ignored. `ty` then raised 50 diagnostics in the GUI, all
   fixed rather than suppressed, and the test suite was green throughout.
+- The report's content hash now covers the report's conclusions, not just the
+  inputs to them (`SCAN_REPORT_Dfs_20261020.md`, F-2). Only the case id,
+  artifacts, inventory and integrity summary were hashed, so sections, timeline,
+  job outcomes and recommendations could be rewritten while the published
+  fingerprint still matched the report. Sections, highlights, the collection
+  timeline, recommendations and the job/runtime outcomes are in the digest now,
+  with renderer-added anchors and display fields stripped so presentation does
+  not move it. Two reports differing only in their sections hash differently and
+  a re-render reproduces its digest; pinned in `tests/unit/test_reporting_html.py`.
+- There is one definition of a file's SHA-256 again. Four copies existed with
+  two signatures, and the custody log's copy answered `"unreadable"` for a file
+  it could not read — a digest that string-compares equal for every unreadable
+  file, in the record a forensic report is judged by (F-3). `dfs/core/hashing.py`
+  now holds `sha256_file()`, which returns `(digest, size)` and raises `OSError`;
+  `dfs/core/custody.py`, the case recorders, `chain_of_custody.py` and
+  `booster.py` all use it. `log_pull` and `log_push` now raise on an unreadable
+  local file instead of recording a placeholder hash, and
+  `verify_artifact_seal` reports that as `CustodyTamperError`.
 - `make_app_context(config_path=...)` built a bare `DfsConfig` where a
   `LoadedConfig` was expected and then read `.config` from it, so a custom
   config path could never work; found when `ty` was pointed at `kokertechdfs`.

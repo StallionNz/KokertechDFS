@@ -462,11 +462,22 @@ def test_executive_report_footer_version_and_content_hash() -> None:
     }
     html = render_html_report(base / "executive_report.html", context)
 
+    # The digest covers the conclusions too, not just the inputs to them (scan
+    # F-2): sections, highlights, timeline, recommendations and the job /
+    # runtime outcomes are all part of the payload. Here each is empty or
+    # derived-empty, so the expectation stays readable.
     expected_payload = {
         "case_id": "CASE-STAMP",
         "artifacts": [],
         "evidence_inventory": inventory,
-        "integrity_summary": {"verified_count": 1},
+        "integrity": {"summary": {"verified_count": 1}, "advisory": None},
+        "report_sections": [],
+        "highlights": [],
+        "collection_timeline": [],
+        "collection_timeline_by_device": [],
+        "recommendations": [],
+        "job_outcomes": {},
+        "runtime_sessions": {},
     }
     expected_hash = hashlib.sha256(
         jsonlib.dumps(expected_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -484,6 +495,40 @@ def test_executive_report_footer_version_and_content_hash() -> None:
 
     # The full digest is embedded in the hover title for auditing.
     assert expected_hash not in html  # only the short form renders in code
+
+
+def test_content_hash_covers_the_reports_conclusions() -> None:
+    """Two reports differing only in their conclusions must not share a fingerprint.
+
+    The stamp used to hash only case id, artifacts, inventory and the integrity
+    summary (scan F-2), while its docstring promised a fingerprint over the
+    report's evidence-bearing data. Sections, timeline, job outcomes and
+    recommendations could be rewritten without changing the published hash, so
+    the hash vouched for a report it had never read.
+    """
+    base = {"case_id": "CASE-CONCLUSIONS", "artifacts": [], "evidence_inventory": []}
+    clean = _prepare_context(
+        {
+            **base,
+            "report_sections": [
+                {"title": "Exfiltration", "summary": "No outbound traffic found.", "status": "low"}
+            ],
+        }
+    )
+    alarming = _prepare_context(
+        {
+            **base,
+            "report_sections": [
+                {
+                    "title": "Exfiltration",
+                    "summary": "Captured traffic to a known exfiltration host.",
+                    "status": "critical",
+                }
+            ],
+        }
+    )
+
+    assert clean["report_content_hash"] != alarming["report_content_hash"]
 
 
 def test_executive_report_content_hash_changes_with_payload() -> None:

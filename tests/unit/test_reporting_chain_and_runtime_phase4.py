@@ -30,7 +30,7 @@ def test_chain_of_custody_helpers_handle_resolution_and_verification(
     assert verify_chain_of_custody(broken)["status"] == "invalid"
 
     monkeypatch.setattr(
-        "dfs.modules.reporting.chain_of_custody._sha256_file",
+        "dfs.modules.reporting.chain_of_custody.sha256_file",
         lambda _path: (_ for _ in ()).throw(OSError("no read")),
     )
     monkeypatch.setattr(pathlib.Path, "exists", lambda self: True)

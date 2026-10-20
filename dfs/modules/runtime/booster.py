@@ -9,6 +9,7 @@ import time
 from dfs.core.adb import AdbClient
 from dfs.core.exceptions import DeviceError
 from dfs.core.execution_policy import ExecutionGateway, ExecutionIntent
+from dfs.core.hashing import sha256_file
 from dfs.core.http import http_get
 from dfs.core.logging import get_logger
 
@@ -271,19 +272,11 @@ class FridaBooster:
         return False
 
 
-def _sha256_file(path: pathlib.Path) -> str:
-    h = __import__("hashlib").sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def _require_file_sha256(path: pathlib.Path, expected_sha256: str) -> None:
     expected = expected_sha256.strip().lower()
     if not re.fullmatch(r"[a-f0-9]{64}", expected):
         raise DeviceError("Expected frida-server SHA-256 must be a 64-character hex digest.")
-    actual = _sha256_file(path)
+    actual = sha256_file(path)[0]
     if actual != expected:
         raise DeviceError(f"frida-server SHA-256 mismatch: expected {expected}, got {actual}")
 

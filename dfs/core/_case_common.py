@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
 import pathlib
 from typing import Any
 
@@ -19,16 +18,6 @@ from dfs.core.path_safety import validate_relative_component
 
 def _utc_now() -> str:
     return dt.datetime.now(dt.UTC).isoformat()
-
-
-def _sha256_file(path: pathlib.Path) -> tuple[str, int]:
-    h = hashlib.sha256()
-    total = 0
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
-            h.update(chunk)
-            total += len(chunk)
-    return h.hexdigest(), total
 
 
 def _manifest_path(case_dir: pathlib.Path) -> pathlib.Path:
