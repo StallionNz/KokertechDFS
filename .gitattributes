@@ -1,0 +1,58 @@
+# Normalize all text files to LF in the repository. Git checks out native
+# line endings per platform (CRLF on Windows, LF on macOS/Linux) while the
+# committed blobs always store LF, so diffs stay clean across contributors.
+* text=auto
+
+# PowerShell scripts and modules: Windows-native tooling expects CRLF.
+*.ps1 text eol=crlf
+*.psm1 text eol=crlf
+*.psd1 text eol=crlf
+
+# Windows command files must be CRLF for cmd.exe compatibility.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Shell scripts must stay LF — CRLF breaks shebang lines and command parsing.
+*.sh text eol=lf
+*.bash text eol=lf
+
+# Python, Rust, docs, configs, and lockfiles: normalize to LF in the repo
+# (covered by `* text=auto` above; listed explicitly for clarity).
+*.py text eol=lf
+*.rs text eol=lf
+*.toml text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+Cargo.lock text eol=lf
+uv.lock text eol=lf
+
+# Binary formats — never apply line-ending conversion or diff heuristics.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.svg binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.tar binary
+*.whl binary
+*.pyd binary
+*.so binary
+*.dylib binary
+*.dll binary
+*.exe binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.eot binary
+*.apk binary
+*.dex binary
+*.db binary
+*.sqlite binary
+*.sqlite3 binary

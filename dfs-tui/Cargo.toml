@@ -1,0 +1,22 @@
+[package]
+name = "dfs-tui"
+version = "1.1.0"
+edition = "2021"
+description = "Terminal UI crate for dfs"
+license = "GPL-3.0-only"
+repository = "https://github.com/StallionNz/Dfs"
+homepage = "https://github.com/StallionNz/Dfs"
+documentation = "https://dfs.vercel.app"
+
+[lib]
+name = "dfs_tui"
+
+[dependencies]
+pyo3 = { version = "0.28", features = ["abi3", "abi3-py312"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+ratatui = { version = "0.30", features = ["crossterm"] }
+crossterm = "0.29"
+toml = "0.8"
+arboard = "3.6.1"
+signal-hook = "0.3.18"

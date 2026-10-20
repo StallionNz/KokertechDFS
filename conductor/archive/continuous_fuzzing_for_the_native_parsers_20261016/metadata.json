@@ -1,0 +1,9 @@
+{
+  "track_id": "continuous_fuzzing_for_the_native_parsers_20261016",
+  "type": "feature",
+  "status": "completed",
+  "created_at": "2026-10-16T19:00:55Z",
+  "updated_at": "2026-10-17T00:50:00Z",
+  "description": "Give the DEX SQLite and correlation parsers a corpus and a runner (scan F-8)",
+  "notes": "Implemented. The three existing targets could not compile (they called #[pyfunction]s that take Python<'_> from private modules; the sqlite target body was empty) - fixed by adding dfs-core/src/fuzz_api.rs, panic-free wrappers around the production entry points. Added scripts/gen_fuzz_corpus.py + 28 committed seeds (9,598 bytes across 5 targets; the 7.5 KB recorded earlier was re-measured during verification), two targets (ipv4_header, pcap_analyze - five total), 21 inline pcap.rs tests (previously the only untested native module) and .github/workflows/fuzz.yml (nightly + dispatch, bounded budget, artifacts). Stable-runnable corpus replay lives in dfs-core/tests/fuzz_corpus.rs and runs in cargo test --workspace. Negative controls: breaking parse_ipv4 fails 8 pcap tests; breaking the ipv4 length guard fails the corpus replay naming the seed. 289 Rust tests 0 failed; 1612 Python tests 0 failed. Limitation: cargo fuzz could not be run here (stable-only toolchain, crates.io unreachable, no libfuzzer-sys) - 28 seeds + 2152 mutated inputs replayed through the same entry points instead, 0 crashes. Verified 2026-10-17 against the live tree: corpus/ holds the 5 target seed dirs, cargo test -p dfs-core --lib pcap gives 21 passed and --test fuzz_corpus 4 passed, fuzz.yml parses with schedule + workflow_dispatch triggers only (no pull_request) and an if: always() artifact upload of fuzz/artifacts/<target>/, and the generator --list agrees with the measured byte total. cargo fuzz itself remains unrun on this host, as recorded."
+}

@@ -1,0 +1,494 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
+this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Entries are moved from `## [Unreleased]` under a version heading when a track
+completes (see `conductor/workflow.md`).
+
+## [Unreleased]
+
+### Added
+
+- CI fails the Python job when total coverage drops below 80% (`--cov-fail-under=80`
+  in `.github/workflows/ci.yml`). Coverage had been instrumented but ungated —
+  `--cov` with no threshold, and a comment deferring the threshold until a
+  baseline existed — while `conductor/workflow.md` and `conductor/tech-stack.md`
+  both asked for `>= 80%`. Measured on 2026-10-20: 82% over 32,540 statements
+  (branch counting per `pyproject.toml`), identical on CPython 3.12 and 3.14, so
+  the gate starts with two points of headroom rather than at a number the suite
+  already misses. A fall below it now fails the build and has to be argued in the
+  pull request.
+- `scripts/check_python_floor.py` — the declared `requires-python = ">=3.12"`
+  floor as one command: it creates or reuses `.venv-312/`, installs
+  `.[dev,full]` into it, refuses to run on any interpreter other than 3.12, and
+  runs `pytest -m "not integration"` offscreen. The four-command recipe it
+  replaces failed at `uv pip install -e` with "Cargo metadata failed. Do you have
+  cargo in your PATH?" and no hint that uv strips `CARGO` from maturin's
+  environment, so every setup failure now ends in the action that fixes it
+  (install uv, `uv python install 3.12`, put cargo's directory on PATH, or
+  `--recreate` a stale environment). Exit codes separate a broken environment
+  (2) from a failing suite (1), and `-- <args>` forwards to pytest for a single
+  suspect module. A failed setup step stops the run; the first version ran all
+  three preparation steps eagerly and probed an interpreter it had not created.
+- `tests/unit/test_check_python_floor.py` — 15 tests pinning each failure
+  message, the 3.12-only refusal, the exact pytest invocation
+  (`-m "not integration"`, `QT_QPA_PLATFORM=offscreen`), argument forwarding,
+  the short-circuit ordering, and strict flag parsing: the command splits
+  `--` itself and disables argparse prefix matching, so `--recreat` is a typo
+  (exit 2) rather than an implicit request to delete and rebuild the
+  environment, or a pytest error reported after the rebuild.
+- `dfs_headless_cli/action_capability_catalog.py` and
+  `scripts/gen_capability_catalog.py` — one capability table for every surface.
+  The per-action maturity claim is written once in the Rust catalogue; this
+  generated projection is what the GUI and the registry read, with a `--check`
+  guard in CI and equivalence tests. Before it, the registry derived claims for
+  `exploit.*` only and the GUI rendered everything else as "implemented-live"
+  while the TUI and `docs/MODULES_REFERENCE.md` said "best-effort".
+- `case.cancel_job` — engine-level cooperative cancellation (`cancel_case_job`)
+  wired to the TUI catalogue and the shared handler. The job model already
+  reserved `cancelled` (terminal and resumable) and the reports counted it, but
+  nothing could produce it. A late completion or failure now leaves a cancelled
+  job cancelled. `case.resume_job` therefore works after the failure operators
+  actually hit.
+- `dfs/core/logging.set_log_file` — an optional JSONL sink beside the console
+  renderer. The GUI anchors it to `<case>/logs/engine.jsonl` when a case is
+  activated or restored, so a windowed frozen build (no console) still records
+  what the engine decided.
+- `case_record_sync_status` — compares `case_manifest.json` with the case store
+  and is reported by `case integrity`; `export_case_bundle` refuses to ship a
+  bundle whose record disagrees with the store.
+- `tests/gui/conftest.py` — a `tracked` fixture that stops and closes widgets in
+  reverse order on teardown; the eight duplicated session `qapp` fixtures in GUI
+  test modules were removed in favour of the root conftest.
+
+### Changed
+
+- `conductor/workflow.md` no longer tells agents to expect four failures. The
+  docs-layout track landed on 2026-10-17, so the full suite is green and the
+  "expected red" carve-outs for `tests/gui/test_launch.py` and
+  `tests/gui/test_onboarding.py` are gone (52 tests there, exit 0 on
+  2026-10-20, whole suite exit 0 on CPython 3.14). Two claims that had gone
+  stale in the same file were corrected with it: the documented `-m "not gui"`
+  deselect is now reliable because every module in `tests/gui/` carries a
+  top-level `pytestmark` (`--collect-only` under that filter selects nothing),
+  and the "there is no `CHANGELOG.md` today" instruction was removed now that
+  the file exists. `conductor/tool_use_rules.md` rule 4 said the same stale
+  thing about the marker and now records the measurement and its closure.
+- CI now collects the coverage the repository already configured (`--cov`
+  previously appeared nowhere), adds a `windows-latest` job for the primary
+  shipping platform, runs the generated capability-catalogue guard, and runs the
+  PowerShell surface guard.
+- `scripts/Dfs.psm1` completion tables now match the Click CLI: 14 stale entries
+  removed or corrected (`disconnect`, `signal`/`whatsapp`/`telegram`,
+  `artifact` under forensics, `manifest`/`signing`/`yara` under apk, `integrity`,
+  `attach`/`spawn`/`script`, `zero-click`, `address`/`transaction`).
+- `scripts/test-completion.ps1` is now a guard: it derives the real surface from
+  `dfs <group> --help`, compares it with every hardcoded table, and exits 1 on
+  drift instead of printing coloured text.
+- `WorkerScheduler.shutdown` escalates its wait once and, if a lane is still
+  running, retains the thread instead of letting Qt destroy it — the abort this
+  project has already paid for twice.
+
+- `scripts/BluetoothHealthReport.ps1` — read-only host diagnostic that logs radio
+  state, bound and driver-store Bluetooth versions, `BTHUSB` events, and USB
+  "Device Descriptor Request Failed" ports. Written after a Precision 3520 lost
+  Bluetooth to an enumeration fault, where the existing evidence could not
+  distinguish a driver problem from a radio Windows never enumerated. Exits
+  `0` healthy / `1` degraded / `2` no radio.
+- `.github/workflows/ci.yml` — the repository's first CI. Three jobs: Python
+  (matrix over 3.12 / 3.13 / 3.14 running `ruff check`, `ruff format --check`,
+  `ty check`, `bandit` at high severity, `pip-audit` and `pytest -m "not
+  integration"`), Rust (`cargo fmt`, `clippy -D warnings`, `cargo test`,
+  `cargo deny`), and packaging (docs guard, generated-reference check, `uv build`).
+  Every gate it runs was configured in the repository already and had never
+  executed (scan finding F-2).
+- `tests/unit/test_packaging_specs.py` — asserts both PyInstaller specs refuse to
+  build when the documentation is missing, by executing the guard code extracted
+  from each spec.
+- `docs/MODULES_REFERENCE.md` — every module and action the product ships,
+  generated from the Rust action catalogue (`dfs-tui/src/app/catalog/`). This is
+  the document the desktop GUI opens from **Help** and **F1**; that entry
+  previously reported "Module reference not found" (scan finding F-1).
+- `scripts/gen_modules_reference.py` — the generator for the reference. It
+  parses both catalogue styles used in the tree and supports `--check`, which
+  exits non-zero when the committed document drifts from the catalogue.
+- `tests/unit/test_modules_reference.py` — drift guard proving the committed
+  reference is byte-identical to a fresh generation, and that every module and
+  action is covered.
+- `scripts/gen_fuzz_corpus.py --check` and
+  `tests/unit/test_fuzz_corpus_drift.py` — the seed corpus was the last generated
+  artifact without the guard the others already had. The generator claimed to
+  regenerate the seeds "byte-identically" with nothing asserting it, so a
+  hand-edited seed, a renamed target directory or a platform line-ending change
+  could have split the corpus from its recorded provenance silently. `--check`
+  compares the 28 committed seeds against a fresh in-memory generation and never
+  writes; the CI packaging job runs it beside `gen_modules_reference.py --check`
+  and `gen_field_specs.py --check`, and the tests also prove the guard is not
+  vacuous: a flipped byte, a deleted seed and an extra hand-written seed are each
+  reported by name, and a check run leaves the corpus untouched.
+- `dfs-core/fuzz/corpus/` — 28 seed inputs (9.4 KB of content, 9,598 bytes) for the native fuzz
+  targets, plus `scripts/gen_fuzz_corpus.py`, which records where each seed came
+  from and regenerates them byte-identically. The corpus did not exist before: a
+  fuzzer with no seeds starts from random noise and rediscovers the file format
+  every run (scan finding F-8).
+- `dfs-core/src/fuzz_api.rs` — the composition layer the fuzz targets were
+  missing: panic-free wrappers around the production parser entry points, with a
+  `PyErr` rendered as a string (a rejected input is a fuzz outcome, not a crash)
+  and a self-deleting temporary file where the product passes a path. Public but
+  deliberately not registered in the `#[pymodule]`, so the Python API is
+  unchanged.
+- `dfs-core/tests/fuzz_corpus.rs` — 4 tests that replay every committed seed
+  through the entry point its target uses and then run a deterministic mutation
+  sweep. They run in `cargo test --workspace`, which means an uncompilable target
+  or a rotted corpus is caught on a normal pull request instead of by a nightly
+  job nobody watches.
+- `dfs-core/fuzz/fuzz_targets/ipv4_header.rs` and `pcap_analyze.rs`, and
+  `dfs-core/fuzz/README.md` (targets, corpus provenance, how to run).
+  `pcap_analyze` is the one that matters most: it drives `pcap.rs`, which is
+  almost entirely offset arithmetic over a file that arrived from a device.
+- 21 inline tests in `dfs-core/src/pcap.rs`, the only native module with no
+  `#[cfg(test)]` block — classic pcap in both byte orders, pcapng, VLAN
+  unwrapping, raw-IP and NULL link types, IPv4/IPv6 dispatch, DNS answer
+  extraction, and `analyze_pcap_native` end to end including both error paths.
+- `.github/workflows/fuzz.yml` — nightly and manual-dispatch fuzzing, one job per
+  target, bounded `-max_total_time` (300s default), and the crash inputs plus any
+  new coverage-increasing corpus entries uploaded as artifacts.
+- `dfs/core/acquisition.py` — a third outcome for acquisition paths: `ok`,
+  `empty`, or `failed`. Six paths collapsed *the read failed* into *there is
+  nothing there* by swallowing the exception and returning the same empty value
+  a device with no such artefact would produce, so the report could not
+  distinguish "this device has no lock screen" from "we could not read this
+  device" (scan finding F-4). The module also carries `AcquisitionLog` (records
+  *and* logs each failure), and `collect_acquisition_failures` /
+  `summarize_acquisition`, which walk a report payload so the state reaches the
+  case report instead of stopping at the module that produced it.
+- `tests/unit/test_acquisition.py`, `tests/unit/test_acquisition_failures.py`,
+  `tests/unit/test_report_partial_acquisition.py` — 21 tests: the outcome
+  contract, one case per converted site (each simulating the failure that used
+  to be swallowed), the partial-versus-complete report rendering, the scoping
+  proof for the deliberately best-effort sites, and an assertion that no
+  unlabelled `except Exception: pass` remains in the converted modules.
+- `dfs/modules/runtime/_bridge/java-bridge-preamble.provenance.txt` — the
+  provenance of the vendored, generated frida bridge bundle: content hash, size,
+  line count, upstream package, the recipe to rebuild it, and the condition that
+  justifies adding the Node toolchain (scan finding F-5). The bundle carried no
+  upstream version string and no build script ever shipped beside it, so the
+  version is recorded as `unknown` with the reason written down; the hash is
+  exact, which is what makes any change to a generated file deliberate.
+- `scripts/pin_frida_bridge.py` — verifies the bundle against its pin
+  (`--check`, also the default so the archived track's bare invocation keeps
+  working) and re-records it after a rebuild (`--write --version X`, which
+  **refuses to run without a version**, because an unversioned pin is what let
+  this drift). `--check` and `--write` are mutually exclusive. All four other
+  generated artifacts already exposed `--check`; this one now shares the shape,
+  which is also what CI calls. The tool no longer freezes its paths as default
+  arguments: `mismatches()`/`fingerprint()`/`parse_provenance()` resolve `ASSET`
+  and `PROVENANCE` at call time, so redirecting them (as the drift test does) is
+  honoured instead of silently checking the committed files.
+- `tests/unit/test_frida_bridge_provenance.py` — 10 tests: the bundle still
+  matches its pin, every required field is present, `unknown` is only acceptable
+  with a stated reason, the rebuild procedure and its trigger are written down,
+  an unversioned re-pin is refused, the generated file keeps its own CRLF line
+  endings, `--check` returns 0 on the committed pin, reports a tampered bundle by
+  exit 1, never writes the provenance file, and cannot be combined with
+  `--write`.
+- `scripts/check_footprint.py` — a documented footprint budget that something
+  enforces: 40 MiB for the source tree, 1 MiB per shipped file (one standing
+  exception, the generated bridge bundle), and a rule that every local-only path
+  stays declared in `.gitignore`. `--check-artifacts` inspects a wheel, sdist or
+  directory for local-only content (scan finding F-6).
+- `tests/unit/test_footprint_policy.py` — 5 tests covering all three parts of the
+  policy plus the artifact check, including that a wheel carrying a `.pdb` is
+  reported.
+- `CHANGELOG.md`.
+- `conductor/` — spec-driven development framework: product, tech stack,
+  guidelines, workflow, tool-use rules, and eight scan-derived tracks.
+- `AGENTS.md` — agent instructions anchored to `conductor/tool_use_rules.md`.
+
+### Changed
+
+- The eight completed conductor tracks are archived under `conductor/archive/`.
+  `conductor/tracks.md` now lists them with the verification record for each and
+  the limitations they carry; two paths that pointed at the old locations (the
+  pre-merge backup manifest in this file, and the `pinned-by` field of the frida
+  bridge provenance) were repointed, and the provenance pin re-checked.
+- Dependencies `pypdf` 6.18.0 → 6.20.1 and `multidict` 6.7.1 → 6.9.1, clearing
+  seven published advisories (PYSEC-2026-4154 through -4160 and PYSEC-2026-4244)
+  that `pip-audit` reported once it could finally be run. Changed with
+  `uv lock --upgrade-package`, which respects the existing declared constraints.
+- `[tool.ruff]` now excludes `.agents` and `.scratch`. Both are `.gitignore`d
+  local-only trees, neither is project source, and linting them made
+  `ruff check .` non-zero for reasons no contributor could fix.
+- `USER_MANUAL.md` moved to `docs/USER_MANUAL.md`. The GUI resolves its manual
+  from `docs/`, and a second copy at the repository root would be free to drift.
+  The two inbound links in `README.md` were updated.
+- `packaging/dfs.spec` and `packaging/kokertechdfs.spec` now **fail the build**
+  when `docs/USER_MANUAL.md` or `docs/MODULES_REFERENCE.md` is missing, instead
+  of silently shipping a bundle whose help surfaces are dead links.
+- Every module under `tests/gui/` now carries the `gui` marker. Previously only
+  4 of 28 modules were marked, so the documented `-m "not gui"` deselect still
+  selected 25 files / 292 tests and silently ran the GUI suite.
+
+### Fixed
+
+- `DevicePoller` no longer emits a Qt signal from its raw worker thread. The
+  worker puts its result on a plain `queue.Queue` and a 25 ms `QTimer` drains it
+  on the event-loop thread, so a completed query can no longer reach
+  `qapp.processEvents()` from a thread the previous test left behind. That race
+  is what killed the first 3.12 gate run with a Windows access violation inside
+  `tests/gui/test_device_panel.py`. `stop()` also stops the drain timer and
+  discards queued results. Verified under Python 3.12: the panel module passed
+  ten consecutive runs and the whole tree is green (1702 passed, 8 skipped).
+- Report metric sub-labels now reach the rendered report: `_METRIC_SUB_LABELS`
+  is exposed to Jinja and the executive template reads it. The module had two
+  `_metric_sub_label` definitions (the first shadowed) and a test for a helper
+  no template could reach.
+- `AGENTS.md` no longer claims four GUI tests are known-red (the docs layout
+  landed and the suite is green), and `conductor/product.md` reports the current
+  test count and that all eight scan tracks are archived.
+
+- `cryptography` is a declared dependency now. `dfs/modules/reporting/chain_of_custody.py`
+  imports it unconditionally, but it was never in `[project] dependencies` — it
+  only arrived transitively through the `apk`/`pdf` extras (`androguard`,
+  `pyHanko`, `pyhanko-certvalidator`), so any clean environment failed to import
+  `dfs.core.case` and therefore the whole CLI. The first 3.12 matrix leg caught it
+  as 25 collection errors; `cryptography>=42` is now declared and the lock updated.
+- A diagnostic `QThread` could be destroyed while it was still running, which
+  aborts the interpreter outright. `AdbSetupDialog` re-runs diagnostics from four
+  paths (the button, plus the `finally` blocks of connect, restart and pair), and
+  each rebound `self._diag_worker` — dropping the last reference to the previous
+  pass, so Qt destroyed a live thread. A single-process `pytest tests/gui` died
+  for this reason in the *next* file (exit 127) after all 16
+  `test_adb_setup_dialog.py` tests had passed. `stop_diagnostic_worker()` now
+  interrupts, joins, and — when the thread will not stop inside the timeout —
+  retains the worker until it finishes, so no dialog can lose a live thread; a
+  superseded pass is also disconnected from the results handler. `pytest
+  tests/gui` now completes in one process: **350 passed**.
+- The GUI Help / F1 module reference and the onboarding "Open the complete user
+  manual" link now resolve to real files. This turns the suite green: the four
+  failures (`tests/gui/test_launch.py`, `tests/gui/test_onboarding.py`) were all
+  caused by the missing `docs/` directory (scan finding F-1).
+- The onboarding quickstart no longer deletes the user-manual link when the open
+  fails. A failed open now reports the reason in an accessible status line and
+  **keeps the link**, so the operator can retry it. Previously the error handler
+  blanked the body, removing the one control that would have let them try again
+  (scan finding F-9).
+- `tests/unit/test_property_bruteforce.py::test_dictionary_attack_not_in_wordlist`
+  was flaky by construction: it draws a password from `[a-z0-9]{1,8}` and then
+  writes a wordlist containing `other`, `password` and `123456`, so the draw could
+  coincide with an entry and the "not in wordlist" assertion would fail. The
+  intended precondition is now stated explicitly with `hypothesis.assume`, so
+  those draws are rejected instead of asserted on.
+
+- The 100.8 MiB pre-merge archive that shipped inside the product is gone from
+  the working tree (scan finding F-6).
+  `.scratch/pre-merge-backup/merge-backup-20260908.tar.gz` held **two complete
+  predecessor source trees and two nested git repositories**
+  (`Dfs-main/.git/`, `KokertechDFS/.git/`) — and this working tree has no `.git/`
+  of its own, so it also held the only version history present on disk. Its
+  contents were recorded first, in
+  `conductor/archive/slim_the_delivered_footprint_20261016/pre-merge-backup-manifest.txt`
+  (3,636 entries, both trees, both nested repositories, size and sha256), because
+  it was the one irreversible action in the scan's track set; removal was then
+  made on **explicit user instruction, after being told plainly that it could not
+  be undone and that relocating it outside the project was available instead.**
+  The user chose deletion. `.scratch` went from 101 MiB to 44K; the one real source
+  file in that directory, `.scratch/gen_field_specs.py`, was left untouched, and
+  `.gitignore` still declares the path local-only so a fresh checkout does not
+  re-add it.
+- The delivered footprint is now measured and budgeted instead of assumed
+  (scan finding F-6). Measured before-state: `target/` 8,207 MiB, `.venv/` 1,040
+  MiB, `dist/` 346 MiB, `build/` 134 MiB, `.scratch/` 101 MiB, `.rustbin/` 37 MiB
+  — and the actual content question, isolated from regenerable build output:
+  `dfs/dfs_core.pdb` **390.3 MiB**, a **100.8 MiB** pre-merge backup archive, and
+  `dfs/dfs_core.pyd` 26.2 MiB. The source that ships is **8.2 MiB in 822 files**
+  before this track's own additions and **8.5 MiB in 827 files** after them (the
+  five new files being the two check tools, their two test modules and the
+  recorded archive manifest), re-measured during verification at **8.3 MiB in 798
+  files** on a clean tree once this session's own test-run XML scratch was moved
+  out of the working directory; the "15× larger tree" was build output and a
+  backup all along.
+- `[tool.maturin]` now excludes the linker's symbol files and the caches, so a
+  wheel or sdist cannot pick them up through `python-packages = ["dfs", ...]`.
+  The delivered PyInstaller bundle was measured and carries no `.pdb` and nothing
+  above 100 MB, which is the evidence behind keeping the 390.3 MiB
+  `dfs/dfs_core.pdb` locally rather than deleting it or putting it in LFS: it is a
+  debug artefact for native crash analysis, it is regenerable from a build, and it
+  was never on the release path to begin with.
+- `.github/workflows/ci.yml` — the packaging job now runs the footprint budget,
+  an artifact check (`--check-artifacts dist/`) and the frida bridge provenance
+  check after `uv build`.
+- `dfs/modules/runtime/frida_manager.py` — its docstring now points at the
+  provenance file beside the generated bundle rather than describing provenance
+  in prose that a rebuild would not carry.
+- Acquisition failures are no longer reported as absences (scan finding F-4,
+  the highest-impact substantive finding in the scan). Each converted result now
+  carries `status` and `acquisition_errors`, and neither field has a default, so
+  a new caller must state what happened rather than inherit a silent `ok`:
+
+  * `dfs/modules/credentials/pin.py` — the `locksettings.db` pull/`SELECT` and
+    the `su` probe. The consequence was the worst of the six: the recommendation
+    was derived from flags that had defaulted to `False`, so an unreadable device
+    produced "Lockscreen is disabled or unsecured. Device storage can be
+    imaged/analyzed directly." It now ends with `INCOMPLETE: 1 source unreadable
+    (/data/system/locksettings.db)…` and tells the operator to re-run with root.
+  * `dfs/modules/crypto_wallet/wallet.py` — an unreadable file (was
+    `text = ""`, indistinguishable from an empty file) and a JSON-shaped
+    keystore that fails to parse. Plain text landing in the same `except` is
+    *by design* (it is the signal to fall through to the regex scan) and is not
+    recorded as a failure.
+  * `dfs/modules/apk/secrets.py` — a scan that could not open the archive, and
+    an archive entry that could not be read, were both reported as an APK with no
+    hardcoded secrets. `scan_archive_with_status` returns a `SecretScanResult`
+    and the APK report consumes it; `scan_archive_for_secrets` remains as a thin,
+    documented-lossy wrapper.
+  * `dfs/modules/credentials/_passkey_exports.py` — the header read, the open,
+    each table that could not be inspected, and the parse itself. The
+    `conn.close()` inside `finally` is *not* converted: closing a read-only
+    handle cannot lose records, so it is labelled best-effort instead.
+  * `PasskeyArtifact` now stamps each pulled artifact with its own state,
+    including the branch where the pull failed — an artifact with no records
+    because we never got the file is no longer identical to one with none.
+
+  The case report renders the state: an "Acquisition completeness" section, a
+  first-in-list highlight (`Acquisition is incomplete: partial: N source(s)
+  unreadable`), and a report-preview note, all of which the technical and
+  executive templates already display.
+- The three `cargo-fuzz` targets in `dfs-core/fuzz/fuzz_targets/` could not
+  compile, so the fuzzing capability had never run — not because nobody ran it,
+  but because it could not be built (scan finding F-8). Each target called a
+  parser entry point directly, but every one of those is a `#[pyfunction]` taking
+  `Python<'_>` as its first argument and living in a module private to the crate,
+  and `sqlite_table.rs` had an empty body because the SQLite parser takes a file
+  path rather than bytes. The targets now call `dfs_core::fuzz_api` and do real
+  work.
+- The corpus is 28 seeds named `*.bin`: `.gitignore` excludes `*.db`, `*.sqlite`,
+  `*.dex`, `*.apk`, `*.pcap` and `*.pcapng` repository-wide, so a seed named
+  after its container would be missing from a fresh clone, and the fuzz-local
+  `.gitignore` ignored `corpus/` outright.
+- The `rate_limit_per_device` and `rate_limit_global` config keys now throttle
+  ADB operations. `dfs/core/rate_limiter.py` was implemented, unit-tested,
+  config-exposed and advertised in the user manual ("Concurrency throttling to
+  protect ADB daemon stability") but no production code ever called it: an
+  operator who set `rate_limit_per_device = 1` got no throttling and no warning
+  (scan finding F-3).
+
+  An intent check across all 511 `.py` files in the pre-merge backup tarball
+  (both predecessor trees, since deleted — see **Fixed**) found the module imported only by its own test and
+  the config keys referenced only by their own declarations — unfinished wiring,
+  not a deliberate removal, so the fix is to wire it rather than delete the
+  module and retract the manual. A throttle that is claimed but absent is worse
+  than one that is absent and documented as such.
+
+  `AdbClient` and `AsyncAdbClient` now share one `_RateLimitedMixin`: the gate
+  and the per-device key derivation sit in a single place, so the sync and async
+  clients cannot drift apart. The key is the `-s <serial>` value the call sites
+  already pass; calls with no target share one bucket rather than escaping the
+  limiter. `run_async` acquires through `asyncio.to_thread`, so a throttle waits
+  off the event loop instead of stalling the CLI or the TUI.
+
+  A refused acquire raises the new typed `RateLimitExceeded` (naming the limit
+  and how to raise it) instead of proceeding. This is deliberately loud: an
+  operation that never ran must not be indistinguishable from one that did, and
+  silently proceeding is what made the missing wiring invisible in the first
+  place. The limiter stays optional (`None` by default), so constructing an
+  `AdbClient` directly is unchanged.
+- `tests/unit/test_adb_rate_limit.py` — 13 tests: acquire is called on `run()`
+  and on `run_async`; the per-device key comes from `-s`; two serials do not
+  share a bucket; a throttled call raises rather than returning a result; and no
+  limiter means the previous behaviour.
+
+### Known issues
+
+- The 100.8 MiB pre-merge archive was read by the intent check above **before it
+  was deleted**; that archive no longer exists (see Fixed).
+- ~~No wheel could be built or inspected on this machine~~ — resolved 2026-10-17.
+  `uv build` produces `dfs-1.1.0-cp312-abi3-win_amd64.whl` beside a sdist of
+  roughly 790 KB, with **no `.pdb`**, nothing over 100 MB, and the extension
+  present; `scripts/check_footprint.py --check-artifacts` reports no local-only
+  content. Rank 7's "verified by CI only" caveat no longer applies. Note that `uv`
+  strips `CARGO` from its build environment: maturin only finds `cargo` when it is
+  on PATH (`$HOME/.cargo/bin` is enough — Git Bash converts it for native
+  children), which is why the build failed here before.
+
+  Re-measured 2026-10-20 with `uv build --wheel` after that PATH fix, so these
+  figures are current rather than carried forward: **10,977,330 bytes (10.5 MiB),
+  309 entries, 32,084,376 bytes (30.6 MiB) unpacked**, no `.pdb`, nothing over
+  100 MB, `dfs/dfs_core.pyd` present, and `--check-artifacts` exit 0. That is two
+  entries more than the 307 counted on 2026-10-17, whose "10.9 MB / 30.5 MB"
+  figures mixed decimal and binary units — hence the byte counts here. The sdist
+  was last rebuilt 2026-10-18 (794,182 bytes) and was not rebuilt in this pass.
+  `dist/` is not kept in the tree.
+- ~~The declared Python floor (`>=3.12`) is not green yet~~ — resolved 2026-10-18.
+  The access violation was a teardown race in `DevicePoller`, fixed by delivering
+  results on the event-loop thread (see Fixed). Re-measured 2026-10-18: a single
+  unfiltered 3.12 run is green — 1,723 passed, 8 skipped, exit 0 — and the
+  `-m "not integration"` gate, which is what `scripts/check_python_floor.py`
+  runs, is 1,718 passed, 1 skipped, 12 deselected.
+
+- `cargo deny check` is green with twelve documented ignores, not because the
+  tree is clean. Measured for the first time on 2026-10-17 (cargo-deny 0.20.2):
+  14 findings. Three were fixed outright — yanked `spin` 0.9.8 -> 0.9.9,
+  `crossbeam-epoch` 0.9.18 -> 0.9.21, `yara-x` 1.16 -> 1.21. The other twelve are
+  transitive through `yara-x` 1.21, the newest release, which pins `wasmtime` 45,
+  `zip` 8 and `pyo3` 0.28 while the fixes require wasmtime >=46/48/49, zip >=9 and
+  pyo3 >=0.29. `pyo3` cannot be raised on its own either: `yara-x` links the same
+  `links = "python"` native library, so Cargo refuses two versions (both attempts
+  failed to resolve). The affected features are not driven by this tool — nothing
+  under `dfs-core/src` or `dfs/` references wasm or crx, so yara-x's WASM engine
+  and CRX/zip module never execute. Every ignore in `deny.toml` names its crate
+  and must be deleted when `yara-x` raises its dependencies.
+
+  `[licenses].allow` used to carry dead entries. The 2026-10-18 run was recorded
+  as "one `unmatched license allowance` warning for `bzip2-1.0.6`", but that was
+  only the last of four: with all four present, `cargo deny check` prints four
+  `license-not-encountered` warnings — `bzip2-1.0.6`, `MIT-0`, `CC0-1.0` and
+  `MPL-2.0` — because nothing in the graph resolves to any of them. All four were
+  removed on 2026-10-20, so the allow list names only licenses this tree actually
+  uses; a dependency that brings a new one now fails the check instead of
+  disappearing into a list of allowances nobody is watching. Nothing was loosened
+  to get there — the twelve advisory ignores are untouched. Re-run 2026-10-20:
+  exit 0, zero warnings, `advisories ok, bans ok, licenses ok, sources ok`.
+- `cargo fuzz` cannot *run* a target on this host, but no longer because something
+  is missing: `cargo-fuzz` 0.13.2 and nightly 1.101.0 are installed, and
+  `cargo +nightly fuzz list` resolves all five targets **when run from
+  `dfs-core/fuzz/`** — the fuzz crate is deliberately its own workspace (it must
+  not be a member of the product workspace), so from the repository root the same
+  command fails with `could not read the manifest file: <root>/fuzz/Cargo.toml`.
+  It could not resolve the targets at all before, because `fuzz/Cargo.toml`
+  lacked the `[workspace]` table Cargo requires for a package outside the
+  workspace. libFuzzer needs `-Zsanitizer=address`, which
+  Rust does not support for the `x86_64-pc-windows-msvc` target: `cargo fuzz
+  build` fails compiling `wasmtime`/`pyo3` under `--cfg asan`. Running a target
+  needs Linux (or WSL) or the scheduled job, so the fuzzing evidence from this
+  host remains the stable replay harness: 28 seeds plus the deterministic
+  mutation sweep through the same five entry points, 0 crashes. Re-counted
+  2026-10-18: 2,144 mutants — 128 per in-memory seed (16 seeds) and 8 per file
+  seed (12 seeds); the previously recorded 2,152 no longer matched the corpus.
+
+Test totals at the time of that change: **1667 Python tests, 0 failed, 0 errors,
+1 skipped**
+(exit 0) across the whole tree in a **single process**, which the leaked `QThread`
+used to make impossible. (Re-measured 2026-10-18: **1,723 passed, 8 skipped, 0
+failed, 0 errors**, exit 0 in one 3.12 process; the counts below are the state at
+the time of that change.) The suite grew by 66 tests for the eight tracks (7 for the
+module reference, 12 for the packaging specs, 2 for the onboarding failure path, 13
+for the ADB rate limiter, 21 for acquisition failures and the partial-acquisition
+report, 5 for the footprint policy, 6 for the frida bridge provenance) and by 4 for
+`tests/gui/test_diagnostic_worker_lifecycle.py`.
+
+On the Rust side, `cargo test --workspace -- --skip test_scan_common_ports` is
+**288 tests, 0 failed** (the skipped test scans the live network, which this host
+cannot reach; it is the one test the environment withholds, not a failure).
+`cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all
+--check`, `cargo deny check`, `ruff check`, `ruff format --check` and `ty check`
+are all clean.
+
+Measured with `--junitxml` because pytest's stdout drops the summary line when it
+is redirected in this shell. The whole tree now runs in one process; the per-file
+GUI run remains available but is no longer required.
+
+<!-- Track: conductor/archive/fix_docs_layout_and_author_the_module_reference_20261016 -->

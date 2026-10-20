@@ -1,0 +1,180 @@
+"""Export orchestration extracted from ModuleWindow.
+
+:class:`ExportOrchestrator` handles single-file export (JSON/HTML/PDF)
+with a format dialog, filtered bundle export, and opening the exported
+file in a desktop browser.
+
+Usage::
+
+    orchestrator = ExportOrchestrator(
+        module=module_dict,
+        result_view=self._result_view,
+    )
+    orchestrator.set_case_context(case_id, case_dir)
+    orchestrator.set_demo_mode(True)
+    orchestrator.export_result("json")
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from PySide6.QtCore import QObject
+
+from kokertechdfs.theme.tokens import COLORS
+
+
+class ExportOrchestrator(QObject):
+    """Handles export flows for a single module window.
+
+    Args:
+        module: The catalog module dict (for the stem/id).
+        result_view: The :class:`ResultView` to show banners and logs on.
+        parent: Parent widget for dialogs.
+    """
+
+    def __init__(
+        self,
+        module: dict[str, Any],
+        result_view: QObject,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._module = module
+        self._result_view = result_view
+        self._case_id: str | None = None
+        self._case_dir: str | None = None
+        self._demo_mode: bool = False
+
+    def set_case_context(self, case_id: str | None, case_dir: str | None) -> None:
+        """Set the active case context for exports."""
+        self._case_id = case_id
+        self._case_dir = case_dir
+
+    def set_demo_mode(self, enabled: bool) -> None:
+        """Toggle demo mode — affects export parameters."""
+        self._demo_mode = enabled
+
+    # -- Single-file export --------------------------------------------------
+
+    def export_result(self, format_name: str, result: dict) -> None:
+        """Export the last action result in the given format.
+
+        Opens a format dialog, exports the result, shows a banner, and
+        opens the file in a browser.
+        """
+        if not isinstance(result, dict):
+            self._result_view.show_banner(
+                "Export failed: action result is invalid.", COLORS["error"]
+            )
+            return
+        try:
+            from kokertechdfs.ui.export_dialog import ExportFormatDialog
+
+            stem = str(self._module.get("id", "result"))
+            dlg = ExportFormatDialog(
+                filename_stem=stem,
+                case_dir=self._case_dir,
+                default_format=format_name,
+                parent=self.parent(),
+            )
+            if dlg.exec() != dlg.DialogCode.Accepted:
+                return
+            chosen_format, output_path = dlg.result()
+
+            from kokertechdfs.exports import export_result
+
+            if self._demo_mode:
+                outcome = export_result(
+                    result,
+                    chosen_format,
+                    case_id=None,
+                    case_dir=None,
+                    output_dir=None,
+                    filename_stem=stem,
+                    demo=True,
+                )
+            else:
+                outcome = export_result(
+                    result,
+                    chosen_format,
+                    case_id=self._case_id,
+                    case_dir=self._case_dir,
+                    filename_stem=stem,
+                    demo=False,
+                )
+            message = f"Exported {outcome['format'].upper()}: {outcome['output']}"
+            if outcome.get("degraded"):
+                message += " (PDF backend unavailable; saved HTML)"
+            self._result_view.show_banner(message, COLORS["success"])
+            self._result_view.set_last_export(outcome["output"])
+            self._open_exported_file(outcome["output"])
+        except Exception as exc:
+            self._result_view.show_banner(f"Export failed: {exc}", COLORS["error"])
+
+    # -- Bundle export -------------------------------------------------------
+
+    def bundle_export(self) -> None:
+        """Open the bundle export dialog and create a filtered ZIP."""
+        if not self._case_dir:
+            self._result_view.show_banner(
+                "Bundle export requires an active case.", COLORS["warning"]
+            )
+            return
+        try:
+            from kokertechdfs.ui.export_dialog import BundleExportDialog
+
+            categories, devices, commands = self._discover_bundle_filters()
+            dlg = BundleExportDialog(
+                case_dir=self._case_dir,
+                available_categories=categories,
+                available_devices=devices,
+                available_commands=commands,
+                parent=self.parent(),
+            )
+            if dlg.exec() != dlg.DialogCode.Accepted:
+                return
+            filters = dlg.result()
+
+            from kokertechdfs.exports import export_case_bundle
+
+            outcome = export_case_bundle(
+                self._case_dir,
+                categories=filters.get("categories"),
+                device_serials=filters.get("device_serials"),
+                source_commands=filters.get("source_commands"),
+                include_registered_artifacts=filters.get("include_registered_artifacts", False),
+            )
+            output = outcome.get("output", "")
+            message = f"Bundle exported: {output}"
+            self._result_view.show_banner(message, COLORS["success"])
+            self._result_view.set_last_export(output)
+            self._open_exported_file(output)
+        except Exception as exc:
+            self._result_view.show_banner(f"Bundle export failed: {exc}", COLORS["error"])
+
+    # -- Helpers -------------------------------------------------------------
+
+    def _discover_bundle_filters(self) -> tuple[list[str], list[str], list[str]]:
+        """Return (categories, devices, source_commands) from the case manifest."""
+        try:
+            from pathlib import Path
+
+            from dfs.core.case import load_case_manifest
+
+            manifest = load_case_manifest(Path(self._case_dir))
+            categories = sorted({a.category for a in manifest.artifacts})
+            devices = sorted({a.device_serial for a in manifest.artifacts if a.device_serial})
+            commands = sorted({a.source_command for a in manifest.artifacts if a.source_command})
+            return categories, devices, commands
+        except Exception:
+            return [], [], []
+
+    def _open_exported_file(self, path: str) -> None:
+        """Open an export in a desktop browser."""
+        from kokertechdfs.exports import open_exported_file
+
+        if open_exported_file(path):
+            self._result_view.append_log("info", f"Opened {path}")
+        else:
+            self._result_view.show_banner(f"Could not open {path}", COLORS["error"])

@@ -1,0 +1,9 @@
+{
+  "track_id": "slim_the_delivered_footprint_20261016",
+  "type": "refactor",
+  "status": "completed",
+  "created_at": "2026-10-16T19:00:56Z",
+  "updated_at": "2026-10-16T22:15:00Z",
+  "description": "Remove the pre-merge backup and decide the policy for build output and the debug symbol file (scan F-6)",
+  "notes": "All 3 phases implemented. Phase 2 was the only irreversible action in the track set: the user was asked, told plainly that deletion could not be undone and that relocating it outside the project was available instead, and chose permanent deletion. .scratch/pre-merge-backup/merge-backup-20260908.tar.gz (105677721 bytes, 3636 entries, Dfs-main + KokertechDFS, each with a nested .git/) is deleted; .scratch went 101M -> 44K and .scratch/gen_field_specs.py was left untouched. Its contents were recorded first in conductor/tracks/slim_the_delivered_footprint_20261016/pre-merge-backup-manifest.txt (both trees, both nested repos, size, sha256, full 3636-path listing) so the removal is auditable. Measured before-footprint: target 8207 MiB, .venv 1040 MiB, dist 346 MiB, build 134 MiB, .scratch 101 MiB, .rustbin 37 MiB; source 8.2 MiB in 822 files, now budgeted at 40 MiB total / 1 MiB per file. Symbol-file decision: keep dfs/dfs_core.pdb (390.3 MiB) locally, exclude from artifacts, enforce - the delivered PyInstaller bundle measured clean (no .pdb, nothing over 100 MB), [tool.maturin].exclude added, and the CI packaging job runs scripts/check_footprint.py --check plus --check-artifacts dist/. 5 tests in tests/unit/test_footprint_policy.py. Suite 1644 tests, 0 failed, 0 errors, 8 skipped. Limitation: a wheel could not be built/inspected on this host, so the exclude list is verified by CI rather than measured here."
+}

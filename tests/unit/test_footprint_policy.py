@@ -1,0 +1,98 @@
+"""The footprint budget has to be enforced by something, not just documented."""
+
+from __future__ import annotations
+
+import importlib.util
+import pathlib
+import sys
+import zipfile
+
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+
+def _load_policy():
+    """Load scripts/check_footprint.py the way the CLI runs it."""
+    path = REPO_ROOT / "scripts" / "check_footprint.py"
+    spec = importlib.util.spec_from_file_location("check_footprint", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["check_footprint"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+policy = _load_policy()
+
+
+def test_the_current_tree_is_within_the_budget() -> None:
+    measurement = policy.measure()
+
+    assert measurement["source_bytes"] <= policy.MAX_SOURCE_BYTES
+    assert measurement["oversize"] == []
+
+
+def test_every_local_only_path_is_still_declared_in_gitignore() -> None:
+    """A path removed from a working tree must not come back on a fresh checkout."""
+    assert policy.missing_gitignore_entries() == []
+
+
+def test_the_rulebook_is_shipped_source_not_ignored_state() -> None:
+    """AGENTS.md is the file agents and contributors are told to read first.
+
+    It sat in ``.gitignore`` inside a block copied from another project's
+    Node/frontend layout, so a fresh clone arrived without it while
+    ``conductor/workflow.md`` went on pointing at it.
+    """
+    assert policy.gitignored_source_entries() == []
+
+
+def test_build_output_is_excluded_and_source_is_not() -> None:
+    excluded = (
+        "dfs/dfs_core.pdb",
+        "dfs/dfs_core.pyd",
+        "target/debug/deps/libdfs_core.rlib",
+        ".scratch/pre-merge-backup/merge-backup.tar.gz",
+        ".venv/Lib/site-packages/x.py",
+        "build/kokertechdfs/warn-x.txt",
+        ".claude/skills/x.md",
+        "logs/run.log",
+    )
+    for relative in excluded:
+        assert policy.is_local_only(pathlib.PurePath(relative)), relative
+
+    shipped = (
+        "dfs/core/acquisition.py",
+        "docs/USER_MANUAL.md",
+        "conductor/tracks.md",
+        ".github/workflows/ci.yml",
+        "dfs/modules/runtime/_bridge/java-bridge-preamble.js",
+    )
+    for relative in shipped:
+        assert not policy.is_local_only(pathlib.PurePath(relative)), relative
+
+
+def test_the_budget_is_a_real_budget() -> None:
+    assert policy.MAX_SOURCE_FILE_BYTES < policy.MAX_SOURCE_BYTES
+    assert policy.MAX_SOURCE_FILE_BYTES > 0
+    # The one standing exception must be a path in the source tree, not a wildcard.
+    for allowed in policy.OVERSIZE_ALLOWLIST:
+        assert (REPO_ROOT / allowed).is_file(), allowed
+
+
+def test_artifact_check_catches_a_symbol_file_and_passes_a_clean_wheel(
+    tmp_path: pathlib.Path,
+) -> None:
+    dirty = tmp_path / "dfs-1.1.0-py3-none-any.whl"
+    with zipfile.ZipFile(dirty, "w") as archive:
+        archive.writestr("dfs/__init__.py", "")
+        archive.writestr("dfs/dfs_core.pdb", "symbols")
+    clean = tmp_path / "clean-1.0-py3-none-any.whl"
+    with zipfile.ZipFile(clean, "w") as archive:
+        archive.writestr("dfs/__init__.py", "")
+        archive.writestr("dfs/dfs_core.pyd", "extension")
+
+    violations = policy.artifact_violations([dirty])
+    assert violations, "a wheel carrying a .pdb must be reported"
+
+    assert policy.artifact_violations([clean]) == []
+    assert policy.artifact_violations([tmp_path / "absent.whl"]) == []

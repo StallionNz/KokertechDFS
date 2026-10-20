@@ -1,0 +1,9 @@
+{
+  "track_id": "add_ci_pipeline_across_python_rust_and_packaging_20261016",
+  "type": "feature",
+  "status": "completed",
+  "created_at": "2026-10-16T19:00:55Z",
+  "updated_at": "2026-10-17T00:45:00Z",
+  "description": "Enforce what the repo already configures on every change and settle the declared Python floor (scan F-2, F-7)",
+  "notes": "Workflow added and structurally validated. Baselines measured locally: ruff check/format, ty, bandit (high), pip-audit, cargo fmt, cargo clippy -D warnings and cargo test all exit 0; 264 Rust tests pass. Fixed 7 dependency advisories (pypdf, multidict) in uv.lock, fixed 38 ruff findings (20 self-inflicted + 18 in gitignored trees now excluded). Discovered the mechanism behind F-2: bandit and pip-audit live only in optional-dependencies.dev, so a bare uv sync never installs them. Phase 4 checkpoint verified 2026-10-17: both workflow files parse as YAML, ci.yml has three well-formed jobs (python matrix 3.12/3.13/3.14, rust, packaging) naming every configured gate, and every command CI runs was re-run by hand green - ruff check, ruff format --check, ty check, bandit at high severity, pip-audit, whole-tree pytest (1644 cases, 0 failed), cargo fmt/clippy/test (289 tests). The full bandit report moved from 78 findings to 71 (69 low, 2 medium, 0 high), consistent with rank 5 removing swallow sites; nothing suppressed. UNVERIFIED: cargo deny check (cargo-deny not installed here), uv build, the 3.12 matrix leg (F-7's question), and whether the Linux runner reproduces the GUI QThread teardown crash."
+}

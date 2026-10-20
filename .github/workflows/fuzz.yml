@@ -1,0 +1,94 @@
+# Scheduled fuzzing for the native parsers.
+#
+# Why this exists: `dfs-core/fuzz/` shipped three `cargo-fuzz` targets, a
+# `Cargo.toml`, and nothing else — no corpus, no runner, and (see the track
+# `continuous_fuzzing_for_the_native_parsers_20261016`) no way for the targets to
+# compile at all, because each one called a `#[pyfunction]` that takes
+# `Python<'_>`. A fuzzing capability that has never run is not a mitigation, so
+# this workflow is the runner half of the fix: the seeded corpora live in
+# `dfs-core/fuzz/corpus/`, and this job spends a bounded budget mutating them.
+#
+# Scope decisions (per the same track):
+#   * Scheduled and manual only. Fuzzing is deliberately NOT a pull-request gate:
+#     it is non-deterministic, it is minutes long, and a red fuzz job on a PR
+#     tells the author nothing they can act on in that change. The deterministic
+#     half — replaying every committed seed — runs on every PR via
+#     `cargo test --workspace` (dfs-core/tests/fuzz_corpus.rs).
+#   * One job per target, so a crash names the parser in the job title and one
+#     target cannot starve the others of wall-clock.
+#   * The budget is bounded (`-max_total_time`), because an unbounded nightly can
+#     occupy a runner for six hours. Default 300s per target, overridable on a
+#     manual dispatch.
+#   * Findings are uploaded as artifacts, never swallowed: a crash input is the
+#     whole value of a fuzz run, and the corpus dir is uploaded too so that new
+#     coverage-increasing inputs are not thrown away with the runner.
+
+name: Native fuzzing
+
+on:
+  schedule:
+    # Nightly, a few minutes off the hour to avoid the top-of-hour queue.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      max_total_time:
+        description: "Seconds of fuzzing per target"
+        required: false
+        default: "300"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  FUZZ_SECONDS: "300"
+
+jobs:
+  fuzz:
+    name: fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - parse_dex_header
+          - sqlite_table
+          - correlate
+          - ipv4_header
+          - pcap_analyze
+    steps:
+      - uses: actions/checkout@v4
+
+      # cargo-fuzz drives libFuzzer, which links a sanitizer runtime that needs
+      # nightly. The stable toolchain is what builds the shipped extension.
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: dfs-core/fuzz -> target
+
+      - uses: taiki-e/install-action@cargo-fuzz
+
+      # Replay the committed seeds before spending the budget on mutation: a seed
+      # that no longer parses fails here in seconds, and the failure names the
+      # input rather than the fuzzer.
+      - name: Replay the committed corpus
+        working-directory: dfs-core
+        run: cargo fuzz run ${{ matrix.target }} fuzz/corpus/${{ matrix.target }} -- -runs=0
+
+      - name: Fuzz
+        working-directory: dfs-core
+        env:
+          MAX_TOTAL_TIME: ${{ github.event.inputs.max_total_time || env.FUZZ_SECONDS }}
+        run: cargo fuzz run ${{ matrix.target }} -- -max_total_time="$MAX_TOTAL_TIME"
+
+      - name: Upload findings and new corpus entries
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: |
+            dfs-core/fuzz/artifacts/${{ matrix.target }}/
+            dfs-core/fuzz/corpus/${{ matrix.target }}/
+          if-no-files-found: ignore
+          retention-days: 14

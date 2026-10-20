@@ -1,0 +1,9 @@
+{
+  "track_id": "gui_docs_link_failure_feedback_20261016",
+  "type": "bugfix",
+  "status": "completed",
+  "created_at": "2026-10-16T19:00:56Z",
+  "updated_at": "2026-10-17T01:00:00Z",
+  "description": "A failed manual open reports why and keeps the link (scan F-9)",
+  "notes": "Implemented and verified. OnboardingDialog gained an accessible status line; _open_manual_link now reports the reason and leaves the link in place instead of blanking the body. The old test asserted the defect (the body mutates on failure) and was re-expressed as 'reports an error AND keeps the link', plus two new cases: a link with no file path, and a later success clearing a stale error. Negative control: reinstating the old blank-the-body behaviour makes the new tests fail; removing it makes them pass. Verified 2026-10-17 against the live tree: tests/gui/test_onboarding.py exits 0 with 21 passed, the three named tests are present (reports-an-error-and-keeps-the-link, link-without-a-path, later-success-clears-the-error), the status label carries the accessible name 'Manual link status' with COLORS['error'] styling, and the assertions use isHidden() as the track recorded. The whole suite is green (1644 cases, 0 failed, 8 skipped)."
+}

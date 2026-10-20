@@ -1,0 +1,249 @@
+# CI for Dfs.
+#
+# Why this exists: every gate below was already configured in the repository and
+# none of them ran, because there was no CI at all. That is how four failing tests
+# sat in the tree unnoticed (see SCAN_REPORT_Dfs_20261016.md, findings F-1 and F-2),
+# and it is why `bandit` and `pip-audit` had never actually been executed — see the
+# `--extra dev` note on the sync step, which is the concrete reason they could not
+# have run from a plain `uv sync`.
+#
+# Scope decisions (per conductor track add_ci_pipeline_...):
+#   * ruff check / ruff format --check / ty / pip-audit  -> enforced.
+#   * bandit -> enforced at HIGH severity (0 findings today). The full low/medium
+#     report is uploaded as an artifact rather than gating, because gating would
+#     require triaging ~78 pre-existing low-severity items in this same change.
+#   * pytest -> enforced, `integration` deselected (those need a live device).
+#   * The Python matrix exists to settle the declared `requires-python = ">=3.12"`
+#     claim (F-7). If 3.12 fails, the correct fix is to lower the claim in
+#     pyproject.toml, the classifiers and USER_MANUAL.md — not to drop the version.
+
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The GUI suite must never try to open a real display.
+  QT_QPA_PLATFORM: offscreen
+  # bandit's text formatter writes non-ASCII glyphs; without this it dies with a
+  # charmap UnicodeEncodeError on a non-UTF-8 console.
+  PYTHONIOENCODING: utf-8
+  CARGO_TERM_COLOR: always
+  # Optional extras the verified test suite needs. `ml`, `threat-intel` and `pwsh`
+  # are deliberately excluded: `ml` is held opt-in pending PYSEC-2024-277, and the
+  # other two need credentials or the PowerShell runtime to be meaningful.
+  DFS_SYNC_EXTRAS: "--extra dev --extra apk --extra frida --extra yara --extra network --extra pdf"
+
+jobs:
+  python:
+    name: python ${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+
+      # maturin builds the native extension (`dfs.dfs_core`) during `uv sync`,
+      # so a Rust toolchain must be present before the sync step.
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python ${{ matrix.python-version }}
+        run: uv python install ${{ matrix.python-version }}
+
+      # NOTE: `--extra dev` is required, not optional. bandit, pip-audit, pytest-mock
+      # and pytest-cov are declared only in [project.optional-dependencies].dev,
+      # while a bare `uv sync` installs [dependency-groups].dev — which does not
+      # contain them. That split is why the security gates had no way to run.
+      - name: Sync environment
+        run: uv sync --python ${{ matrix.python-version }} ${{ env.DFS_SYNC_EXTRAS }}
+
+      - name: ruff check
+        run: uv run ruff check .
+
+      - name: ruff format --check
+        run: uv run ruff format --check .
+
+      - name: ty check
+        run: uv run ty check
+
+      - name: "bandit (gate: high severity)"
+        run: >-
+          uv run bandit -c bandit.yaml -r dfs dfs_headless_cli kokertechdfs
+          -q --severity-level high
+
+      - name: bandit (full report, informational)
+        if: always()
+        continue-on-error: true
+        run: >-
+          uv run bandit -c bandit.yaml -r dfs dfs_headless_cli kokertechdfs
+          -f json -o bandit-report.json
+
+      - name: Upload bandit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bandit-report-${{ matrix.python-version }}
+          path: bandit-report.json
+          if-no-files-found: ignore
+
+      - name: pip-audit
+        run: uv run pip-audit
+
+      # Coverage was configured in pyproject.toml (branch counting, source list,
+      # omit list) and pytest-cov was installed, but `--cov` appeared nowhere in
+      # the repository: the instrument had never produced a number. It has now,
+      # and the baseline is 82% (32,540 statements; measured 2026-10-20, the same
+      # on 3.12 and 3.14). workflow.md and tech-stack.md already asked for >= 80%,
+      # so that target is enforced rather than aspirational: --cov-fail-under=80
+      # leaves two points of headroom, and dropping below it has to be argued in
+      # the pull request instead of drifting there.
+      - name: pytest
+        run: >
+          uv run pytest -m "not integration"
+          --cov=dfs --cov=dfs_headless_cli --cov=kokertechdfs
+          --cov-report=term --cov-report=xml:coverage.xml
+          --cov-fail-under=80
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.python-version }}
+          path: coverage.xml
+          if-no-files-found: warn
+
+  rust:
+    name: rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo fmt
+        run: cargo fmt --all --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace
+
+      - uses: taiki-e/install-action@cargo-deny
+      - name: cargo deny
+        run: cargo deny check
+
+  # Every other job runs on ubuntu, while Windows is the primary shipping GUI
+  # target (conductor/product.md) and both PyInstaller specs are Windows builds.
+  # The defects this repository has actually had on Windows — CRLF in generated
+  # files, Qt thread teardown — are exactly what a Linux runner cannot see.
+  windows:
+    name: windows (python 3.13)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.13
+        run: uv python install 3.13
+
+      - name: Sync environment
+        run: uv sync --python 3.13 ${{ env.DFS_SYNC_EXTRAS }}
+
+      - name: pytest (GUI suite included)
+        run: uv run pytest -m "not integration"
+
+      - name: Build wheel and sdist
+        run: uv build
+
+      - name: Footprint budget
+        run: uv run python scripts/check_footprint.py --check
+
+  packaging:
+    name: packaging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync environment
+        run: uv sync ${{ env.DFS_SYNC_EXTRAS }}
+
+      # Exercises the docs guard added for F-1: both PyInstaller specs now raise
+      # when docs/USER_MANUAL.md or docs/MODULES_REFERENCE.md is missing, instead of
+      # silently shipping a bundle with dead help links.
+      - name: Docs guard test
+        run: uv run pytest tests/unit/test_packaging_specs.py
+
+      - name: Generated module reference is current
+        run: uv run python scripts/gen_modules_reference.py --check
+
+      # The third generated artifact (AGENTS.md rule 6). The GUI builds every form
+      # from this catalogue, so drift here means operators are shown fields the
+      # engine no longer accepts. Guarded last of the three: it was the one whose
+      # generator wrote CRLF on Windows, which is why nothing checked it before.
+      - name: Generated action field specs are current
+        run: uv run python scripts/gen_field_specs.py --check
+
+      # Per-action maturity claims are written once, in the Rust catalogue. The
+      # GUI and the registry read this generated projection, which is how the
+      # TUI, the GUI badge and MODULES_REFERENCE.md stopped disagreeing about
+      # whether an action is "functional" or "implemented-live".
+      - name: Generated capability catalogue is current
+        run: uv run python scripts/gen_capability_catalog.py --check
+
+      # The fourth generated artifact (AGENTS.md rule 6). The committed seeds are
+      # replayed by cargo test, so a hand-edited one would keep passing while
+      # misstating where it came from; this fails unless the bytes are exactly
+      # what scripts/gen_fuzz_corpus.py produces.
+      - name: Committed fuzz corpus is current
+        run: uv run python scripts/gen_fuzz_corpus.py --check
+
+      # The PowerShell module hardcodes subcommand and flag tables for the CLI.
+      # Nothing ran it, so a renamed `dfs extract` type or a new flag silently
+      # stopped completing; this script asserts every literal against
+      # `dfs <group> --help` and fails with the missing names.
+      - name: PowerShell surface matches the CLI
+        run: pwsh -NoProfile -File scripts/test-completion.ps1
+        env:
+          DFS_CMD: uv run dfs
+
+      - name: Build wheel and sdist
+        run: uv build
+
+      # Scan finding F-6: the walking tree was ~15x the source it contained, and
+      # nobody could tell what was in the box. The budget keeps the *source*
+      # footprint bounded, and the artifact check keeps a 390 MB symbol file or a
+      # 100 MB backup from riding along inside a wheel or sdist.
+      - name: Footprint budget
+        run: uv run python scripts/check_footprint.py --check
+
+      - name: Built artifacts carry no local-only content
+        run: uv run python scripts/check_footprint.py --check --check-artifacts dist/
+
+      # Scan finding F-5: the vendored frida bridge bundle is generated and had no
+      # recorded provenance. This fails if it changes without a deliberate re-pin.
+      - name: Frida bridge bundle matches its provenance
+        run: uv run python scripts/pin_frida_bridge.py --check

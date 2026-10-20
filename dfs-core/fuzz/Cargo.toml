@@ -1,0 +1,55 @@
+[package]
+name = "dfs-core-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.dfs-core]
+path = ".."
+
+[[bin]]
+name = "parse_dex_header"
+path = "fuzz_targets/parse_dex_header.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sqlite_table"
+path = "fuzz_targets/sqlite_table.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "correlate"
+path = "fuzz_targets/correlate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ipv4_header"
+path = "fuzz_targets/ipv4_header.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pcap_analyze"
+path = "fuzz_targets/pcap_analyze.rs"
+test = false
+doc = false
+bench = false
+
+# cargo-fuzz builds this package as its own workspace. It is deliberately not a
+# member of the product workspace in the repository root, and Cargo refuses to
+# build a package that believes it belongs to a workspace that does not list it
+# — which is why `cargo fuzz` could never run before. Do not remove this table.
+[workspace]

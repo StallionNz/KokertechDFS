@@ -1,0 +1,9 @@
+{
+  "track_id": "reproducible_frida_bridge_bundle_20261016",
+  "type": "refactor",
+  "status": "completed",
+  "created_at": "2026-10-16T19:00:56Z",
+  "updated_at": "2026-10-17T01:05:00Z",
+  "description": "Turn the 474 KB blob into a pinned rebuildable artifact (scan F-5)",
+  "notes": "Implemented. The committed bundle is generated esbuild output and carries no upstream version string, so the version is recorded as 'unknown' with the reason written down; what can be exact is exact: sha256 4eada8725fed57e17663cdc1dfd6260e4155d671e17f3188fe205a9916e9f02f, 484982 bytes, 13661 lines. New dfs/modules/runtime/_bridge/java-bridge-preamble.provenance.txt (fields + the 8-step rebuild procedure) and scripts/pin_frida_bridge.py (--check by default; --write refuses without --version). 6 tests in tests/unit/test_frida_bridge_provenance.py enforce the pin, and the packaging job runs the check. The generated .js was NOT modified (R4). The Node toolchain is deferred to the recorded trigger per report 8.2: a frida-java-bridge security fix or a break against a new Frida release. Deviation: the provenance is a sidecar file, not a comment inside the generated bundle. Verified 2026-10-17 against the live tree: the pin matches (exit 0, sha256 4eada872...f02f, 484982 bytes / 13661 lines), --write without --version refuses with exit 1 and leaves the pin intact (re-check exit 0), the 6 provenance tests pass, and the sidecar sits beside the asset with frida_manager.py's docstring pointing at it. Precision added: the bundle is 13661 CRLF pairs with 0 lone LF and a trailing newline, so 'CRLF-only' is what is enforced and the spec's 'no-final-newline' clause does not apply to this output."
+}

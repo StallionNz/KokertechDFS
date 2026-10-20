@@ -1,0 +1,9 @@
+{
+  "track_id": "wire_the_rate_limiter_into_the_adb_path_20261016",
+  "type": "bugfix",
+  "status": "completed",
+  "created_at": "2026-10-16T19:00:55Z",
+  "updated_at": "2026-10-17T00:55:00Z",
+  "description": "Make the documented ADB throttle real or remove the claim entirely (scan F-3)",
+  "notes": "Implemented: RateLimitExceeded typed error; _RateLimitedMixin shared by AdbClient/AsyncAdbClient; limiter constructed from loaded config in AppContext. Verified 2026-10-17 against the live tree: production call sites now exist outside rate_limiter.py (dfs/core/adb.py gate + -s key derivation + asyncio.to_thread async variant; dfs_headless_cli/main.py builds the limiter from loaded config, not the env singleton), tests/unit/test_adb_rate_limit.py 23 tests exit 0 including an assertion that a refused call spawns no adb process, the spec's exact command (test_rate_limiter.py + test_adb.py) exit 0, and the whole suite is green (1644 cases, 0 failed, 8 skipped). Note: this track's Phase 1 verification command read the pre-merge archive that rank 7 later deleted with the user's explicit approval, so that command is no longer repeatable; the check itself is recorded in spec.md and the archive contents in rank 7's manifest."
+}

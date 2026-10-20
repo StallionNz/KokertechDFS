@@ -1,0 +1,217 @@
+[build-system]
+requires = ["maturin>=1.9.4"]
+build-backend = "maturin"
+
+[project]
+name = "dfs"
+version = "1.1.0"
+description = "Dfs: Android security research, forensics, and ethical hacking tool"
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [{ name = "StallionNz" }]
+urls = { Homepage = "https://github.com/StallionNz/Dfs", Documentation = "https://dfs.vercel.app" }
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Information Technology",
+  "Intended Audience :: Science/Research",
+  "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Security",
+]
+dependencies = [
+  "click>=8.1",
+  "rich>=13.0",
+  "jinja2>=3.1",
+  "defusedxml>=0.7",
+  "pydantic>=2.0",
+  "pydantic-settings>=2.0",
+  "structlog>=23.0",
+  # Imported unconditionally by dfs/modules/reporting/chain_of_custody.py, so it
+  # is a hard requirement rather than a transitive extra: without it, importing
+  # dfs.core.case fails and the CLI cannot start in a clean environment.
+  "cryptography>=42",
+]
+
+[project.optional-dependencies]
+apk = ["androguard>=4.0"]
+frida = ["frida-tools>=12.0"]
+ml = ["scikit-learn>=1.3", "numpy>=1.24", "joblib>=1.3"]
+yara = ["yara-python>=4.3"]
+threat-intel = ["vt-py>=0.18", "OTXv2>=1.5"]
+network = ["scapy>=2.5"]
+pwsh = ["click-pwsh>=0.9"]
+
+# Exploitation framework dependencies (Linux-only, install manually)
+# Note: UV's dependency resolver doesn't properly respect platform markers for these
+# exploitation-core = ["bleak>=0.21.0; sys_platform == 'linux'", "impacket>=0.11.0"]
+# exploitation-bluetooth = ["dfs[exploitation-core]", "pybluez>=0.23; sys_platform == 'linux'"]
+# exploitation = ["dfs[exploitation-core,exploitation-bluetooth]; sys_platform == 'linux'"]
+# Keep ML opt-in until joblib's unresolved PYSEC-2024-277 advisory has a fixed release.
+pdf = ["xhtml2pdf>=0.2.17"]
+full = ["dfs[apk,frida,yara,threat-intel,network,pdf]"]
+dev = [
+    "pytest>=8.0",
+    "pytest-mock>=3.12",
+    "pytest-cov>=5.0",
+    "pytest-timeout>=2.3",
+    "pytest-asyncio>=1.3.0",
+    "bandit>=1.7",
+    "pip-audit>=2.7",
+    "ty>=0.0.29",
+    "ruff>=0.15.9",
+    "maturin>=1.9.4",
+    "hypothesis>=6.0",
+    # The KokertechDFS GUI and its tests live in this repository.
+    "PySide6>=6.6",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+pythonpath = ["."]
+asyncio_mode = "auto"
+markers = [
+    "gui: marks tests as GUI tests (deselect with '-m \"not gui\"')",
+    "integration: marks tests requiring ADB + device/emulator",
+]
+timeout = 120
+
+[tool.coverage.run]
+branch = true
+source = ["dfs", "dfs_headless_cli", "kokertechdfs"]
+omit = [
+  "dfs/__main__.py",
+  "dfs_headless_cli/interactive.py",
+]
+
+[tool.coverage.report]
+skip_covered = true
+show_missing = true
+exclude_lines = [
+  "pragma: no cover",
+  "if __name__ == .__main__.:",
+]
+
+[tool.ty]
+
+[tool.ty.src]
+include = ["dfs", "dfs_headless_cli"]
+
+[tool.ty.analysis]
+respect-type-ignore-comments = true
+allowed-unresolved-imports = [
+  "OTXv2",
+  "androguard",
+  "click_pwsh",
+  "androguard.core.apk",
+  "androguard.core.bytecodes.apk",
+  "bleak",
+  "bluetooth",
+  "frida",
+  "joblib",
+  "numpy",
+  "scapy",
+  "sklearn",
+  "sklearn.ensemble",
+  "sklearn.neighbors",
+  "vt",
+  "weasyprint",
+  "xhtml2pdf",
+  "yara",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# Local-only trees, both already declared in .gitignore and both not project
+# source: `.agents/` holds vendored skill scripts placed by tooling, and
+# `.scratch/` holds pre-merge backups and local scratch work. Linting them made
+# `ruff check .` non-zero for reasons no contributor could fix, which is a
+# partial reason there is no CI gate today.
+extend-exclude = [".agents", ".scratch"]
+
+[tool.ruff.lint]
+select = [
+  "E",   # pycodestyle errors
+  "W",   # pycodestyle warnings
+  "F",   # pyflakes
+  "I",   # isort
+  "B",   # flake8-bugbear
+  "C4",  # flake8-comprehensions
+  "UP",  # pyupgrade
+  "SIM", # flake8-simplify
+]
+ignore = [
+  "E501", # large existing corpus of long literals/messages
+  "B008", # existing API defaults use call expressions in places
+  "F841", # existing CLI/progress code keeps intentionally assigned values
+  "E402", # several modules intentionally stage imports around runtime setup
+  "SIM103", # style-only simplification across many existing helpers
+  "SIM105", # style-only conversion to contextlib.suppress
+  "SIM117", # style-only nested-with flattening
+  "SIM102", # style-only nested-if flattening
+  "SIM118", # style-only dict membership rewrite
+  "SIM108", # style-only ternary rewrites
+  "C401", # style-only comprehension rewrite
+  "UP042", # defer StrEnum migration for compatibility/readability reasons
+  "SIM115", # style-only context-manager rewrites
+  "SIM116", # style-only dict-dispatch rewrites
+  "F601", # historical duplicate-key fixtures remain tolerated for now
+  "B905", # strict zip migration deferred across older call sites
+]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]  # re-exports
+"tests/**" = ["F401", "ANN001", "ANN201"]  # test fixtures are conventionally untyped; return types omitted on test functions
+
+[tool.ruff.lint.isort]
+known-first-party = ["dfs", "dfs_headless_cli", "kokertechdfs"]
+
+[project.scripts]
+dfs = "dfs_headless_cli.main:cli"
+
+[tool.maturin]
+manifest-path = "dfs-core/Cargo.toml"
+module-name = "dfs.dfs_core"
+python-source = "."
+python-packages = ["dfs", "dfs_headless_cli"]
+include = [
+  { path = "dfs_headless_cli/**/*.py", format = ["sdist", "wheel"] },
+]
+# Local-only build output must never travel inside a wheel or an sdist (scan
+# finding F-6): the linker drops a 390 MB Windows symbol file next to the
+# extension, and `python-packages = ["dfs", ...]` would otherwise be free to
+# package it. `scripts/check_footprint.py --check-artifacts` fails the packaging
+# job if any of these reaches a built artifact anyway, so this list and the check
+# are belt and braces.
+exclude = [
+  "dfs/*.pdb",
+  "dfs.pdb",
+  "**/__pycache__/**",
+  "**/*.pyc",
+  ".scratch/**",
+  "target/**",
+]
+
+[dependency-groups]
+dev = [
+    "pytest-asyncio>=1.3.0",
+    "pytest-timeout>=2.3",
+    "ruff>=0.15.9",
+    "ty>=0.0.29",
+    "hypothesis>=6.0",
+    "PySide6>=6.6",
+    "pyinstaller>=6.10",
+]
+
+# The native extension (dfs_core) is a build output that uv's editable
+# cache does not track: uv reuses the cached editable install without re-running
+# maturin, so a missing/stale .pyd is never regenerated by a plain `uv sync`
+# (upstream issue astral-sh/uv#11390). Force a rebuild on every sync so the
+# compiled extension always matches the Rust sources.
+[tool.uv]
+reinstall-package = ["dfs"]

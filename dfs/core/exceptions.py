@@ -1,0 +1,96 @@
+class DfsError(Exception):
+    """Base exception for all dfs errors."""
+
+    def __init__(self, message: str, error_code: str | None = None) -> None:
+        super().__init__(message)
+        self.error_code = error_code
+
+
+class ConfigError(DfsError):
+    """Configuration-related errors."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, error_code="DF-0001")
+
+
+class ExternalToolError(DfsError):
+    """External tool dependency errors."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, error_code="DF-0005")
+
+
+class DeviceError(DfsError):
+    """Device communication and ADB errors."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, error_code="DF-1003")
+
+
+class ForensicsError(DfsError):
+    """Forensic analysis errors (snapshot, timeline, correlation)."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, error_code="DF-3001")
+
+
+class ExtractionError(DfsError):
+    """Data extraction errors (SMS, contacts, browser, location)."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, error_code="DF-2001")
+
+
+class ExploitError(DfsError):
+    """Exploitation framework errors."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, error_code="DF-4005")
+
+
+class RuntimeInstrumentationError(DfsError):
+    """Frida/runtime instrumentation errors."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, error_code="DF-5001")
+
+
+class IntelligenceError(DfsError):
+    """CVE intel, OSV.dev, intelligence gathering errors."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, error_code="DF-6005")
+
+
+class ReportingError(DfsError):
+    """Report generation errors."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, error_code="DF-7003")
+
+
+class CustodyTamperError(DfsError):
+    """Chain-of-custody forensic tampering/integrity validation errors."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, error_code="DF-8001")
+
+
+class CustodyConfigError(DfsError):
+    """Chain-of-custody sealing configuration errors."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, error_code="DF-8002")
+
+
+class RateLimitExceeded(DeviceError):
+    """A device operation was refused because it exceeded the configured rate limit.
+
+    Raised instead of silently proceeding, so a throttled operation can never be
+    mistaken for one that ran. See `dfs/core/rate_limiter.py` and the
+    `rate_limit_per_device` / `rate_limit_global` config keys.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.error_code = "DF-1004"

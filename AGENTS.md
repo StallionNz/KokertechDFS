@@ -1,0 +1,63 @@
+# Agent Instructions — READ THIS FIRST
+
+You are the AI agent working on **Dfs (KokertechDFS)** — an offline Android
+forensics engine: Python engine (`dfs/`) + Rust native extension (`dfs-core/`,
+built by maturin as `dfs.dfs_core`), with a PySide6 desktop GUI
+(`kokertechdfs/`), a Rust TUI (`dfs-tui/`), a Click headless CLI
+(`dfs_headless_cli/`) and a PowerShell module (`scripts/Dfs.psm1`).
+
+Before any tool call, **consult the full rulebook**:
+[`conductor/tool_use_rules.md`](conductor/tool_use_rules.md) — every rule there
+was distilled from a real failure in this repo's session history. It is the
+authority. Then read [`conductor/tech-stack.md`](conductor/tech-stack.md) and
+[`conductor/workflow.md`](conductor/workflow.md), and the active track before
+implementing.
+
+## Core Rules
+
+1. **Anchor every file operation to the workspace root** (`C:/Projects/Dfs`).
+   Never probe parent or external drive roots.
+2. **Use the project virtualenv**: `./.venv/Scripts/python.exe`, never a bare
+   `python` from `PATH`. On this machine the venv is Python 3.14.0.
+3. **Write the test first.** It must fail for the stated reason before you
+   implement. Do not skip, weaken or delete an assertion to make a check pass.
+4. **Never encode "failed" as "empty".** This product's central correctness
+   property is that an acquisition failure is distinguishable from absent
+   evidence. Result types must be able to express `ok` / `empty` / `failed`.
+5. **Consult `conductor/tracks.md` and the active track plan** before
+   implementing; update the plan's checkboxes as you complete tasks, not in a
+   batch at the end.
+6. **Do not hand-edit generated files** (`action_field_specs.py`,
+   `action_capability_catalog.py`, the frida `java-bridge-preamble.js`,
+   `dfs-core/fuzz/corpus/`). Change the source of truth, or record the version
+   and recipe. Each has a `--check` guard in CI.
+7. **Keep the Python↔Rust contract in sync** — `dfs/dfs_core.pyi` and the Rust
+   `#[pyfunction]` registrations must match exactly (52/52 today).
+8. **Commit after each task** with a conventional message; record user-facing
+   changes under `## [Unreleased]` in `CHANGELOG.md`.
+   *Note: this working tree currently has **no `.git/`** — commits and
+   changelog sync cannot be executed until version control is re-established.
+   Do not claim to have committed.*
+
+## Checking the declared Python floor (`requires-python = ">=3.12"`)
+
+The venv above is 3.14, so it cannot settle the floor claim, and GUI thread
+failures only show up when the whole tree runs in one interpreter. One command
+keeps the side-by-side 3.12 environment (`.venv-312/`, gitignored), installs into
+it and runs the gate:
+
+```bash
+./.venv/Scripts/python.exe scripts/check_python_floor.py
+```
+
+It reuses the environment between runs, refuses to test on anything but 3.12,
+and turns each setup failure into the fix (uv missing, `uv python install 3.12`,
+and the maturin/`CARGO` PATH trap). `--recreate` rebuilds the environment; add
+`-- <pytest args>` to run a subset, e.g. `-- tests/gui -q`. Exit codes: `0` gate
+passed, `1` pytest failed, `2` the environment could not be prepared.
+
+A GUI module that passes alone but kills the process during a full run is a
+teardown race in the widget, not an interpreter incompatibility — fix the
+widget. Last verified 2026-10-20 with the command above: 1718 passed,
+1 skipped, 12 deselected (the `integration` marker), exit 0. An unfiltered
+whole-tree run in the same interpreter additionally collects those 12 tests.

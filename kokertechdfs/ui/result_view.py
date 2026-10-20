@@ -1,0 +1,550 @@
+"""Result and log presentation for module action execution.
+
+:class:`ResultView` is the output panel inside each
+:class:`~kokertechdfs.ui.module_window.ModuleWindow`.  It displays
+the result of a catalog action as:
+
+- **Status banner** — a colored label showing "Ready", "Running...",
+or the action's result message (green for success, red for failure).
+
+- **Data tree** — a QTreeView that recursively renders the result's
+``data`` or ``data_json`` field as a two-column key/value tree.
+
+- **Log stream** — a QPlainTextEdit showing timestamped log entries
+from the action execution.
+
+- **Export buttons** — JSON, HTML, and PDF.  Enabled only when the
+result contains ``ok: true``.  Emit ``exportRequested(str)`` with
+the format name.
+
+- **Open Report button** — armed after a successful export.  Emits
+``openRequested(str)`` with the output file path.
+
+Signals:
+
+- ``exportRequested(str)`` — emitted when an export button is clicked.
+  Args: format name (``"json"``, ``"html"``, ``"pdf"``).
+
+- ``openRequested(str)`` — emitted when the Open Report button is
+clicked.  Args: file path.
+
+Usage::
+
+    from kokertechdfs.ui.result_view import ResultView
+
+    view = ResultView()
+    view.show_result({"ok": True, "data": {"key": "value"}})
+    view.set_last_export("/path/to/report.html")
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QFont, QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QSplitter,
+    QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
+    QTreeView,
+    QVBoxLayout,
+    QWidget,
+)
+
+from kokertechdfs.theme.tokens import COLORS, FONT_FAMILY_MONO, FONT_SIZE_SM
+
+# Identity keys used to label list rows in the result tree. A list of
+# dicts (jobs, artifacts, sessions, lineage nodes, ...) is labeled by its
+# first present identity field instead of the bare index, so entries are
+# readable without expanding every row.
+_IDENTITY_KEYS = (
+    "job_id",
+    "artifact_id",
+    "case_id",
+    "session_id",
+    "evidence_id",
+    "target_id",
+    "plugin_id",
+    "serial",
+    "name",
+    "id",
+    "path",
+)
+# Optional secondary scalar shown in the Value column for labeled rows
+# (e.g. a job's status next to its job_id).
+_SUMMARY_KEYS = ("status", "state", "action_label", "kind", "category", "label")
+
+
+def _format_hex_dump(data: Any) -> str:
+    """Format data into a standard 16-byte forensic hex dump with offsets and ASCII decoded text."""
+    if data is None:
+        return ""
+    if isinstance(data, (dict, list)):
+        raw_bytes = json.dumps(data, indent=2).encode("utf-8")
+    elif isinstance(data, str):
+        raw_bytes = data.encode("utf-8", errors="replace")
+    elif isinstance(data, (bytes, bytearray)):
+        raw_bytes = bytes(data)
+    else:
+        raw_bytes = str(data).encode("utf-8", errors="replace")
+
+    if not raw_bytes:
+        return ""
+
+    lines: list[str] = []
+    for i in range(0, len(raw_bytes), 16):
+        chunk = raw_bytes[i : i + 16]
+        hex1 = " ".join(f"{b:02x}" for b in chunk[:8])
+        hex2 = " ".join(f"{b:02x}" for b in chunk[8:]) if len(chunk) > 8 else ""
+        hex_part = f"{hex1:<23}  {hex2:<23}" if hex2 else f"{hex1:<48}"
+        ascii_part = "".join(chr(b) if 32 <= b <= 126 else "." for b in chunk)
+        lines.append(f"{i:08x}  {hex_part}  |{ascii_part}|")
+    return "\n".join(lines)
+
+
+def _extract_tabular_records(data: Any) -> list[dict[str, Any]] | None:
+    """Extract list-of-dicts records if present in data, or return None."""
+    if isinstance(data, list) and data and all(isinstance(x, dict) for x in data):
+        return data
+    if isinstance(data, dict):
+        for k in (
+            "items",
+            "records",
+            "results",
+            "packages",
+            "credentials",
+            "secrets",
+            "locations",
+            "keys",
+            "fixes",
+            "findings",
+        ):
+            v = data.get(k)
+            if isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
+                return v
+    return None
+
+
+class ResultView(QWidget):
+    """Render an action result as status banner, data tree, table grid, hex view, log stream, and exports."""
+
+    exportRequested = Signal(str)
+    openRequested = Signal(str)
+    bundleExportRequested = Signal()
+    evidenceFlagged = Signal(dict)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._last_export_path: str | None = None
+        self._current_data: Any = None
+        self._tabular_records: list[dict[str, Any]] | None = None
+
+        # ── Status banner ─────────────────────────────────────
+        self.banner = QLabel("Ready")
+        self.banner.setObjectName("resultBanner")
+        self.banner.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.banner.setMinimumHeight(28)
+        self.banner.setToolTip(
+            "Status of the last action execution. Green = success, red = failure, amber = running."
+        )
+        self.banner.setAccessibleName("Result status")
+
+        self._open_button = QPushButton("Open Report")
+        self._open_button.setObjectName("openReportButton")
+        self._open_button.setEnabled(False)
+        self._open_button.setMinimumWidth(120)
+        self._open_button.setToolTip(
+            "Open the most recently exported report in your default browser."
+        )
+        self._open_button.clicked.connect(
+            lambda _checked=False: self.openRequested.emit(self._last_export_path or "")
+        )
+
+        # ── Data tree ─────────────────────────────────────────
+        self.data_tree = QTreeView()
+        self.data_tree.setHeaderHidden(False)
+        self.data_tree.setAlternatingRowColors(True)
+        self.data_tree.setModel(QStandardItemModel(self.data_tree))
+        self.data_tree.model().setHorizontalHeaderLabels(["Key", "Value"])  # type: ignore[union-attr]
+        self.data_tree.setAccessibleName("Result data tree")
+        self.data_tree.setAccessibleDescription("Hierarchical view of the action result data.")
+        self.data_tree.setToolTip(
+            "Hierarchical view of the action result data. Expand rows to see nested values."
+        )
+
+        # ── Tabular grid (forensic table view) ────────────────
+        self.data_table = QTableWidget()
+        self.data_table.setAlternatingRowColors(True)
+        self.data_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.data_table.horizontalHeader().setStretchLastSection(True)
+        self.data_table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.data_table.setSortingEnabled(True)
+        self.data_table.setAccessibleName("Result tabular grid")
+        self.data_table.setToolTip("Tabular view of list records. Click headers to sort columns.")
+
+        # ── Hex & payload inspector ───────────────────────────
+        self.hex_view = QPlainTextEdit()
+        self.hex_view.setReadOnly(True)
+        hex_font = QFont(FONT_FAMILY_MONO, FONT_SIZE_SM)
+        self.hex_view.setFont(hex_font)
+        self.hex_view.setPlaceholderText("Raw hex dump will appear here...")
+        self.hex_view.setAccessibleName("Forensic hex inspector")
+        self.hex_view.setToolTip(
+            "16-byte raw hex representation with byte offsets and ASCII decoded text."
+        )
+
+        self._empty_label = QLabel("Run an action to see results here.")
+        self._empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._empty_label.setStyleSheet(
+            f"color: {COLORS['text_dim']}; font-size: {FONT_SIZE_SM}px; padding: 24px;"
+        )
+        self._empty_label.setAccessibleName("No data")
+
+        self._tree_stack = QStackedWidget()
+        self._tree_stack.addWidget(self._empty_label)  # index 0: Empty placeholder
+        self._tree_stack.addWidget(self.data_tree)  # index 1: Tree View
+        self._tree_stack.addWidget(self.data_table)  # index 2: Table Grid
+        self._tree_stack.addWidget(self.hex_view)  # index 3: Hex View
+        self._tree_stack.setCurrentIndex(0)
+
+        # ── Forensic View Controls & Search Bar ───────────────
+        view_control_row = QHBoxLayout()
+        view_control_row.setSpacing(6)
+
+        self.mode_tree_btn = QPushButton("Tree View")
+        self.mode_tree_btn.setCheckable(True)
+        self.mode_tree_btn.setChecked(True)
+        self.mode_tree_btn.setToolTip("Display result as hierarchical key-value tree.")
+        self.mode_tree_btn.clicked.connect(self._switch_to_tree_view)
+        view_control_row.addWidget(self.mode_tree_btn)
+
+        self.mode_table_btn = QPushButton("Table Grid")
+        self.mode_table_btn.setCheckable(True)
+        self.mode_table_btn.setEnabled(False)
+        self.mode_table_btn.setToolTip("Display uniform list records as a sortable table grid.")
+        self.mode_table_btn.clicked.connect(self._switch_to_table_view)
+        view_control_row.addWidget(self.mode_table_btn)
+
+        self.mode_hex_btn = QPushButton("Hex View")
+        self.mode_hex_btn.setCheckable(True)
+        self.mode_hex_btn.setToolTip("Display raw 16-byte forensic hex dump.")
+        self.mode_hex_btn.clicked.connect(self._switch_to_hex_view)
+        view_control_row.addWidget(self.mode_hex_btn)
+
+        self.search_filter = QLineEdit()
+        self.search_filter.setPlaceholderText("🔍  Filter results...")
+        self.search_filter.setAccessibleName("Filter result items")
+        self.search_filter.setToolTip("Instantly filter rows in table or tree view.")
+        self.search_filter.textChanged.connect(self._on_filter_changed)
+        view_control_row.addWidget(self.search_filter, 1)
+
+        self.flag_evidence_btn = QPushButton("⭐ Flag Evidence")
+        self.flag_evidence_btn.setEnabled(False)
+        self.flag_evidence_btn.setToolTip("Bookmark this finding as case evidence.")
+        self.flag_evidence_btn.clicked.connect(self._flag_current_evidence)
+        view_control_row.addWidget(self.flag_evidence_btn)
+
+        # ── Log stream ────────────────────────────────────────
+        self.log_stream = QPlainTextEdit()
+        self.log_stream.setReadOnly(True)
+        self.log_stream.setPlaceholderText("Action logs will appear here...")
+        self.log_stream.setMaximumHeight(140)
+        self.log_stream.setAccessibleName("Action log stream")
+        self.log_stream.setAccessibleDescription(
+            "Timestamped log entries from the action execution."
+        )
+        self.log_stream.setToolTip("Timestamped log entries from the action execution.")
+
+        # ── Export buttons ────────────────────────────────────
+        self._export_buttons: dict[str, QPushButton] = {}
+        export_row = QHBoxLayout()
+        export_row.setSpacing(6)
+        for format_name in ("JSON", "HTML", "PDF"):
+            button = QPushButton(f"Export {format_name}")
+            button.setObjectName(f"export{format_name}Button")
+            button.setAccessibleName(f"Export {format_name}")
+            export_name = str(format_name).lower()
+            button.clicked.connect(
+                lambda _checked=False, name=export_name: self.exportRequested.emit(name)
+            )
+            button.setEnabled(False)
+            button.setToolTip(
+                f"Export the action result as {format_name}. Available after a successful action."
+            )
+            self._export_buttons[format_name.lower()] = button
+            export_row.addWidget(button)
+        self._bundle_button = QPushButton("Export Bundle")
+        self._bundle_button.setObjectName("exportBundleButton")
+        self._bundle_button.setEnabled(False)
+        self._bundle_button.setAccessibleName("Export case bundle")
+        self._bundle_button.setToolTip(
+            "Export a filtered bundle (ZIP) of case artifacts. Requires an active case."
+        )
+        self._bundle_button.clicked.connect(
+            lambda _checked=False: self.bundleExportRequested.emit()
+        )
+        export_row.addWidget(self._bundle_button)
+        export_row.addStretch()
+
+        # ── Result splitter: data views | log stream ──────────
+        splitter = QSplitter(Qt.Orientation.Vertical)
+        splitter.setHandleWidth(2)
+        splitter.addWidget(self._tree_stack)
+        splitter.addWidget(self.log_stream)
+        splitter.setSizes([300, 120])
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 1)
+
+        # ── Assemble layout ───────────────────────────────────
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+        # Banner row: status message on the left, Open Report on the right.
+        banner_row = QHBoxLayout()
+        banner_row.setSpacing(8)
+        banner_row.addWidget(self.banner, 1)
+        banner_row.addWidget(self._open_button)
+        layout.addLayout(banner_row)
+        layout.addLayout(view_control_row)
+        layout.addLayout(export_row)
+        layout.addWidget(splitter, 1)
+        self.show_banner("Ready", COLORS["text_secondary"])
+
+    def _switch_to_tree_view(self) -> None:
+        if self._current_data is not None:
+            self._tree_stack.setCurrentIndex(1)
+        self.mode_tree_btn.setChecked(True)
+        self.mode_table_btn.setChecked(False)
+        self.mode_hex_btn.setChecked(False)
+
+    def _switch_to_table_view(self) -> None:
+        if self._current_data is not None and self._tabular_records:
+            self._tree_stack.setCurrentIndex(2)
+        self.mode_tree_btn.setChecked(False)
+        self.mode_table_btn.setChecked(True)
+        self.mode_hex_btn.setChecked(False)
+
+    def _switch_to_hex_view(self) -> None:
+        if self._current_data is not None:
+            self._tree_stack.setCurrentIndex(3)
+        self.mode_tree_btn.setChecked(False)
+        self.mode_table_btn.setChecked(False)
+        self.mode_hex_btn.setChecked(True)
+
+    def _flag_current_evidence(self) -> None:
+        """Emit evidenceFlagged signal with currently viewed data."""
+        payload = {
+            "status": self.banner.text(),
+            "data": self._current_data,
+        }
+        self.evidenceFlagged.emit(payload)
+        self.show_banner("⭐ Evidence Bookmarked to Case", COLORS["accent"])
+
+    def _on_filter_changed(self, text: str) -> None:
+        """Filter table rows or tree items based on search query."""
+        query = text.strip().lower()
+        # Filter table
+        for row in range(self.data_table.rowCount()):
+            matched = False
+            for col in range(self.data_table.columnCount()):
+                item = self.data_table.item(row, col)
+                if item and query in item.text().lower():
+                    matched = True
+                    break
+            self.data_table.setRowHidden(row, not matched if query else False)
+
+    def clear(self) -> None:
+        self.show_banner("Running...", COLORS["warning"])
+        self._set_exports_enabled(False)
+        self._last_export_path = None
+        self._current_data = None
+        self._tabular_records = None
+        self._open_button.setEnabled(False)
+        self.flag_evidence_btn.setEnabled(False)
+        self.mode_table_btn.setEnabled(False)
+        self.search_filter.clear()
+        model = QStandardItemModel(self.data_tree)
+        model.setHorizontalHeaderLabels(["Key", "Value"])
+        self.data_tree.setModel(model)
+        self.data_table.clear()
+        self.data_table.setRowCount(0)
+        self.data_table.setColumnCount(0)
+        self.hex_view.clear()
+        self._tree_stack.setCurrentIndex(0)
+        self.log_stream.clear()
+        self._switch_to_tree_view()
+
+    def append_log(self, level: str, message: str) -> None:
+        self.log_stream.appendPlainText(f"[{level.upper()}] {message}")
+
+    def show_result(self, result: dict[str, Any]) -> None:
+        ok = bool(result.get("ok", False))
+        self._set_exports_enabled(ok)
+        message = str(
+            result.get("message") or result.get("error") or ("Completed" if ok else "Failed")
+        )
+        self.show_banner(message, COLORS["success"] if ok else COLORS["error"])
+
+        for log in result.get("logs", []) or []:
+            if isinstance(log, dict):
+                self.append_log(str(log.get("level", "info")), str(log.get("message", "")))
+
+        data = result.get("data")
+        if data is None and result.get("data_json"):
+            raw_data = result["data_json"]
+            try:
+                data = json.loads(raw_data) if isinstance(raw_data, str) else raw_data
+            except (TypeError, ValueError, json.JSONDecodeError):
+                data = {"data": str(raw_data)}
+        if isinstance(data, dict) and isinstance(data.get("data"), (dict, list)):
+            data = data["data"]
+
+        self._current_data = data
+        self.flag_evidence_btn.setEnabled(ok and data is not None)
+
+        if data is not None:
+            # 1. Populate Tree Model
+            model = QStandardItemModel(self.data_tree)
+            model.setHorizontalHeaderLabels(["Key", "Value"])
+            self._populate_model(model.invisibleRootItem(), data)
+            self.data_tree.setModel(model)
+            self.data_tree.expandToDepth(1)
+
+            # 2. Populate Tabular Grid (if records present)
+            records = _extract_tabular_records(data)
+            self._tabular_records = records
+            if records:
+                self._populate_table_grid(records)
+                self.mode_table_btn.setEnabled(True)
+            else:
+                self.data_table.clear()
+                self.data_table.setRowCount(0)
+                self.data_table.setColumnCount(0)
+                self.mode_table_btn.setEnabled(False)
+
+            # 3. Populate Forensic Hex Inspector
+            self.hex_view.setPlainText(_format_hex_dump(data))
+
+            self._tree_stack.setCurrentIndex(1)
+            self._switch_to_tree_view()
+        else:
+            self._tree_stack.setCurrentIndex(0)
+
+    def _populate_table_grid(self, records: list[dict[str, Any]]) -> None:
+        """Populate the QTableWidget with extracted record keys and row cells."""
+        self.data_table.setSortingEnabled(False)
+        self.data_table.clear()
+
+        # Extract unique ordered keys across all rows
+        headers: list[str] = []
+        for r in records:
+            for k in r.keys():
+                if k not in headers:
+                    headers.append(k)
+
+        self.data_table.setColumnCount(len(headers))
+        self.data_table.setHorizontalHeaderLabels([h.replace("_", " ").title() for h in headers])
+        self.data_table.setRowCount(len(records))
+
+        for row_idx, record in enumerate(records):
+            for col_idx, header_key in enumerate(headers):
+                raw_val = record.get(header_key, "")
+                cell_text = (
+                    json.dumps(raw_val) if isinstance(raw_val, (dict, list)) else str(raw_val)
+                )
+                item = QTableWidgetItem(cell_text)
+                self.data_table.setItem(row_idx, col_idx, item)
+
+        self.data_table.setSortingEnabled(True)
+
+    def _set_exports_enabled(self, enabled: bool) -> None:
+        for button in self._export_buttons.values():
+            button.setEnabled(enabled)
+
+    @property
+    def export_buttons(self) -> dict[str, QPushButton]:
+        """Return export controls keyed by lowercase format."""
+        return dict(self._export_buttons)
+
+    def set_last_export(self, path: str | None) -> None:
+        """Remember the most recent export output and arm the Open button."""
+        self._last_export_path = str(path) if path else None
+        self._open_button.setEnabled(self._last_export_path is not None)
+
+    def set_bundle_enabled(self, enabled: bool) -> None:
+        """Enable or disable the Export Bundle button."""
+        self._bundle_button.setEnabled(enabled)
+
+    @property
+    def bundle_button(self) -> QPushButton:
+        """Return the Export Bundle button."""
+        return self._bundle_button
+
+    @property
+    def open_button(self) -> QPushButton:
+        """Return the Open Report button."""
+        return self._open_button
+
+    def show_banner(self, text: str, color: str) -> None:
+        self.banner.setText(text)
+        self.banner.setStyleSheet(
+            f"color: {color}; font-size: {FONT_SIZE_SM}px; font-weight: bold;"
+            f" padding: 6px 8px; border-radius: 3px;"
+            f" background: {COLORS['bg_elevated']};"
+        )
+
+    def _populate_model(
+        self,
+        parent: QStandardItem,
+        value: Any,
+        key: str = "result",
+        *,
+        display_value: str = "",
+    ) -> None:
+        key_item = QStandardItem(key)
+        value_item = QStandardItem(display_value)
+        key_item.setForeground(QColor(COLORS["text_primary"]))
+        value_item.setForeground(QColor(COLORS["text_secondary"]))
+        parent.appendRow([key_item, value_item])
+
+        if isinstance(value, dict):
+            for child_key, child_value in value.items():
+                self._populate_model(key_item, child_value, str(child_key))
+        elif isinstance(value, list):
+            for index, child_value in enumerate(value):
+                label, summary = self._list_row_label(index, child_value)
+                self._populate_model(key_item, child_value, label, display_value=summary)
+        else:
+            value_item.setText(str(value))
+
+    @staticmethod
+    def _list_row_label(index: int, child: Any) -> tuple[str, str]:
+        """Return (key label, summary) for a list row.
+
+        Dict entries are labeled by their first identity field (job_id,
+        artifact_id, ...) with an optional status/state summary in the
+        Value column; anything else falls back to the bare index.
+        """
+        if isinstance(child, dict):
+            for identity in _IDENTITY_KEYS:
+                candidate = child.get(identity)
+                if isinstance(candidate, str) and candidate.strip():
+                    for summary_key in _SUMMARY_KEYS:
+                        if summary_key == identity:
+                            continue
+                        summary = child.get(summary_key)
+                        if isinstance(summary, str) and summary.strip():
+                            return candidate, summary
+                    return candidate, ""
+        return str(index), ""

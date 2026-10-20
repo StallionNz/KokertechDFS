@@ -1,0 +1,6 @@
+# Build output and fuzzer findings. The corpus is NOT ignored: it is the
+# committed seed set (regenerate with `python scripts/gen_fuzz_corpus.py`), and
+# a corpus that is not committed decays back into nothing.
+target/
+artifacts/
+coverage/

@@ -1,0 +1,40 @@
+# Provenance of java-bridge-preamble.js — generated file, do not hand-edit.
+# Regenerate the values with: python scripts/pin_frida_bridge.py --write --version <v>
+# Verify them with:          python scripts/pin_frida_bridge.py --check
+asset: java-bridge-preamble.js
+sha256: 4eada8725fed57e17663cdc1dfd6260e4155d671e17f3188fe205a9916e9f02f
+bytes: 484982
+lines: 13661
+upstream-package: frida-java-bridge
+upstream-version: unknown
+build-recipe: frida-compile index.js -o java-bridge-preamble.js (esbuild bundle; see the rebuild procedure below)
+rebuild-trigger: the first time this bundle needs an update: a frida-java-bridge security fix, or a break against a new Frida release
+pinned-by: conductor/archive/reproducible_frida_bridge_bundle_20261016
+
+# Notes
+#
+# Why the version is "unknown": the committed bundle carries no version string
+# for frida-java-bridge, and no package.json or lockfile was ever committed
+# beside it, so the release it was compiled from cannot be recovered from the
+# file itself. The hash below is exact and checkable, which is what makes any
+# change to this generated file deliberate; the next rebuild must state the
+# version, and scripts/pin_frida_bridge.py refuses --write without one.
+#
+# Rebuild procedure (execute at the next update, which is also when the Node
+# toolchain called for in the track becomes justified):
+#
+#   1. mkdir -p tools/frida-bridge && cd tools/frida-bridge
+#   2. npm init -y
+#   3. npm install --save-exact frida-java-bridge@<version> frida-compile
+#      (commit the resulting package-lock.json; --save-exact is the point)
+#   4. printf 'import Java from "frida-java-bridge";\n' > index.js
+#   5. npx frida-compile index.js -o java-bridge-preamble.js
+#      (frida-compile bundles with esbuild; the committed file is esbuild output
+#      with CRLF line endings, which step 5 must preserve)
+#   6. mv java-bridge-preamble.js ../../../dfs/modules/runtime/_bridge/
+#   7. python scripts/pin_frida_bridge.py --write --version <version>
+#   8. cargo/uv build plus the test suite, then commit the bundle, the lockfile
+#      and the updated provenance file together.
+#
+# Do not hand-edit the bundle (conductor/tool_use_rules.md rule 6): it is
+# generated, and an edit here is invisible to the next rebuild.

@@ -1,0 +1,9 @@
+{
+  "track_id": "fix_docs_layout_and_author_the_module_reference_20261016",
+  "type": "bugfix",
+  "status": "completed",
+  "created_at": "2026-10-16T19:00:55Z",
+  "updated_at": "2026-10-17T00:45:00Z",
+  "description": "Make the GUI Help and onboarding surfaces resolve real files and turn the 4 red tests green (scan F-1)",
+  "notes": "All three phases implemented and verified: docs/USER_MANUAL.md moved, docs/MODULES_REFERENCE.md generated (15 modules / 118 actions) with a drift guard, packaging specs now fail the build when docs are missing, and all 28 tests/gui modules carry the gui marker. Suite: 1585 tests, 1577 passed, 0 failed, 8 skipped. Phase 3 checkpoint verified 2026-10-17 against the live tree: both resolver functions return existing files under docs/, no root USER_MANUAL.md, the two formerly-red GUI files exit 0 (52 passed), the not-gui marker selects 0 of 172 test files from tests/gui/, gen_modules_reference.py --check exit 0 (15 modules / 118 actions), packaging-spec guard 12 passed, whole-tree pytest exit 0 in three consecutive runs (1644 cases, 0 failed, 8 skipped). Raised two out-of-scope defects: a leaked QThread in tests/gui/test_adb_setup_dialog.py (exit 127 at teardown) and a by-construction flaky property test (fixed with hypothesis.assume)."
+}

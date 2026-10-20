@@ -1,0 +1,99 @@
+# Cargo-deny configuration for dfs
+# This configuration enforces supply chain security policies for Rust dependencies
+
+[advisories]
+# The path where the advisory database is cloned/fetched from
+db-path = "~/.cargo/advisory-db"
+# The url(s) of the advisory databases to use
+db-urls = ["https://github.com/rustsec/advisory-db"]
+# The lint level for crates that have been yanked from their source registry
+yanked = "deny"
+# A list of advisory IDs to ignore
+# Note: rsa vulnerability (RUSTSEC-2023-0071) is transitive via yara-x, no safe upgrade available
+# Note: bincode unmaintained (RUSTSEC-2025-0141) is transitive via yara-x, no safe upgrade available
+ignore = [
+    # --- Recorded when this file was written ---
+    # rsa vulnerability (RUSTSEC-2023-0071) is transitive via yara-x, no safe upgrade available
+    "RUSTSEC-2023-0071",
+    # bincode unmaintained (RUSTSEC-2025-0141) is transitive via yara-x, no safe upgrade available
+    "RUSTSEC-2025-0141",
+
+    # --- Measured 2026-10-17 with cargo-deny 0.20.2 and yara-x 1.21.0 ---
+    # The first `cargo deny check` this repository ever ran reported 14 findings.
+    # Three were fixed outright (yanked `spin` 0.9.8 -> 0.9.9, `crossbeam-epoch`
+    # 0.9.18 -> 0.9.21, `yara-x` 1.16 -> 1.21). The twelve below cannot be fixed
+    # from this tree: yara-x 1.21 — the newest release — pins wasmtime 45, zip 8
+    # and pyo3 0.28, while these advisories require wasmtime >=46/48/49, zip >=9
+    # and pyo3 >=0.29. pyo3 cannot be raised on its own either: yara-x links the
+    # same `links = "python"` native library, so Cargo refuses to hold two
+    # versions (both attempts were made and failed to resolve). They are listed
+    # as the only open item in CHANGELOG.md; remove an entry here as soon as
+    # yara-x raises its dependencies.
+    #
+    # Reachability: nothing under dfs-core/src or dfs/ references wasm or crx, so
+    # yara-x's WASM engine (wasmtime) and its CRX/zip module never execute —
+    # yara-x is used only to compile and match rules against files already in
+    # the case.
+    "RUSTSEC-2026-0176",  # pyo3: OOB read in PyList/PyTuple nth/nth_back iterators
+    "RUSTSEC-2026-0177",  # pyo3: missing Sync bound on PyCFunction::new_closure
+    "RUSTSEC-2026-0222",  # wasmtime: stores can mix up type indices between engines
+    "RUSTSEC-2026-0269",  # wasmtime: filesystem sandbox escape via trailing slashes
+    "RUSTSEC-2026-0316",  # wasmtime: dynamic record lifting beyond the hostcall fuel limit
+    "RUSTSEC-2026-0327",  # wasmtime: async-lifted callback result count unvalidated
+    "RUSTSEC-2026-0359",  # wasmtime: stack overflow dropping a chain of recursive types
+    "RUSTSEC-2026-0362",  # wasmtime: async-entrypoint requirement not enforced
+    "RUSTSEC-2026-0363",  # wasmtime: component-model handle table limits
+    "RUSTSEC-2026-0367",  # zip: SUID/SGID bits preserved on extraction
+    "RUSTSEC-2026-0368",  # zip: symlink targets escape the destination directory
+    "RUSTSEC-2026-0369",  # zip: permissions applied through symlinks
+]
+
+[bans]
+# Lint level for when multiple versions of the same crate are detected
+multiple-versions = "allow"
+# Lint level for when a crate version requirement is `*`
+wildcards = "allow"
+# The graph highlighting used when creating dotgraphs for crates
+highlight = "all"
+# List of crates that are allowed to use wildcard dependencies
+allow-wildcard-paths = true
+# Allow workspace path dependencies
+allow-workspace = true
+# List of crates to explicitly deny
+deny = []
+
+[licenses]
+# List of explicitly allowed licenses.
+#
+# Only licenses this tree actually uses belong here: cargo-deny prints
+# `license-not-encountered` for every entry nothing resolves to, so a stale
+# allowance is a warning nobody acts on and a license that quietly stops being
+# used stops being noticed. Adding an entry is a deliberate act — when a new
+# dependency brings a new license, cargo-deny fails until it is added here.
+allow = [
+    "GPL-3.0-only",
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "0BSD",
+    "BSL-1.0",
+    "Zlib",
+    "Unicode-3.0",
+]
+# Confidence threshold for license detection
+confidence-threshold = 0.8
+
+[sources]
+# Lint level for what to happen when a crate from a crate registry that is not
+# in the allow list is encountered
+unknown-registry = "warn"
+# Lint level for what to happen when a crate from a git repository that is not
+# in the allow list is encountered
+unknown-git = "warn"
+# List of URLs for allowed crate registries
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# List of URLs for allowed git repositories
+allow-git = []
