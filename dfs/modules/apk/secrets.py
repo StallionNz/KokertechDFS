@@ -21,6 +21,16 @@ __all__ = [
 ]
 
 
+class SecretScanTruncated(Exception):
+    """The scan stopped at its entry cap before reaching the end of the archive.
+
+    Recorded through the scan's ``AcquisitionLog`` so the result cannot report
+    ``empty`` for a walk that never finished (scan F-5). It is an exception so
+    the log entry carries a type and a message like every other failure there,
+    not because anything below meant to fail.
+    """
+
+
 @dataclasses.dataclass(frozen=True)
 class SecretMatch:
     provider: str
@@ -212,6 +222,17 @@ def scan_archive_with_status(apk_path: pathlib.Path, max_files: int = 500) -> Se
 
                 count += 1
                 if count > max_files:
+                    # Stop where the cap says to stop, but say that we did: a
+                    # bounded scan that keeps quiet is indistinguishable from a
+                    # complete scan that found nothing (scan F-5).
+                    acquisitions.record(
+                        source=f"{apk_path}::{name}",
+                        operation="scan archive entry cap",
+                        error=SecretScanTruncated(
+                            f"entry cap of {max_files} reached before {name}; "
+                            "the rest of the archive was not scanned"
+                        ),
+                    )
                     break
 
                 try:
@@ -237,6 +258,8 @@ def scan_archive_with_status(apk_path: pathlib.Path, max_files: int = 500) -> Se
         # was reported as an APK with no hardcoded secrets.
         acquisitions.record(source=str(apk_path), operation="open and scan archive", error=exc)
 
+    # ``AcquisitionLog.status`` already reports a recorded failure as FAILED, so
+    # a truncated scan cannot come back as EMPTY whatever it matched.
     return SecretScanResult(
         matches=matches,
         status=acquisitions.status(found=bool(matches)),

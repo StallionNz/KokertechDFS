@@ -43,6 +43,9 @@ def analyze_pcap(path: pathlib.Path) -> dict[str, Any]:
     total_packets: int | None = None
     dns_records: list[dict[str, Any]] = []
     native_success = False
+    # Both parse routes used to fail into the log only, so a file that is not a
+    # capture produced a payload indistinguishable from an empty one (scan F-6).
+    parse_errors: list[str] = []
     try:
         import dfs.dfs_core as dfs_core
 
@@ -87,6 +90,7 @@ def analyze_pcap(path: pathlib.Path) -> dict[str, Any]:
             log.warning("pcap_native_parse_empty_falling_back", pcap=str(path))
     except Exception as e:
         log.warning("pcap_native_parse_failed_falling_back", exc_info=True, pcap=str(path))
+        parse_errors.append(f"native parser: {type(e).__name__}: {e}")
 
     if not native_success:
         try:
@@ -133,10 +137,12 @@ def analyze_pcap(path: pathlib.Path) -> dict[str, Any]:
                         text = ""
                     if text.strip():
                         texts.append(text)
-        except ModuleNotFoundError:
-            pass
-        except Exception:
+        except ModuleNotFoundError as exc:
+            if total_packets is None:
+                parse_errors.append(f"scapy fallback unavailable: {exc}")
+        except Exception as exc:
             log.warning("pcap_deep_parse_failed", exc_info=True, pcap=str(path))
+            parse_errors.append(f"scapy fallback: {type(exc).__name__}: {exc}")
 
     text_dns_records = extract_dns_records(texts)
     seen_dns = {
@@ -157,8 +163,21 @@ def analyze_pcap(path: pathlib.Path) -> dict[str, Any]:
         | {str(item.get("host") or "") for item in http_requests if str(item.get("host") or "")}
         | set(str(item) for item in (tls.get("server_names") or []) if str(item))
     )
+    # The outcome is a statement about the capture, not about the text mining
+    # that runs on every input: packets read means it parsed, no packets and no
+    # error means a genuinely empty capture, and no packets plus an error means
+    # the file could not be read as a capture at all.
+    packet_count = total_packets or 0
+    if packet_count > 0:
+        status = "ok"
+    elif parse_errors:
+        status = "failed"
+    else:
+        status = "empty"
     return {
         "pcap": str(path),
+        "status": status,
+        "error": "; ".join(parse_errors) if parse_errors else None,
         "texts": texts[:50],
         "total_packets": total_packets,
         "protocols": dict(sorted(protocols.items())),

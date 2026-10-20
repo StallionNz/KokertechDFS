@@ -1,9 +1,9 @@
 {
   "track_id": "truncation_and_failure_must_not_read_as_empty_20261020",
   "type": "bugfix",
-  "status": "in_progress",
+  "status": "completed",
   "created_at": "2026-10-20T21:29:43Z",
-  "updated_at": "2026-10-20T21:29:43Z",
-  "description": "A bounded or failed acquisition publishes failed or partial, never empty",
-  "notes": "Initialized via conductor-new-track skill."
+  "updated_at": "2026-10-20T23:32:00Z",
+  "description": "A bounded scan and a failed capture parse say so instead of rendering as absence",
+  "notes": "Both phases implemented and verified 2026-10-20. F-5: hitting the 500-entry cap now records a SecretScanTruncated entry through the scan's AcquisitionLog, naming the cap and the first unscanned entry, so the result reports failed (0 matches, 1 error) instead of empty 0 0; the cap still stops the walk, a complete scan without a match is still empty, and a match inside the cap is still ok. F-6: analyze_pcap now returns status (ok/empty/failed) and error alongside the existing payload keys, with both parse routes' exceptions carried out of the log; the outcome also travels through summarize_pcap and extract_api_endpoints_from_pcap (which now accepts the caller's analysis, removing a second parse of the same file) and through the report's _traffic_analysis_payload, where a failed status becomes an acquisition_errors entry so the acquisition-completeness section names the capture. Verified at the report context for both paths (partial + highlight), not only at the parsers. Whole suite exit 0; ruff, ruff format --check and ty exit 0. Deviations recorded in plan.md: the truncated status is 'failed' (the closest existing value; no new AcquisitionStatus), the truncation is recorded as an exception because that is what AcquisitionLog.record accepts, and the outcome needed three more layers to reach the report."
 }

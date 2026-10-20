@@ -366,6 +366,20 @@ def _dict_rows(value: Any) -> list[dict[str, Any]]:
     return []
 
 
+def _traffic_parse_failures(data: dict[str, Any]) -> list[dict[str, str]]:
+    """Return acquisition failures recorded by a stored network analysis."""
+    error = data.get("error")
+    if str(data.get("status") or "").lower() != "failed" or not isinstance(error, str) or not error:
+        return []
+    return [
+        {
+            "source": str(data.get("input_path") or data.get("pcap") or "network capture"),
+            "operation": "parse network capture",
+            "error": error,
+        }
+    ]
+
+
 def _traffic_analysis_payload(artifact_row: dict[str, Any]) -> dict[str, Any] | None:
     """Load and normalize one registered network-analysis JSON artifact."""
     path = pathlib.Path(str(artifact_row.get("absolute_path") or artifact_row.get("path") or ""))
@@ -400,6 +414,11 @@ def _traffic_analysis_payload(artifact_row: dict[str, Any]) -> dict[str, Any] | 
         "created_at_utc": artifact_row.get("created_at_utc"),
         "description": artifact_row.get("description"),
         "input_path": data.get("input_path") or data.get("pcap"),
+        # A stored analysis of a capture that failed to parse must not read as a
+        # capture with no traffic: carry the outcome and the reason with it.
+        "status": data.get("status"),
+        "error": data.get("error"),
+        "acquisition_errors": _traffic_parse_failures(data),
         "metrics": {
             "total_packets": data.get("total_packets"),
             "request_count": int(http.get("request_count") or len(requests)),

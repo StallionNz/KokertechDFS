@@ -46,8 +46,17 @@ def discover_api_endpoints_from_text(text: str, *, source: str) -> list[ApiEndpo
     return list(out.values())
 
 
-def extract_api_endpoints_from_pcap(path: pathlib.Path) -> dict[str, Any]:
-    analysis = analyze_pcap(path)
+def extract_api_endpoints_from_pcap(
+    path: pathlib.Path, *, analysis: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Discover API endpoints in a capture.
+
+    Pass *analysis* when the caller already ran :func:`analyze_pcap`: it re-reads
+    and re-parses the file, and the result is the same. The parse outcome is
+    carried into the returned payload, so a capture that could not be read is
+    not stored as a discovery that found no endpoints (scan F-6).
+    """
+    analysis = analysis if analysis is not None else analyze_pcap(path)
     texts = [str(item) for item in analysis.get("texts") or []]
     endpoints = discover_api_endpoints_from_text("\n".join(texts[:20]), source=str(path))
     endpoint_rows = [dataclasses.asdict(e) for e in endpoints]
@@ -120,6 +129,8 @@ def extract_api_endpoints_from_pcap(path: pathlib.Path) -> dict[str, Any]:
     }
     return {
         "pcap": str(path),
+        "status": analysis.get("status"),
+        "error": analysis.get("error"),
         "endpoints": endpoint_rows,
         "hosts": hosts,
         "endpoint_groups": grouped,
@@ -135,10 +146,15 @@ def extract_api_endpoints_from_pcap(path: pathlib.Path) -> dict[str, Any]:
 
 
 def summarize_pcap(path: pathlib.Path) -> dict[str, Any]:
-    discovery = extract_api_endpoints_from_pcap(path)
+    """Summarize a capture for storage and reporting, including its outcome."""
+    # Parsed once: the summary and the endpoint discovery used to parse the same
+    # file twice, and the second parse could only disagree or cost another read.
     analysis = analyze_pcap(path)
+    discovery = extract_api_endpoints_from_pcap(path, analysis=analysis)
     summary: dict[str, Any] = {
         "pcap": str(path),
+        "status": analysis.get("status"),
+        "error": analysis.get("error"),
         "total_packets": analysis.get("total_packets"),
         "protocols": analysis.get("protocols") or {},
         "endpoints": discovery.get("endpoints") or [],
@@ -165,6 +181,16 @@ def summarize_pcap(path: pathlib.Path) -> dict[str, Any]:
         "connection_edge_count": int((summary.get("connections") or {}).get("edge_count") or 0),
         "parameter_key_count": len(summary.get("parameter_keys") or []),
     }
+    if summary["status"] == "failed" and summary["error"]:
+        # The stored payload has to say why it is empty, or a report renders the
+        # failed parse as a capture with no traffic (scan F-6).
+        summary["acquisition_errors"] = [
+            {
+                "source": str(path),
+                "operation": "parse network capture",
+                "error": str(summary["error"]),
+            }
+        ]
     return summary
 
 

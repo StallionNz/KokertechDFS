@@ -313,6 +313,26 @@ completes (see `conductor/workflow.md`).
   `booster.py` all use it. `log_pull` and `log_push` now raise on an unreadable
   local file instead of recording a placeholder hash, and
   `verify_artifact_seal` reports that as `CustodyTamperError`.
+- The APK secret scanner no longer reports a capped scan as a clean one. It
+  stops at 500 candidate entries by default and used to break out of the loop
+  without telling anyone, then derived its status from whether it had found a
+  match — so an APK whose only secret sat in entry 501 scanned as
+  `empty 0 0`, the same answer as an APK with no secrets at all
+  (`SCAN_REPORT_Dfs_20261020.md`, F-5). The boundary now records a
+  `SecretScanTruncated` entry through the `AcquisitionLog` the function already
+  held, naming the cap and the first unscanned entry, so the result is `failed`
+  with one recorded error. The cap still stops the walk, a complete scan without
+  a match is still `empty`, and a secret inside the cap is still reported.
+- `analyze_pcap` now says whether it parsed the capture. A file that is not a
+  capture and a capture with no packets both came back as the same payload:
+  both parse routes logged their exception and fell through to
+  `total_packets: None` with no status key (F-6). It now returns `status`
+  (`ok`/`empty`/`failed`) and `error` beside the existing keys, and
+  `summarize_pcap` / `extract_api_endpoints_from_pcap` carry both into the
+  stored analysis, which the report turns into an acquisition failure — a
+  failed capture now marks the report's acquisition as partial instead of
+  rendering as a capture with no traffic. `summarize_pcap` also parses each
+  capture once instead of twice.
 - An integrity report no longer reads the whole case twice. It built the
   evidence inventory for the verdict, then the chain-of-custody items rebuilt
   the same inventory, so every artifact was hashed twice per report; an
