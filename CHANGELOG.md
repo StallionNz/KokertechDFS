@@ -254,6 +254,23 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- The Linux CI job installs the Qt runtime libraries PySide6 needs.
+  `QT_QPA_PLATFORM=offscreen` does not make Qt self-contained: the offscreen
+  platform plugin still links `libQt6Gui`, and the PySide6 wheel bundles Qt but
+  not Qt's system dependencies. Measured from the exact wheel CI installs
+  (`pyside6-essentials` 6.11.2, `manylinux_2_34`), the DT_NEEDED entries of
+  `libQt6Gui`/`libQt6Widgets`/`libqoffscreen` name 20 external SONAMEs —
+  `libEGL.so.1`, `libGL.so.1`, `libX11.so.6`, `libfontconfig.so.1`,
+  `libfreetype.so.6`, `libglib-2.0.so.0`, `libxkbcommon.so.0`,
+  `libdbus-1.so.3`, `libzstd.so.1`, `libbrotlidec.so.1` and
+  `libgssapi_krb5.so.2` among them. If any one of them is absent,
+  `import PySide6.QtWidgets` fails at collection and takes the whole job with
+  it before a single GUI test runs. The runner image's published manifest lists
+  tools, not system libraries, so whether ubuntu-latest already carried them was
+  not verifiable from a Windows host — the step installs them unconditionally
+  instead of trusting it, and the package names were checked against the noble
+  archive index, where `libglib2.0-0` does not exist and `libglib2.0-0t64` is
+  the real name.
 - `DevicePoller` no longer emits a Qt signal from its raw worker thread. The
   worker puts its result on a plain `queue.Queue` and a 25 ms `QTimer` drains it
   on the event-loop thread, so a completed query can no longer reach

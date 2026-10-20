@@ -50,6 +50,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # PySide6 ships Qt but not Qt's system dependencies, and
+      # `QT_QPA_PLATFORM=offscreen` does not remove them: the offscreen plugin
+      # still links libQt6Gui. Measured 2026-10-20 from the exact wheel CI
+      # installs (pyside6-essentials 6.11.2, manylinux_2_34): the DT_NEEDED
+      # entries of libQt6Gui/libQt6Widgets/libqoffscreen/libqoffscreen name
+      # libEGL.so.1, libGL.so.1, libX11.so.6, libfontconfig.so.1,
+      # libfreetype.so.6, libglib-2.0.so.0, libxkbcommon.so.0, libdbus-1.so.3,
+      # libzstd.so.1, libbrotlidec.so.1 and libgssapi_krb5.so.2. Missing any of
+      # them makes `import PySide6.QtWidgets` fail during collection, so the
+      # whole job dies before one GUI test runs. Installed explicitly rather
+      # than trusting the runner image; names checked against the noble archive
+      # index, where `libglib2.0-0` does not exist and `libglib2.0-0t64` is the
+      # real package.
+      - name: Qt runtime libraries (offscreen)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libx11-6 libfontconfig1 libfreetype6 \
+            libglib2.0-0t64 libxkbcommon0 libdbus-1-3 zlib1g libzstd1 \
+            libbrotli1 libgssapi-krb5-2
+
       # maturin builds the native extension (`dfs.dfs_core`) during `uv sync`,
       # so a Rust toolchain must be present before the sync step.
       - uses: dtolnay/rust-toolchain@stable
