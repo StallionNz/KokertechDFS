@@ -83,8 +83,11 @@
   (`[tool.maturin]` → `manifest-path = "dfs-core/Cargo.toml"`,
   `module-name = "dfs.dfs_core"`). Note `[build-system]` is currently declared in
   *both* `pyproject.toml` and `maturin.toml`.
-- **`uv`** manages the environment (`uv.lock`); `[tool.uv] reinstall-package = ["dfs"]`
-  forces a native rebuild on every sync (workaround for astral-sh/uv#11390).
+- **`uv`** manages the environment (`uv.lock`, 143 packages);
+  `[tool.uv] reinstall-package = ["dfs"]` forces a native rebuild on every sync
+  (workaround for astral-sh/uv#11390). CI syncs with `--locked`, so a lock that
+  no longer matches `pyproject.toml` fails the build instead of being silently
+  re-resolved.
 - **PyInstaller** specs: `packaging/dfs.spec` (engine CLI/TUI → `dist/dfs/`) and
   `packaging/kokertechdfs.spec` (GUI → `dist/kokertechdfs/`). Both bundle the
   `docs/` directory the GUI links to (`USER_MANUAL.md`, `MODULES_REFERENCE.md`)

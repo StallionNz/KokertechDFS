@@ -78,6 +78,14 @@ completes (see `conductor/workflow.md`).
 
 ### Changed
 
+- CI installs from the committed `uv.lock` rather than around it: all three
+  `uv sync` steps now pass `--locked`. A stale lock was invisible before —
+  measured 2026-10-20 by adding a dependency and leaving the lock alone, where
+  plain `uv sync --dry-run` exited 0 (silently re-resolving) while
+  `uv sync --locked --dry-run` exited 1 with "the lockfile at `uv.lock` needs to
+  be updated". The lock pins 143 packages that a reviewer reads; a green run
+  against versions nobody chose was the one outcome CI could not detect, and
+  the failure now lands in the sync step instead of in a later test.
 - `conductor/workflow.md` no longer tells agents to expect four failures. The
   docs-layout track landed on 2026-10-17, so the full suite is green and the
   "expected red" carve-outs for `tests/gui/test_launch.py` and

@@ -66,8 +66,14 @@ jobs:
       # and pytest-cov are declared only in [project.optional-dependencies].dev,
       # while a bare `uv sync` installs [dependency-groups].dev — which does not
       # contain them. That split is why the security gates had no way to run.
+      #
+      # `--locked` keeps CI on the versions a reviewer saw. Without it `uv sync`
+      # re-resolves silently: measured 2026-10-20 by adding a dependency and
+      # leaving `uv.lock` stale — plain `uv sync --dry-run` exits 0, `uv sync
+      # --locked --dry-run` exits 1 with "the lockfile at `uv.lock` needs to be
+      # updated". Failing here beats a green run against versions nobody chose.
       - name: Sync environment
-        run: uv sync --python ${{ matrix.python-version }} ${{ env.DFS_SYNC_EXTRAS }}
+        run: uv sync --locked --python ${{ matrix.python-version }} ${{ env.DFS_SYNC_EXTRAS }}
 
       - name: ruff check
         run: uv run ruff check .
@@ -166,7 +172,7 @@ jobs:
         run: uv python install 3.13
 
       - name: Sync environment
-        run: uv sync --python 3.13 ${{ env.DFS_SYNC_EXTRAS }}
+        run: uv sync --locked --python 3.13 ${{ env.DFS_SYNC_EXTRAS }}
 
       - name: pytest (GUI suite included)
         run: uv run pytest -m "not integration"
@@ -189,7 +195,7 @@ jobs:
           enable-cache: true
 
       - name: Sync environment
-        run: uv sync ${{ env.DFS_SYNC_EXTRAS }}
+        run: uv sync --locked ${{ env.DFS_SYNC_EXTRAS }}
 
       # Exercises the docs guard added for F-1: both PyInstaller specs now raise
       # when docs/USER_MANUAL.md or docs/MODULES_REFERENCE.md is missing, instead of
