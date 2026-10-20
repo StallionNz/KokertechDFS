@@ -12,6 +12,18 @@ completes (see `conductor/workflow.md`).
 
 ### Added
 
+- **A Git repository.** The tree carried no `.git/` since the 2026-10-16 scan,
+  which left every rule that depends on history — commit per task, the
+  `[Unreleased]` to version sync, looking at a diff before calling something
+  done — documented but unexecutable, and no change attributable or reversible.
+  `main` now starts from a baseline commit of the tree as verified on
+  2026-10-20 (805 files, 194,536 lines, suite green, footprint 8.6 MiB).
+  `.gitignore` and `.gitattributes` were already written for a repository that
+  did not exist; build output and local state stay out of it (`dist/`,
+  `target/`, `.venv*/`, `.agents/`, `.claude/`, `_xray_scan/`), and the root
+  `dfs.exe` — a copy of the PyInstaller CLI whose embedded path is
+  `.dist\kokertechdfs\dfs.exe` — is explicitly ignored rather than committed.
+  No remote is configured, so nothing has been pushed anywhere.
 - CI fails the Python job when total coverage drops below 80% (`--cov-fail-under=80`
   in `.github/workflows/ci.yml`). Coverage had been instrumented but ungated —
   `--cov` with no threshold, and a comment deferring the threshold until a

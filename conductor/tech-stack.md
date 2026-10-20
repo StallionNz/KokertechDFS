@@ -90,6 +90,8 @@
   `docs/` directory the GUI links to (`USER_MANUAL.md`, `MODULES_REFERENCE.md`)
   and fail the build if it is missing, rather than shipping a dead Help link.
 - The GUI package has its own `kokertechdfs/pyproject.toml`.
-- **No VCS metadata:** there is no `.git/` in this working tree, so line-ending
-  normalisation from `.gitattributes` does not currently apply and no change can
-  be attributed or diffed. See `conductor/tool_use_rules.md`.
+- **Version control:** a local Git repository since 2026-10-20 (branch `main`,
+  whole-tree baseline commit, no remote), so `.gitattributes` normalisation
+  applies: blobs are stored LF and `*.ps1`/`*.psm1`/`*.bat`/`*.cmd` check out
+  CRLF. Build output (`dist/`, `target/`, `.venv*/`) and local agent state are
+  ignored; see `conductor/tool_use_rules.md`.

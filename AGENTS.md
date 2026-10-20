@@ -35,9 +35,9 @@ implementing.
    `#[pyfunction]` registrations must match exactly (52/52 today).
 8. **Commit after each task** with a conventional message; record user-facing
    changes under `## [Unreleased]` in `CHANGELOG.md`.
-   *Note: this working tree currently has **no `.git/`** — commits and
-   changelog sync cannot be executed until version control is re-established.
-   Do not claim to have committed.*
+   *Note: a local repository was restored on 2026-10-20 — branch `main`, a
+   whole-tree baseline commit, and **no remote configured**. Commit locally;
+   never push without being asked.*
 
 ## Checking the declared Python floor (`requires-python = ">=3.12"`)
 

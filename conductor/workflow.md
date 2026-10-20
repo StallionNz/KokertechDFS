@@ -92,9 +92,9 @@ When reaching a manual verification checkpoint task:
 
 ## Git Workflow & Changelog Sync
 
-- **This working tree has no `.git/`.** Until version control is
-  re-established, commit instructions below cannot be executed; the conventions
-  stand so they apply the moment a repository exists.
+- **Commits are local only.** A repository was restored on 2026-10-20
+  (branch `main`, a whole-tree baseline commit) and has **no remote**, so commit
+  after each task and never push without being asked.
 - Use conventional commit messages: `feat(...)`, `fix(...)`, `test(...)`,
   `docs(...)`, `chore(...)`, `refactor(...)`.
 - Record every user-facing change under `## [Unreleased]` in `CHANGELOG.md`
