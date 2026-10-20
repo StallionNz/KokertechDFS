@@ -97,6 +97,46 @@ def test_an_unreadable_artifact_is_invalid_and_the_advisory_agrees(
     assert "without detected artifact drift" not in report["advisory"]
 
 
+def test_the_integrity_report_hashes_each_artifact_once(
+    tmp_path: pathlib.Path, monkeypatch
+) -> None:
+    """The verdict may not cost a second full read of the evidence.
+
+    ``case_integrity_report`` builds the inventory and then the chain payload,
+    and the chain used to recompute the inventory it was handed the artifacts
+    for, so every artifact was hashed twice per report — on multi-GB evidence
+    that is the difference between one read of the case and two. The track's
+    non-functional bound is explicit: the verdict comes from the inventory that
+    was already produced.
+    """
+    from dfs.core import _case_reporting
+
+    case_dir = tmp_path / "case"
+    create_case_workspace(case_dir=case_dir, case_id="C-1", examiner="ex", title="t")
+    for index in range(3):
+        artifact = case_dir / "evidence" / f"dump{index}.bin"
+        artifact.write_bytes(f"evidence {index}".encode())
+        register_case_artifact(
+            case_dir=case_dir,
+            path=artifact,
+            category="evidence",
+            source_command="pull",
+        )
+
+    hashed: list[str] = []
+    real = _case_reporting.sha256_file
+
+    def counting(path: pathlib.Path) -> tuple[str, int]:
+        hashed.append(pathlib.Path(path).name)
+        return real(path)
+
+    monkeypatch.setattr(_case_reporting, "sha256_file", counting)
+
+    case_integrity_report(case_dir)
+
+    assert sorted(hashed) == ["dump0.bin", "dump1.bin", "dump2.bin"]
+
+
 def test_a_missing_artifact_is_unverified(tmp_path: pathlib.Path) -> None:
     case_dir, artifact = _case_with_one_artifact(tmp_path)
     artifact.unlink()

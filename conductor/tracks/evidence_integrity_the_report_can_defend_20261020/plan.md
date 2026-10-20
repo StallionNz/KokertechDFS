@@ -85,6 +85,7 @@ F-2, then the track's documentation.
 | R4, failure contract | `pytest tests/unit/test_sha256_helper.py -q` | 5 passed, including "an unreadable file raises" and "the custody log refuses to record a placeholder digest" |
 | R5, conclusions hashed | two rendered executive reports differing only in `report_sections` | `a3c32767…` vs `dd387aed…`; re-rendering the first reproduces its hash |
 | R6, pinned | `pytest tests/unit/test_case_integrity_custody.py tests/unit/test_sha256_helper.py -q` | 10 passed |
+| Cost bound (one read per artifact) | 128 MiB artifact, one integrity report, best of two | **0.382 s** vs **0.777 s** with the second inventory pass — 51 % of the cost was a duplicate read, now one `sha256_file` call per artifact, pinned by `test_the_integrity_report_hashes_each_artifact_once` |
 | Whole gate | `pytest -q` (entire tree, integration included) | exit **0** |
 | Lint, types, footprint, reference | `ruff check`, `ruff format --check`, `ty check`, `check_footprint.py --check`, `gen_modules_reference.py --check` | exit **0** each; 8.7 MiB / 842 files; reference up to date (15 modules / 119 actions) |
 
@@ -118,6 +119,18 @@ fingerprint therefore changes when the evidence or the conclusions change, and
 not when the presentation does; `tests/unit/test_reporting_html.py`'s existing
 footer test pins the exact payload, and its expectation was updated to the new
 one (it now lists the added keys instead of the removed `integrity_summary`).
+
+### Deviation 4 — the track's cost bound exposed a duplicate read
+
+Measuring the bound ("the verdict must not require a second pass over the
+evidence") found that the report as a whole took two: `case_integrity_report`
+built the inventory for the verdict, then `case_chain_of_custody_items`
+recomputed the same inventory for the chain payload. Three artifacts cost six
+hashes; a 128 MiB artifact cost two full reads (measured: 0.777 s, of which
+0.396 s was the duplicate). `case_chain_of_custody_items` now accepts the
+inventory the caller already has (`_inventory=`), and `case_integrity_report`
+passes it. Nothing about the verdict changed — the test pins call count, not
+wall clock, so it cannot go flaky.
 
 ### Out of scope, unchanged
 

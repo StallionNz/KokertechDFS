@@ -313,6 +313,12 @@ completes (see `conductor/workflow.md`).
   `booster.py` all use it. `log_pull` and `log_push` now raise on an unreadable
   local file instead of recording a placeholder hash, and
   `verify_artifact_seal` reports that as `CustodyTamperError`.
+- An integrity report no longer reads the whole case twice. It built the
+  evidence inventory for the verdict, then the chain-of-custody items rebuilt
+  the same inventory, so every artifact was hashed twice per report; an
+  N-artifact case cost 2N full reads. Measured on a 128 MiB artifact the report
+  took 0.777 s, 0.396 s of it the duplicate; `case_chain_of_custody_items` now
+  takes the inventory its caller already has.
 - `make_app_context(config_path=...)` built a bare `DfsConfig` where a
   `LoadedConfig` was expected and then read `.config` from it, so a custom
   config path could never work; found when `ty` was pointed at `kokertechdfs`.

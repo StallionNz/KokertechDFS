@@ -245,7 +245,9 @@ def case_integrity_report(
         case_id=manifest.case_id,
         examiner=manifest.examiner,
         notes=None,
-        evidence=case_chain_of_custody_items(case_dir, artifacts=selected_artifacts),
+        evidence=case_chain_of_custody_items(
+            case_dir, artifacts=selected_artifacts, _inventory=inventory
+        ),
     )
 
     # The verdict is a statement about the evidence, so it follows the inventory,
@@ -315,9 +317,21 @@ def case_chain_of_custody_items(
     case_dir: pathlib.Path,
     *,
     artifacts: Sequence[CaseArtifact] | None = None,
+    _inventory: Sequence[dict[str, Any]] | None = None,
 ) -> list[EvidenceItem]:
+    """Build the chain-of-custody items for *artifacts*.
+
+    Pass ``_inventory`` when the caller already has one: the inventory re-hashes
+    every artifact, and the integrity report used to compute it twice — once for
+    the verdict and once here — so an N-artifact case cost 2N reads of the
+    evidence for a single report.
+    """
     selected_artifacts = list(artifacts or load_case_manifest(case_dir).artifacts)
-    inventory = case_evidence_inventory(case_dir, artifacts=selected_artifacts)
+    inventory = (
+        list(_inventory)
+        if _inventory is not None
+        else case_evidence_inventory(case_dir, artifacts=selected_artifacts)
+    )
     inventory_by_id = {row["artifact_id"]: row for row in inventory}
 
     return [
