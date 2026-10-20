@@ -1,9 +1,9 @@
 {
   "track_id": "gates_that_measure_nothing_20261020",
   "type": "refactor",
-  "status": "in_progress",
+  "status": "completed",
   "created_at": "2026-10-20T21:29:42Z",
-  "updated_at": "2026-10-20T21:29:42Z",
+  "updated_at": "2026-10-20T22:15:00Z",
   "description": "Every gate inspects at least one real input and covers the shipped package",
-  "notes": "Initialized via conductor-new-track skill."
+  "notes": "Both phases implemented and verified 2026-10-20. --check-artifacts now reports 'inspected 0 artifacts' on stderr and exits 2 for an absent or empty path, with or without --check (artifact_violations keeps its empty-list contract); the Windows job runs the check right after uv build (ci.yml:209); coverage measures dfs_headless_cli/interactive.py (total 81.85% against the 80% floor); ty includes kokertechdfs with all 50 diagnostics fixed rather than recorded, which surfaced two real bugs (make_app_context(config_path=...) and ExportFormatDialog.result() shadowing QDialog.result()). Found and fixed a third gate defect while verifying: .coverage was counted as shipped source and turned the footprint gate red after any coverage run. UNVERIFIED BY CI: the repository has no remote, so every result is a hand-run of the workflow's own command."
 }

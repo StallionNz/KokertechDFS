@@ -14,7 +14,9 @@ impact ÷ (effort × risk), and the ordering rationale is in report §8.4.
 
 All seven were scaffolded 2026-10-20 from `SCAN_REPORT_Dfs_20261020.md`. Each
 directory carries the report's evidence, the acceptance commands and a phased
-plan with a manual-verification checkpoint per phase.
+plan with a manual-verification checkpoint per phase. Rank 1 is **complete**
+(2026-10-20, both phases verified — see its `plan.md` verification record); the
+other six are specified and unimplemented.
 
 | Rank | Track | Type | Findings | Phases |
 |------|-------|------|----------|--------|

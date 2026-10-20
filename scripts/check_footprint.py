@@ -132,10 +132,20 @@ LOCAL_ONLY_SUFFIXES = frozenset(
     }
 )
 
+#: Local state that is neither source nor build output, and so carries no
+#: local-only directory or suffix. A coverage database written by
+#: ``pytest --cov`` is the one that matters: it is a couple of MiB, so counting
+#: it as shipped source turns this gate red after any coverage run, and the red
+#: is about the developer's last command rather than about the tree. The
+#: ``.coverage.<host>.<pid>.<random>`` shards come from parallel mode.
+LOCAL_ONLY_FILES = frozenset({".coverage", "coverage.xml"})
+LOCAL_ONLY_FILE_PREFIXES = (".coverage.",)
+
 #: Paths that must stay declared in ``.gitignore``, so a fresh checkout cannot
 #: re-add what a working tree removed. Literal strings, read the way a maintainer
 #: would read them.
 GITIGNORE_MUST_COVER = (
+    ".coverage",
     "target/",
     ".venv/",
     "dist/",
@@ -177,6 +187,8 @@ def is_local_only(path: pathlib.Path) -> bool:
     # matrix leg) is the same 700+ MiB of machine output and would otherwise be
     # measured as source and blow the budget.
     if any(part in LOCAL_ONLY_DIRS or part.startswith(".venv") for part in path.parts):
+        return True
+    if path.name in LOCAL_ONLY_FILES or path.name.startswith(LOCAL_ONLY_FILE_PREFIXES):
         return True
     return path.suffix.lower() in LOCAL_ONLY_SUFFIXES
 
@@ -398,12 +410,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         found = artifact_violations(inspected)
         print(f"Artifacts inspected: {[str(path) for path in inspected]}")
         if not inspected:
-            problems.append(
-                "the artifact check inspected nothing: "
-                f"{[str(path) for path in artifacts]} is absent or empty, so a "
-                "pass here would only prove the check never ran"
+            # Not a footprint finding but a broken invocation, so it fails on
+            # its own: a gate over zero inputs must never be able to exit 0,
+            # with or without --check (scan F-13).
+            print(
+                "Footprint check FAILED: the artifact check inspected 0 "
+                f"artifacts - {[str(path) for path in artifacts]} is absent "
+                "or empty, so a pass here would only prove the check never ran",
+                file=sys.stderr,
             )
-        elif found:
+            return 2
+        if found:
             problems += found
         else:
             print("No local-only content inside the inspected artifacts.")

@@ -276,13 +276,32 @@ completes (see `conductor/workflow.md`).
   zero inputs. A missing or empty path used to print "Artifacts inspected: []"
   and exit 0, so renaming or emptying `dist/` turned the symbol-file gate green
   (same scan, F-13). `artifact_violations()` keeps its contract that an absent
-  path yields no violations; the command now reports that it inspected nothing
-  and exits 1. `ci.yml` additionally runs the check in the Windows job, the only
+  path yields no violations; the command now reports `inspected 0 artifacts` on
+  stderr and exits 2, and does so whether or not `--check` is passed, because
+  the case is a broken invocation rather than a footprint finding. `ci.yml`
+  additionally runs the check in the Windows job, the only
   job that builds a Windows wheel and therefore the only one where a `.pdb` can
-  appear (F-14).
+  appear (F-14). The same gate no longer counts `.coverage`, its parallel-mode
+  shards or `coverage.xml` as shipped source: a 2 MiB coverage database used to
+  trip the 1 MiB per-file rule and turn the footprint check red after any
+  `pytest --cov` run, which is a red about the last command rather than about
+  the tree.
+- The coverage floor and the type gate now cover what ships. `pyproject.toml`
+  omits only `dfs/__main__.py` from coverage instead of also omitting
+  `dfs_headless_cli/interactive.py` (the 368-line menu that wires the wallet,
+  credential and extraction actions), and `[tool.ty.src].include` now names
+  `kokertechdfs` alongside `dfs` and `dfs_headless_cli` — 57 GUI files, the
+  primary shipped surface, previously outside both gates (same scan, F-15).
+  Coverage total is 81.85% against the 80% floor, with `interactive.py` measured
+  at 15% rather than ignored. `ty` then raised 50 diagnostics in the GUI, all
+  fixed rather than suppressed, and the test suite was green throughout.
 - `make_app_context(config_path=...)` built a bare `DfsConfig` where a
   `LoadedConfig` was expected and then read `.config` from it, so a custom
   config path could never work; found when `ty` was pointed at `kokertechdfs`.
+- `ExportFormatDialog.result()` returned a `(format, destination)` tuple while
+  overriding `QDialog.result() -> int`, so any caller reading the base-class
+  contract got a tuple. Renamed to `selection()`, with the two callers and the
+  tests updated — also found by pointing `ty` at the GUI.
 - The Linux CI job installs the Qt runtime libraries PySide6 needs.
   `QT_QPA_PLATFORM=offscreen` does not make Qt self-contained: the offscreen
   platform plugin still links `libQt6Gui`, and the PySide6 wheel bundles Qt but

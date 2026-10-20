@@ -56,6 +56,11 @@ def test_build_output_is_excluded_and_source_is_not() -> None:
         "build/kokertechdfs/warn-x.txt",
         ".claude/skills/x.md",
         "logs/run.log",
+        # Local state, not source: a coverage database is a couple of MiB and
+        # used to count against the per-file budget.
+        ".coverage",
+        ".coverage.JDK.1234.XyZ9",
+        "coverage.xml",
     )
     for relative in excluded:
         assert policy.is_local_only(pathlib.PurePath(relative)), relative
@@ -66,6 +71,7 @@ def test_build_output_is_excluded_and_source_is_not() -> None:
         "conductor/tracks.md",
         ".github/workflows/ci.yml",
         "dfs/modules/runtime/_bridge/java-bridge-preamble.js",
+        ".gitattributes",
     )
     for relative in shipped:
         assert not policy.is_local_only(pathlib.PurePath(relative)), relative
@@ -111,10 +117,18 @@ def test_the_cli_fails_closed_when_it_inspects_nothing(tmp_path: pathlib.Path, c
     empty = tmp_path / "empty"
     empty.mkdir()
 
-    assert policy.main(["--check", "--check-artifacts", str(tmp_path / "absent")]) == 1
-    assert "inspected nothing" in capsys.readouterr().out
+    assert policy.main(["--check", "--check-artifacts", str(tmp_path / "absent")]) == 2
+    absent_error = capsys.readouterr().err
+    assert "inspected 0 artifacts" in absent_error
+    assert "absent" in absent_error
 
-    assert policy.main(["--check", "--check-artifacts", str(empty)]) == 1
-    assert "inspected nothing" in capsys.readouterr().out
+    assert policy.main(["--check", "--check-artifacts", str(empty)]) == 2
+    assert "inspected 0 artifacts" in capsys.readouterr().err
+
+    # The zero-input case is an invocation error, not a footprint finding, so
+    # it must fail even without --check: no flag may turn it into a pass.
+    assert policy.main(["--check-artifacts", str(tmp_path / "absent")]) == 2
+    assert "inspected 0 artifacts" in capsys.readouterr().err
 
     assert policy.main(["--check", "--check-artifacts", str(clean)]) == 0
+    assert "No local-only content" in capsys.readouterr().out
