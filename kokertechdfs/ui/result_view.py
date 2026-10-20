@@ -173,8 +173,9 @@ class ResultView(QWidget):
         self.data_tree = QTreeView()
         self.data_tree.setHeaderHidden(False)
         self.data_tree.setAlternatingRowColors(True)
-        self.data_tree.setModel(QStandardItemModel(self.data_tree))
-        self.data_tree.model().setHorizontalHeaderLabels(["Key", "Value"])  # type: ignore[union-attr]
+        model = QStandardItemModel(self.data_tree)
+        model.setHorizontalHeaderLabels(["Key", "Value"])
+        self.data_tree.setModel(model)
         self.data_tree.setAccessibleName("Result data tree")
         self.data_tree.setAccessibleDescription("Hierarchical view of the action result data.")
         self.data_tree.setToolTip(

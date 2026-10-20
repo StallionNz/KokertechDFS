@@ -85,7 +85,6 @@ branch = true
 source = ["dfs", "dfs_headless_cli", "kokertechdfs"]
 omit = [
   "dfs/__main__.py",
-  "dfs_headless_cli/interactive.py",
 ]
 
 [tool.coverage.report]
@@ -99,7 +98,7 @@ exclude_lines = [
 [tool.ty]
 
 [tool.ty.src]
-include = ["dfs", "dfs_headless_cli"]
+include = ["dfs", "dfs_headless_cli", "kokertechdfs"]
 
 [tool.ty.analysis]
 respect-type-ignore-comments = true

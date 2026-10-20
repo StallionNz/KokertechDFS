@@ -229,7 +229,8 @@ class DevicePanel(QWidget):
                 self._list.addItem(item)
                 if row.serial == selected:
                     selected_item = item
-            self._list.setCurrentItem(selected_item)
+            if selected_item is not None:
+                self._list.setCurrentItem(selected_item)
             self._list.blockSignals(False)
 
             if selected and not any(row.serial == selected and row.usable for row in self._rows):
@@ -246,7 +247,9 @@ class DevicePanel(QWidget):
         row = current.data(Qt.ItemDataRole.UserRole) if current is not None else None
         if not isinstance(row, DeviceRow) or not row.usable:
             self._list.blockSignals(True)
-            self._list.setCurrentItem(None)
+            # ``setCurrentItem`` is typed for an item only; a negative row
+            # clears the current item, which is what the None call did.
+            self._list.setCurrentRow(-1)
             self._list.blockSignals(False)
             self._selected_serial = None
             self._selection_label.setText("No device selected")

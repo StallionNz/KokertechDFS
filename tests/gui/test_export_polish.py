@@ -32,9 +32,9 @@ class TestExportFormatDialog:
         assert dlg._path_edit.text().endswith(".html")
         dlg.close()
 
-    def test_result_returns_tuple(self, qapp) -> None:
+    def test_selection_returns_tuple(self, qapp) -> None:
         dlg = ExportFormatDialog(filename_stem="creds", default_format="pdf")
-        fmt, path = dlg.result()
+        fmt, path = dlg.selection()
         assert fmt == "pdf"
         assert "creds_" in path
         assert path.endswith(".pdf")
@@ -63,7 +63,7 @@ class TestBundleExportDialog:
 
     def test_empty_filters_all_none(self, qapp, tmp_path: Path) -> None:
         dlg = BundleExportDialog(case_dir=tmp_path)
-        result = dlg.result()
+        result = dlg.selection()
         assert result["categories"] is None
         assert result["device_serials"] is None
         assert result["source_commands"] is None
@@ -91,7 +91,7 @@ class TestBundleExportDialog:
             if dlg._category_list.item(i).text() == "credentials":
                 dlg._category_list.item(i).setSelected(True)
                 break
-        result = dlg.result()
+        result = dlg.selection()
         assert result["categories"] == ["credentials"]
         dlg.close()
 
@@ -104,15 +104,15 @@ class TestBundleExportDialog:
             if dlg._device_list.item(i).text() == "emulator-5554":
                 dlg._device_list.item(i).setSelected(True)
                 break
-        result = dlg.result()
+        result = dlg.selection()
         assert result["device_serials"] == ["emulator-5554"]
         dlg.close()
 
     def test_include_artifacts_toggle(self, qapp, tmp_path: Path) -> None:
         dlg = BundleExportDialog(case_dir=tmp_path)
-        assert dlg.result()["include_registered_artifacts"] is False
+        assert dlg.selection()["include_registered_artifacts"] is False
         dlg._include_artifacts.setChecked(True)
-        assert dlg.result()["include_registered_artifacts"] is True
+        assert dlg.selection()["include_registered_artifacts"] is True
         dlg.close()
 
     def test_source_command_selection(self, qapp, tmp_path: Path) -> None:
@@ -124,7 +124,7 @@ class TestBundleExportDialog:
             if dlg._command_list.item(i).text() == "adb pull":
                 dlg._command_list.item(i).setSelected(True)
                 break
-        result = dlg.result()
+        result = dlg.selection()
         assert result["source_commands"] == ["adb pull"]
         dlg.close()
 

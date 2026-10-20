@@ -54,6 +54,10 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from kokertechdfs.ui.case_context_dialog import ActiveCase
 
 if __package__ in {None, ""}:
     # Support VS Code/PyCharm's "run this file" action as well as the
@@ -130,10 +134,10 @@ def main(argv: list[str] | None = None) -> int:
     from kokertechdfs.ui.splash import BootSplash
 
     _NO_PENDING_CASE = object()
-    pending_case: object = _NO_PENDING_CASE
+    pending_case: ActiveCase | object = _NO_PENDING_CASE
     persistence_ready = False
 
-    def _persist_case(active_case: object | None) -> None:
+    def _persist_case(active_case: ActiveCase | None) -> None:
         """Persist immediately when engine config is ready, otherwise queue it."""
         nonlocal pending_case
         if not persistence_ready or loaded_engine_config is None:
@@ -232,7 +236,9 @@ def main(argv: list[str] | None = None) -> int:
             window.restore_active_case(restored_case)
         persistence_ready = True
         if pending_case is not _NO_PENDING_CASE and loaded_engine_config is not None:
-            persist_active_case(loaded_engine_config, pending_case)
+            # The sentinel check above is what guarantees this is a case; the
+            # cast only tells the checker what the guard already proved.
+            persist_active_case(loaded_engine_config, cast("ActiveCase | None", pending_case))
             pending_case = _NO_PENDING_CASE
         # First-run onboarding: show the walkthrough once per installation.
         from kokertechdfs.ui.onboarding import (

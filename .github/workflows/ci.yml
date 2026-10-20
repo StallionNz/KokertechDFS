@@ -201,6 +201,13 @@ jobs:
       - name: Build wheel and sdist
         run: uv build
 
+      # A Windows wheel is the artifact that can carry a Windows `.pdb`, and this
+      # is the only job that builds one; the check used to run only on ubuntu,
+      # where that file cannot exist (scan F-14). The step also fails closed now:
+      # an empty or missing `dist/` is an error, not a pass (F-13).
+      - name: Built artifacts carry no local-only content
+        run: uv run python scripts/check_footprint.py --check --check-artifacts dist/
+
       - name: Footprint budget
         run: uv run python scripts/check_footprint.py --check
 

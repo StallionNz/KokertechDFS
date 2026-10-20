@@ -78,6 +78,13 @@ completes (see `conductor/workflow.md`).
 
 ### Changed
 
+- The two quality gates now cover the shipped GUI. `ty` checks `kokertechdfs`
+  as well as `dfs` and `dfs_headless_cli` (50 diagnostics, all fixed rather than
+  suppressed — including the bridge bug above and
+  `ExportFormatDialog.result()`, renamed `selection()` because it overrode
+  `QDialog.result() -> int` with a tuple), and coverage no longer omits
+  `dfs_headless_cli/interactive.py`. The suite still clears the floor at 81.85%
+  with both changes in, so the gate widened without being lowered.
 - CI installs from the committed `uv.lock` rather than around it: all three
   `uv sync` steps now pass `--locked`. A stale lock was invisible before —
   measured 2026-10-20 by adding a dependency and leaving the lock alone, where
@@ -254,6 +261,28 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- The custody verdict now describes the evidence instead of the log it was
+  built from. `case_integrity_report` derived `custody_chain_status` by
+  re-verifying a chain it had just hashed, so a replaced artifact reported
+  `modified_count=1` beside `custody_chain_status=verified` — a forensic report
+  printing "Chain of custody: verified" over evidence that had drifted
+  (`SCAN_REPORT_Dfs_20261020.md`, F-1). The verdict now follows the inventory,
+  which re-hashes what is on disk: `modified`/`unreadable` ⇒ `invalid`,
+  `missing` ⇒ `unverified`, otherwise `verified`. The entry-hash verdict is kept
+  under `summary.custody_entry_chain_status`, and the report's custody badge
+  reads the derived value rather than the entry chain. Pinned by
+  `tests/unit/test_case_integrity_custody.py` (4 tests, written failing first).
+- `check_footprint.py --check-artifacts` fails closed instead of passing over
+  zero inputs. A missing or empty path used to print "Artifacts inspected: []"
+  and exit 0, so renaming or emptying `dist/` turned the symbol-file gate green
+  (same scan, F-13). `artifact_violations()` keeps its contract that an absent
+  path yields no violations; the command now reports that it inspected nothing
+  and exits 1. `ci.yml` additionally runs the check in the Windows job, the only
+  job that builds a Windows wheel and therefore the only one where a `.pdb` can
+  appear (F-14).
+- `make_app_context(config_path=...)` built a bare `DfsConfig` where a
+  `LoadedConfig` was expected and then read `.config` from it, so a custom
+  config path could never work; found when `ty` was pointed at `kokertechdfs`.
 - The Linux CI job installs the Qt runtime libraries PySide6 needs.
   `QT_QPA_PLATFORM=offscreen` does not make Qt self-contained: the offscreen
   platform plugin still links `libQt6Gui`, and the PySide6 wheel bundles Qt but

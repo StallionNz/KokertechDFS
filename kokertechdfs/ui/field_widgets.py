@@ -348,9 +348,10 @@ class FieldControl(QWidget):
         label.show()
         worker = _FileInfoWorker(path)
         _RUNNING_FILE_WORKERS.add(worker)
-        worker.computed.connect(
-            lambda p, result, ref=weakref.ref(self): _apply_file_info(ref, p, result)
-        )
+        # ``weakref.ReferenceType`` is invariant, so the ``Self`` reference is
+        # narrowed explicitly to the class the slot is annotated with.
+        control_ref = cast(weakref.ReferenceType[FieldControl], weakref.ref(self))
+        worker.computed.connect(lambda p, result, ref=control_ref: _apply_file_info(ref, p, result))
         worker.finished.connect(
             lambda w=worker: (_RUNNING_FILE_WORKERS.discard(w), w.deleteLater())
         )
@@ -407,13 +408,13 @@ class FieldControl(QWidget):
     def value(self) -> Any:
         """Return the control value converted to the catalog kind."""
         if self.kind == "number":
-            return self.control.value()  # type: ignore[attr-defined]
+            return cast(QSpinBox, self.control).value()
         if self.kind == "bool":
-            return self.control.isChecked()  # type: ignore[attr-defined]
+            return cast(QCheckBox, self.control).isChecked()
         if self.kind == "choice":
-            return self.control.currentText()  # type: ignore[attr-defined]
+            return cast(QComboBox, self.control).currentText()
         if self.kind == "json":
-            raw = self.control.toPlainText().strip()  # type: ignore[attr-defined]
+            raw = cast(QPlainTextEdit, self.control).toPlainText().strip()
             if not raw:
                 return None
             return json.loads(raw)
@@ -423,7 +424,7 @@ class FieldControl(QWidget):
         if self.kind == "dir" or self.key == "case_dir":
             line = self.control.findChild(QLineEdit, "dirInput")
             return line.text() if line is not None else ""
-        return self.control.text()  # type: ignore[attr-defined]
+        return cast(QLineEdit, self.control).text()
 
     def has_value(self) -> bool:
         """Return whether a required field has a usable value."""
@@ -433,20 +434,22 @@ class FieldControl(QWidget):
     def set_value(self, value: Any) -> None:
         """Programmatically set the control's value (used for auto-fill)."""
         if self.kind == "number":
-            self.control.setValue(int(value))  # type: ignore[attr-defined]
+            cast(QSpinBox, self.control).setValue(int(value))
         elif self.kind == "bool":
-            self.control.setChecked(bool(value))  # type: ignore[attr-defined]
+            cast(QCheckBox, self.control).setChecked(bool(value))
         elif self.kind == "choice":
-            self.control.setCurrentText(str(value))  # type: ignore[attr-defined]
+            cast(QComboBox, self.control).setCurrentText(str(value))
         elif self.kind == "json":
-            self.control.setPlainText(json.dumps(value, indent=2, default=str))  # type: ignore[attr-defined]
+            cast(QPlainTextEdit, self.control).setPlainText(
+                json.dumps(value, indent=2, default=str)
+            )
         elif self.kind == "path" or self.kind == "dir" or self.key == "case_dir":
             name = "pathInput" if self.kind == "path" else "dirInput"
             line = self.control.findChild(QLineEdit, name)
             if line is not None:
                 line.setText("" if value is None else str(value))
         else:
-            self.control.setText("" if value is None else str(value))  # type: ignore[attr-defined]
+            cast(QLineEdit, self.control).setText("" if value is None else str(value))
 
 
 class FieldForm(QWidget):
@@ -463,8 +466,11 @@ class FieldForm(QWidget):
     def set_fields(self, fields: list[dict[str, Any]]) -> None:
         while self._layout.count():
             item = self._layout.takeAt(0)
-            if item.widget() is not None:
-                item.widget().deleteLater()
+            if item is None:  # unreachable while count() is non-zero
+                break
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
         self._controls = [FieldControl(field, self) for field in fields]
         for control in self._controls:
             self._layout.addWidget(control)

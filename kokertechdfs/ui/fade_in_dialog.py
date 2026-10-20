@@ -12,7 +12,9 @@ platform opacity support.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
+
+from PySide6.QtWidgets import QDialog
 
 
 class FadeInDialogMixin:
@@ -26,5 +28,11 @@ class FadeInDialogMixin:
     """
 
     def showEvent(self, event: Any) -> None:  # noqa: N802 — Qt naming
-        super().showEvent(event)
-        self.setWindowOpacity(1.0)
+        # The mixin has no QDialog base of its own, so the inherited handler is
+        # resolved through the MRO rather than called directly: another mixin
+        # placed before QDialog still gets its chance to run.
+        parent_show = getattr(super(), "showEvent", None)
+        if callable(parent_show):
+            parent_show(event)
+        # The documented contract is that this mixin is combined with QDialog.
+        cast(QDialog, self).setWindowOpacity(1.0)

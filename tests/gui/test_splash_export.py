@@ -252,7 +252,7 @@ def test_module_window_open_report_after_export(qapp, monkeypatch, tmp_path: Pat
         def exec(self):
             return self.DialogCode.Accepted
 
-        def result(self):
+        def selection(self):
             return self._format, self._path
 
     import kokertechdfs.ui.export_dialog as ed_mod

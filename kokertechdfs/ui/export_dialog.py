@@ -16,7 +16,7 @@ Usage::
     # Single-file export:
     dlg = ExportFormatDialog(filename_stem="core", parent=main_window)
     if dlg.exec() == QDialog.Accepted:
-        format_name, output_path = dlg.result()
+        format_name, output_path = dlg.selection()
 
     # Bundle export:
     dlg = BundleExportDialog(
@@ -26,7 +26,7 @@ Usage::
         parent=main_window,
     )
     if dlg.exec() == QDialog.Accepted:
-        filters = dlg.result()  # dict with categories, devices, etc.
+        filters = dlg.selection()  # dict with categories, devices, etc.
 """
 
 from __future__ import annotations
@@ -171,8 +171,13 @@ class ExportFormatDialog(FadeInDialogMixin, QDialog):
             directory = default_export_dir()
         self._path_edit.setText(str(directory / filename))
 
-    def result(self) -> tuple[str, str]:
-        """Return ``(format_name, output_path)`` after accept."""
+    def selection(self) -> tuple[str, str]:
+        """Return ``(format_name, output_path)`` after accept.
+
+        Deliberately not ``result()``: ``QDialog.result()`` returns the dialog
+        code and the callers here want the chosen settings, so overriding it
+        returned a tuple where Qt's signature promises an ``int``.
+        """
         return self._format, self._path_edit.text()
 
 
@@ -306,8 +311,11 @@ class BundleExportDialog(FadeInDialogMixin, QDialog):
             f"Include registered artifacts: {'ON' if checked else 'OFF'}"
         )
 
-    def result(self) -> dict[str, Any]:
-        """Return filter dict for ``export_case_bundle()``."""
+    def selection(self) -> dict[str, Any]:
+        """Return filter dict for ``export_case_bundle()``.
+
+        Deliberately not ``result()``; see :meth:`ExportFormatDialog.selection`.
+        """
         categories = None
         if self._category_list is not None:
             selected = [item.text() for item in self._category_list.selectedItems()]

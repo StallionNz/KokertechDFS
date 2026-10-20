@@ -2466,6 +2466,16 @@ def _evidence_chain(inventory: Any, integrity: Any = None) -> dict[str, Any]:
     custody = (integrity or {}).get("custody_chain") or {}
     verification = custody.get("verification") or {}
     chain_head = custody.get("chain_head_sha256") or ""
+    # The badge is a statement about the evidence, so it follows the
+    # inventory-derived verdict (`summary.custody_chain_status`). The entry-hash
+    # verdict only proves the generated log is internally consistent and used to
+    # render "verified" over a modified artifact (SCAN_REPORT_Dfs_20261020.md,
+    # F-1); it remains the fallback when no summary is present.
+    chain_status = str(
+        ((integrity or {}).get("summary") or {}).get("custody_chain_status")
+        or verification.get("status")
+        or "unknown"
+    )
 
     return {
         "empty": False,
@@ -2478,6 +2488,6 @@ def _evidence_chain(inventory: Any, integrity: Any = None) -> dict[str, Any]:
         "custody_edge_count": custody_edge_count,
         "hidden_count": hidden_count,
         "chain_path": chain_order,
-        "chain_status": str(verification.get("status") or "unknown"),
+        "chain_status": chain_status,
         "chain_head_short": _truncate(str(chain_head), 16) if chain_head else "",
     }

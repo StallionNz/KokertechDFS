@@ -165,11 +165,12 @@ def make_app_context(config_path: str | None = None) -> AppContext:
     if config_path is not None:
         import pathlib
 
-        from dfs.core.config import _load_from_path
+        from dfs.core.config import LoadedConfig, _load_from_path
 
-        loaded = load_config()
-        # Override with custom path if provided
-        loaded = _load_from_path(pathlib.Path(config_path))
+        # `_load_from_path` returns the bare `DfsConfig`; wrap it so the rest of
+        # this function can rely on `loaded.config` whichever branch ran.
+        custom_path = pathlib.Path(config_path)
+        loaded = LoadedConfig(config=_load_from_path(custom_path), path=custom_path)
     else:
         loaded = load_config()
 

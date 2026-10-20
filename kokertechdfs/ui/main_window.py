@@ -341,8 +341,9 @@ class _ModuleGrid(QWidget):
         # Remove all layout items
         while self._grid_layout.count():
             item = self._grid_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            widget = item.widget() if item is not None else None
+            if widget is not None:
+                widget.deleteLater()
 
         # Add new cards
         for module in visible:
@@ -964,7 +965,9 @@ class MainWindow(QMainWindow):
         self._current_theme = theme_name
         stylesheet = build_stylesheet(theme_name, zoom=self._current_zoom)
         app = QApplication.instance()
-        if app is not None:
+        # `instance()` is typed as QCoreApplication; only a QApplication owns a
+        # stylesheet, and the fallback covers the (never expected) other case.
+        if isinstance(app, QApplication):
             app.setStyleSheet(stylesheet)
         else:
             self.setStyleSheet(stylesheet)
@@ -981,7 +984,9 @@ class MainWindow(QMainWindow):
         self._current_zoom = zoom
         stylesheet = build_stylesheet(self._current_theme, zoom=zoom)
         app = QApplication.instance()
-        if app is not None:
+        # `instance()` is typed as QCoreApplication; only a QApplication owns a
+        # stylesheet, and the fallback covers the (never expected) other case.
+        if isinstance(app, QApplication):
             app.setStyleSheet(stylesheet)
         else:
             self.setStyleSheet(stylesheet)

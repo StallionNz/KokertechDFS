@@ -246,6 +246,17 @@ def _artifact_members(path: pathlib.Path) -> list[str]:
     return []
 
 
+def inspectable_artifacts(paths: Sequence[pathlib.Path]) -> list[pathlib.Path]:
+    """Return the paths that actually hold something to inspect.
+
+    ``artifact_violations`` deliberately tolerates an absent path, so the caller
+    has to decide whether an empty result means "clean" or "never looked". A
+    green artifact gate over zero inputs is worse than no gate: it reports a
+    checkmark for a check that did not run (scan F-13).
+    """
+    return [path for path in paths if path.exists() and _artifact_members(path)]
+
+
 def artifact_violations(paths: Sequence[pathlib.Path]) -> list[str]:
     """Return forbidden members found inside built artifacts."""
     violations: list[str] = []
@@ -383,9 +394,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.check_artifacts is not None:
         artifacts = args.check_artifacts or [pathlib.Path("dist")]
-        found = artifact_violations(artifacts)
-        print(f"Artifacts inspected: {[str(path) for path in artifacts]}")
-        if found:
+        inspected = inspectable_artifacts(artifacts)
+        found = artifact_violations(inspected)
+        print(f"Artifacts inspected: {[str(path) for path in inspected]}")
+        if not inspected:
+            problems.append(
+                "the artifact check inspected nothing: "
+                f"{[str(path) for path in artifacts]} is absent or empty, so a "
+                "pass here would only prove the check never ran"
+            )
+        elif found:
             problems += found
         else:
             print("No local-only content inside the inspected artifacts.")

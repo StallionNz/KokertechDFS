@@ -96,3 +96,25 @@ def test_artifact_check_catches_a_symbol_file_and_passes_a_clean_wheel(
 
     assert policy.artifact_violations([clean]) == []
     assert policy.artifact_violations([tmp_path / "absent.whl"]) == []
+
+
+def test_the_cli_fails_closed_when_it_inspects_nothing(tmp_path: pathlib.Path, capsys) -> None:
+    """A gate that inspects zero artifacts must not exit 0 (scan F-13).
+
+    ``artifact_violations`` keeps its contract that an absent path yields no
+    violations; the command is what has to distinguish "clean" from "never
+    looked", because CI pointing at a renamed ``dist/`` used to report success.
+    """
+    clean = tmp_path / "clean-1.0-py3-none-any.whl"
+    with zipfile.ZipFile(clean, "w") as archive:
+        archive.writestr("dfs/__init__.py", "")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+
+    assert policy.main(["--check", "--check-artifacts", str(tmp_path / "absent")]) == 1
+    assert "inspected nothing" in capsys.readouterr().out
+
+    assert policy.main(["--check", "--check-artifacts", str(empty)]) == 1
+    assert "inspected nothing" in capsys.readouterr().out
+
+    assert policy.main(["--check", "--check-artifacts", str(clean)]) == 0

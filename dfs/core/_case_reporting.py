@@ -248,6 +248,22 @@ def case_integrity_report(
         evidence=case_chain_of_custody_items(case_dir, artifacts=selected_artifacts),
     )
 
+    # The verdict is a statement about the evidence, so it follows the inventory,
+    # which re-hashes the bytes on disk. Re-verifying the chain built moments ago
+    # only proves that log is internally consistent: a tampered artifact used to
+    # report ``modified_count=1`` beside ``custody_chain_status=verified``
+    # (SCAN_REPORT_Dfs_20261020.md, F-1). The entry-hash verdict is kept, under
+    # its own name, because it is still evidence about the generated log.
+    entry_chain_status = str((custody_chain.get("verification") or {}).get("status") or "unknown")
+    if status_counts.get("modified", 0) or status_counts.get("unreadable", 0):
+        custody_status = "invalid"
+    elif status_counts.get("missing", 0):
+        custody_status = "unverified"
+    elif entry_chain_status == "verified":
+        custody_status = "verified"
+    else:
+        custody_status = entry_chain_status
+
     summary: dict[str, Any] = {
         "artifact_count": len(inventory),
         "verified_count": status_counts.get("verified", 0),
@@ -256,9 +272,8 @@ def case_integrity_report(
         "unreadable_count": status_counts.get("unreadable", 0),
         "unsupported_count": status_counts.get("unsupported", 0),
         "category_counts": dict(sorted(category_counts.items())),
-        "custody_chain_status": str(
-            (custody_chain.get("verification") or {}).get("status") or "unknown"
-        ),
+        "custody_chain_status": custody_status,
+        "custody_entry_chain_status": entry_chain_status,
     }
     if summary["modified_count"] > 0:
         advisory = "Integrity verification detected modified artifacts; preserve originals and investigate drift before relying on derived conclusions."

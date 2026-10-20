@@ -105,5 +105,6 @@ def persist_active_case(loaded: Any, active_case: ActiveCase | None) -> Path:
     updated = DfsConfig.model_validate(values)
     path = config_path_for(loaded)
     save_config(updated, path)
-    _anchor_engine_log(Path(active_case.case_dir) if active_case is not None else None)
+    persisted_case_dir = active_case.case_dir if active_case is not None else None
+    _anchor_engine_log(persisted_case_dir)
     return path

@@ -17,11 +17,15 @@ Usage::
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QObject
+from PySide6.QtWidgets import QWidget
 
 from kokertechdfs.theme.tokens import COLORS
+
+if TYPE_CHECKING:
+    from kokertechdfs.ui.result_view import ResultView
 
 
 class ExportOrchestrator(QObject):
@@ -36,7 +40,7 @@ class ExportOrchestrator(QObject):
     def __init__(
         self,
         module: dict[str, Any],
-        result_view: QObject,
+        result_view: ResultView | None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -55,6 +59,27 @@ class ExportOrchestrator(QObject):
         """Toggle demo mode — affects export parameters."""
         self._demo_mode = enabled
 
+    # -- Result-view notifications -------------------------------------------
+    # A module window constructs the orchestrator without a result view, so
+    # every notification is optional: calling one must never be the difference
+    # between an export and a crash.
+
+    def _banner(self, message: str, color: str) -> None:
+        if self._result_view is not None:
+            self._result_view.show_banner(message, color)
+
+    def _remember_export(self, path: str) -> None:
+        if self._result_view is not None:
+            self._result_view.set_last_export(path)
+
+    def _log(self, level: str, message: str) -> None:
+        if self._result_view is not None:
+            self._result_view.append_log(level, message)
+
+    def _dialog_parent(self) -> QWidget | None:
+        parent = self.parent()
+        return parent if isinstance(parent, QWidget) else None
+
     # -- Single-file export --------------------------------------------------
 
     def export_result(self, format_name: str, result: dict) -> None:
@@ -64,9 +89,7 @@ class ExportOrchestrator(QObject):
         opens the file in a browser.
         """
         if not isinstance(result, dict):
-            self._result_view.show_banner(
-                "Export failed: action result is invalid.", COLORS["error"]
-            )
+            self._banner("Export failed: action result is invalid.", COLORS["error"])
             return
         try:
             from kokertechdfs.ui.export_dialog import ExportFormatDialog
@@ -76,11 +99,11 @@ class ExportOrchestrator(QObject):
                 filename_stem=stem,
                 case_dir=self._case_dir,
                 default_format=format_name,
-                parent=self.parent(),
+                parent=self._dialog_parent(),
             )
             if dlg.exec() != dlg.DialogCode.Accepted:
                 return
-            chosen_format, output_path = dlg.result()
+            chosen_format, output_path = dlg.selection()
 
             from kokertechdfs.exports import export_result
 
@@ -106,20 +129,18 @@ class ExportOrchestrator(QObject):
             message = f"Exported {outcome['format'].upper()}: {outcome['output']}"
             if outcome.get("degraded"):
                 message += " (PDF backend unavailable; saved HTML)"
-            self._result_view.show_banner(message, COLORS["success"])
-            self._result_view.set_last_export(outcome["output"])
+            self._banner(message, COLORS["success"])
+            self._remember_export(outcome["output"])
             self._open_exported_file(outcome["output"])
         except Exception as exc:
-            self._result_view.show_banner(f"Export failed: {exc}", COLORS["error"])
+            self._banner(f"Export failed: {exc}", COLORS["error"])
 
     # -- Bundle export -------------------------------------------------------
 
     def bundle_export(self) -> None:
         """Open the bundle export dialog and create a filtered ZIP."""
         if not self._case_dir:
-            self._result_view.show_banner(
-                "Bundle export requires an active case.", COLORS["warning"]
-            )
+            self._banner("Bundle export requires an active case.", COLORS["warning"])
             return
         try:
             from kokertechdfs.ui.export_dialog import BundleExportDialog
@@ -130,11 +151,11 @@ class ExportOrchestrator(QObject):
                 available_categories=categories,
                 available_devices=devices,
                 available_commands=commands,
-                parent=self.parent(),
+                parent=self._dialog_parent(),
             )
             if dlg.exec() != dlg.DialogCode.Accepted:
                 return
-            filters = dlg.result()
+            filters = dlg.selection()
 
             from kokertechdfs.exports import export_case_bundle
 
@@ -147,22 +168,25 @@ class ExportOrchestrator(QObject):
             )
             output = outcome.get("output", "")
             message = f"Bundle exported: {output}"
-            self._result_view.show_banner(message, COLORS["success"])
-            self._result_view.set_last_export(output)
+            self._banner(message, COLORS["success"])
+            self._remember_export(output)
             self._open_exported_file(output)
         except Exception as exc:
-            self._result_view.show_banner(f"Bundle export failed: {exc}", COLORS["error"])
+            self._banner(f"Bundle export failed: {exc}", COLORS["error"])
 
     # -- Helpers -------------------------------------------------------------
 
     def _discover_bundle_filters(self) -> tuple[list[str], list[str], list[str]]:
         """Return (categories, devices, source_commands) from the case manifest."""
+        case_dir = self._case_dir
+        if not case_dir:
+            return [], [], []
         try:
             from pathlib import Path
 
             from dfs.core.case import load_case_manifest
 
-            manifest = load_case_manifest(Path(self._case_dir))
+            manifest = load_case_manifest(Path(case_dir))
             categories = sorted({a.category for a in manifest.artifacts})
             devices = sorted({a.device_serial for a in manifest.artifacts if a.device_serial})
             commands = sorted({a.source_command for a in manifest.artifacts if a.source_command})
@@ -175,6 +199,6 @@ class ExportOrchestrator(QObject):
         from kokertechdfs.exports import open_exported_file
 
         if open_exported_file(path):
-            self._result_view.append_log("info", f"Opened {path}")
+            self._log("info", f"Opened {path}")
         else:
-            self._result_view.show_banner(f"Could not open {path}", COLORS["error"])
+            self._banner(f"Could not open {path}", COLORS["error"])

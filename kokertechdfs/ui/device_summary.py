@@ -197,8 +197,11 @@ class DeviceSummaryCard(QFrame):
     def _clear_sections(self) -> None:
         while self._sections_layout.count():
             item = self._sections_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            if item is None:  # unreachable while count() is non-zero
+                break
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
 
     def _add_section(self, title: str, items: list[tuple[str, str]]) -> None:
         """Add a titled section with label-value pairs."""
@@ -242,8 +245,11 @@ class DeviceSummaryCard(QFrame):
     def _clear_raw(self) -> None:
         while self._raw_layout.count():
             item = self._raw_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            if item is None:  # unreachable while count() is non-zero
+                break
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
 
     def _add_raw_row(self, key: str, value: str) -> None:
         row_widget = QHBoxLayout()
