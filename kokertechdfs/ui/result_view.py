@@ -389,6 +389,7 @@ class ResultView(QWidget):
         self._current_data = None
         self._tabular_records = None
         self._empty_label.setText("Run an action to see results here.")
+        self._empty_label.setAccessibleName("No data")
         self._open_button.setEnabled(False)
         self._result_ok = False
         self._refresh_flag_enabled()
@@ -465,6 +466,11 @@ class ResultView(QWidget):
                 "Completed — the action returned no rows."
                 if ok
                 else "The action returned no data; see the status above."
+            )
+            # The accessible name follows the state, so the announcement says
+            # the action finished rather than repeating the pre-run "No data".
+            self._empty_label.setAccessibleName(
+                "Completed with no rows" if ok else "No data returned"
             )
             self._tree_stack.setCurrentIndex(0)
 
