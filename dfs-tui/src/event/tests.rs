@@ -7,7 +7,7 @@ use crate::app::{
     App, ConfirmState, FieldKind, Overlay, Panel, PromptTarget, ResultViewState, SearchState,
     SearchTarget,
 };
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use serde_json::{Map, Value};
 use std::sync::Once;
 

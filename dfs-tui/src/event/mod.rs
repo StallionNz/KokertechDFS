@@ -1,4 +1,4 @@
-use crossterm::event::Event;
+use crossterm::event::{Event, KeyEventKind};
 
 use crate::app::{App, Overlay};
 
@@ -19,6 +19,15 @@ use self::overlays::{
 };
 
 pub fn handle_event(app: &mut App, event: Event) -> bool {
+    // Windows reports both halves of every keystroke: a ``Press`` and, when the
+    // key comes back up, a ``Release``.  Handling both ran every binding twice,
+    // so one arrow press moved the selection two rows and Enter could fire an
+    // action as the key was released.  Only the key-down edge drives the UI.
+    if let Event::Key(key) = &event {
+        if key.kind == KeyEventKind::Release {
+            return false;
+        }
+    }
     let overlay = std::mem::replace(&mut app.overlay, Overlay::None);
     let (quit, next_overlay) = match overlay {
         Overlay::Help => handle_help(app, event),

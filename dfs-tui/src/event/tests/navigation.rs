@@ -15,6 +15,17 @@ fn key_mod(code: KeyCode, modifiers: KeyModifiers) -> Event {
     Event::Key(KeyEvent::new(code, modifiers))
 }
 
+/// The key-up half of a physical key press.  Windows delivers one of these
+/// after every ``Press``; Unix reports ``Press`` only unless the terminal
+/// enables the kitty keyboard protocol.
+fn release(code: KeyCode) -> Event {
+    Event::Key(KeyEvent::new_with_kind(
+        code,
+        KeyModifiers::NONE,
+        KeyEventKind::Release,
+    ))
+}
+
 fn sample_devices(count: usize) -> Vec<DeviceItem> {
     (0..count)
         .map(|i| DeviceItem {
@@ -88,6 +99,69 @@ fn left_right_are_sequential_and_bounded() {
     app.selected_module = app.modules.len() - 1;
     assert!(!handle_event(&mut app, key(KeyCode::Right)));
     assert_eq!(app.selected_module, app.modules.len() - 1);
+}
+
+#[test]
+fn key_release_events_never_move_the_selection() {
+    let mut app = App::new(none_callback());
+    app.active_panel = Panel::Modules;
+    app.selected_module = 0;
+
+    assert!(!handle_event(&mut app, release(KeyCode::Down)));
+    assert_eq!(
+        app.selected_module, 0,
+        "a key release must not move the selection"
+    );
+
+    assert!(!handle_event(&mut app, key(KeyCode::Down)));
+    assert_eq!(app.selected_module, 1, "one press moves exactly one row");
+
+    assert!(!handle_event(&mut app, release(KeyCode::Down)));
+    assert_eq!(
+        app.selected_module, 1,
+        "the release that follows a press must not move again"
+    );
+
+    assert!(!handle_event(&mut app, key(KeyCode::Up)));
+    assert!(!handle_event(&mut app, release(KeyCode::Up)));
+    assert_eq!(app.selected_module, 0);
+}
+
+#[test]
+fn action_menu_steps_one_action_per_press() {
+    let mut app = catalog_app();
+    app.active_panel = Panel::Modules;
+    app.selected_module = 0; // Alpha: One, Two, Three.
+
+    assert!(!handle_event(&mut app, key(KeyCode::Enter)));
+    let Overlay::ActionMenu(state) = &app.overlay else {
+        panic!("expected action menu, got {:?}", app.overlay);
+    };
+    assert_eq!(state.action_index, 0);
+
+    // The second action must stay reachable: one press, plus the Windows
+    // key-up event the press is always followed by.
+    assert!(!handle_event(&mut app, key(KeyCode::Down)));
+    assert!(!handle_event(&mut app, release(KeyCode::Down)));
+    let Overlay::ActionMenu(state) = &app.overlay else {
+        panic!("expected action menu to stay open, got {:?}", app.overlay);
+    };
+    assert_eq!(state.action_index, 1, "one press selects the next action");
+
+    assert!(!handle_event(&mut app, key(KeyCode::Down)));
+    assert!(!handle_event(&mut app, release(KeyCode::Down)));
+    let Overlay::ActionMenu(state) = &app.overlay else {
+        panic!("expected action menu to stay open, got {:?}", app.overlay);
+    };
+    assert_eq!(state.action_index, 2);
+
+    // Up is the mirror image and still bounded at the first action.
+    assert!(!handle_event(&mut app, key(KeyCode::Up)));
+    assert!(!handle_event(&mut app, release(KeyCode::Up)));
+    let Overlay::ActionMenu(state) = &app.overlay else {
+        panic!("expected action menu to stay open, got {:?}", app.overlay);
+    };
+    assert_eq!(state.action_index, 1);
 }
 
 #[test]

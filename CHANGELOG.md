@@ -285,6 +285,22 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **One arrow press moves one row in the TUI.** crossterm's Windows event source
+  reports both halves of every keystroke — a `Press` and, when the key comes back
+  up, a `Release` — and the dispatcher fed both into the same keymap, so every
+  binding ran twice on Windows only, and a single ↓/↑ press skipped a row (in the
+  Core menu, Doctor → Health, never Features). `event::handle_event` now drops
+  `KeyEventKind::Release` before dispatch, so only the key-down edge drives the
+  UI; terminals that never report a `kind` (Unix without the kitty protocol) send
+  `Press` for every event and are unaffected. Pinned by
+  `dfs-tui/src/event/tests/navigation.rs` — `key_release_events_never_move_the_selection`
+  and `action_menu_steps_one_action_per_press` fail on the old dispatcher (a
+  release alone moved the module selection, and one press plus its release
+  landed two actions down). Verified in a real Windows console by driving the
+  rebuilt `dfs.exe` with injected key records: one Enter opens Core on
+  `› Doctor`, one press moves to `› Features`, a second to `› Health`, and one
+  ↑ press returns to `› Features`.
+
 - A capture above the raw-text scan limit now says so. `analyze_pcap` reports
   `text_scan: "scanned"` or `"skipped"`, and the summary and API discovery carry
   it. For a format both packet readers decode the skip is harmless (measured on
