@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import pathlib
+import sqlite3
 import zipfile
 from collections import Counter, defaultdict
 from collections.abc import Sequence
@@ -18,6 +19,7 @@ from dfs.core._case_common import (
 from dfs.core._case_jobs import _job_resumable_status, _job_summary_payload
 from dfs.core._case_models import CaseArtifact
 from dfs.core._case_runtime import _runtime_session_summary_payload
+from dfs.core._case_store import CaseStore, verify_event_chain
 from dfs.core.exceptions import ReportingError
 from dfs.core.hashing import sha256_file
 from dfs.modules.reporting.chain_of_custody import (
@@ -235,10 +237,17 @@ def case_integrity_report(
     *,
     artifacts: Sequence[CaseArtifact] | None = None,
     _manifest: Any | None = None,
+    _inventory: Sequence[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     manifest = _manifest or load_case_manifest(case_dir)
     selected_artifacts = list(artifacts or manifest.artifacts)
-    inventory = case_evidence_inventory(case_dir, artifacts=selected_artifacts)
+    # The inventory re-hashes every artifact, so a caller that already has one
+    # (report generation) passes it in rather than paying for a second full read.
+    inventory = (
+        list(_inventory)
+        if _inventory is not None
+        else case_evidence_inventory(case_dir, artifacts=selected_artifacts)
+    )
     status_counts = Counter(row["status"] for row in inventory)
     category_counts = Counter(row["category"] for row in inventory)
     custody_chain = build_chain_of_custody_payload(
@@ -261,10 +270,45 @@ def case_integrity_report(
         custody_status = "invalid"
     elif status_counts.get("missing", 0):
         custody_status = "unverified"
-    elif entry_chain_status == "verified":
-        custody_status = "verified"
     else:
-        custody_status = entry_chain_status
+        custody_status = "verified"
+
+    # The store's event log is the case's own audit trail, and the chain is
+    # recomputed here. It is read without creating the case or the store:
+    # verification must not make the record it checks, or a deleted trail reads as
+    # "verified" after the report silently migrates the manifest into a new store
+    # (D-1). A corrupt store yields a verdict rather than a traceback (D-2).
+    #
+    # A broken audit trail is a verdict about the *record*, not about the
+    # evidence bytes, so it feeds ``case_record_status`` rather than
+    # ``custody_chain_status``: conflating the two would report intact evidence as
+    # tampered whenever an event row was lost (evidence-integrity R1/R2).
+    try:
+        event_records = CaseStore.read_events(case_dir)
+    except sqlite3.OperationalError as exc:
+        # Locked or not readable right now: the trail may be intact, so this is
+        # "cannot verify", not "tampered".
+        event_records = []
+        event_verification = {"status": "unavailable", "reason": f"store-unreadable: {exc}"}
+    except sqlite3.DatabaseError as exc:
+        event_records = []
+        event_verification = {"status": "invalid", "reason": f"store-unreadable: {exc}"}
+    except OSError as exc:
+        event_records = []
+        event_verification = {"status": "unavailable", "reason": f"store-unreadable: {exc}"}
+    else:
+        if event_records is None:
+            event_records = []
+            event_verification = {"status": "unavailable", "reason": "store-missing"}
+        else:
+            event_verification = verify_event_chain(event_records)
+
+    event_status = event_verification["status"]
+    record_status = custody_status
+    if event_status == "invalid":
+        record_status = "invalid"
+    elif event_status == "unavailable" and custody_status == "verified":
+        record_status = "unverified"
 
     summary: dict[str, Any] = {
         "artifact_count": len(inventory),
@@ -276,22 +320,45 @@ def case_integrity_report(
         "category_counts": dict(sorted(category_counts.items())),
         "custody_chain_status": custody_status,
         "custody_entry_chain_status": entry_chain_status,
+        "case_record_status": record_status,
+        "event_chain_status": event_verification["status"],
+        "event_chain_event_count": int(event_verification.get("event_count") or 0),
     }
     # The advisory is chosen from the verdict, not from its own recount of the
     # inventory: picking it from ``modified_count``/``missing_count`` alone let an
     # ``invalid`` verdict (an unreadable artifact) sit beside "completed without
     # detected artifact drift" (F-1, advisory half).
-    if custody_status == "invalid":
+    if record_status == "invalid":
         if summary["modified_count"] > 0:
             advisory = "Integrity verification detected modified artifacts; preserve originals and investigate drift before relying on derived conclusions."
-        else:
+        elif summary["unreadable_count"] > 0:
             advisory = (
                 f"Integrity verification could not read {summary['unreadable_count']} "
                 "artifact(s); the evidence cannot be verified as recorded and derived "
                 "conclusions must not be relied on until access is restored."
             )
-    elif custody_status == "unverified":
-        advisory = "Integrity verification detected missing artifacts; the case workspace is incomplete and downstream reporting should be reviewed carefully."
+        elif event_status == "invalid":
+            advisory = (
+                "The case audit trail does not verify: "
+                f"{event_verification.get('reason') or 'the stored event chain is broken'}. "
+                "Treat the case record as untrusted until the cause is explained."
+            )
+        else:
+            advisory = (
+                "The case audit trail does not verify: the stored event chain "
+                f"failed at entry {event_verification.get('event_index')} "
+                f"({event_verification.get('reason')}). Treat the case record as "
+                "untrusted until the cause is explained."
+            )
+    elif record_status == "unverified":
+        if summary["missing_count"] > 0:
+            advisory = "Integrity verification detected missing artifacts; the case workspace is incomplete and downstream reporting should be reviewed carefully."
+        else:
+            advisory = (
+                "The case audit trail is unavailable "
+                f"({event_verification.get('reason') or 'no event chain could be read'}); "
+                "the record of who did what with this evidence cannot be verified."
+            )
     else:
         advisory = "Integrity verification completed without detected artifact drift across the selected case inventory."
 
@@ -302,11 +369,13 @@ def case_integrity_report(
         "examiner": manifest.examiner,
         "verified_at_utc": _utc_now(),
         "summary": summary,
+        "case_record_status": record_status,
         "custody_chain": {
             "entry_count": custody_chain.get("entry_count", 0),
             "chain_head_sha256": custody_chain.get("chain_head_sha256"),
             "verification": custody_chain.get("verification") or {},
         },
+        "event_chain": event_verification,
         "artifacts": inventory,
         "advisory": advisory,
         "record": case_record_sync_status(case_dir, manifest=manifest),

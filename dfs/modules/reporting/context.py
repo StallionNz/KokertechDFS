@@ -69,7 +69,9 @@ def build_report_context(
     resolved_case_id = case_id or (manifest.case_id if manifest else "CASE")
     case_summary = summarize_case_manifest(case_dir) if case_dir else None
     evidence_inventory = case_evidence_inventory(case_dir) if case_dir else []
-    integrity = case_integrity_report(case_dir) if case_dir else None
+    # Reuse the inventory just built: the integrity report re-hashes every
+    # artifact, and hashing the whole case twice per report is the dominant cost.
+    integrity = case_integrity_report(case_dir, _inventory=evidence_inventory) if case_dir else None
     mastg = mastg_summary(artifacts)
     evidence_summary = summarize_evidence_inventory(evidence_inventory, artifacts)
     pdf_status = pdf_backend_status()

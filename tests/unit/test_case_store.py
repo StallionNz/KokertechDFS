@@ -200,7 +200,16 @@ def test_case_store_migrates_pre_description_artifacts_table(tmp_path: pathlib.P
     assert "description" in columns
 
 
-def test_case_store_migrates_json_manifest_and_preserves_artifacts(tmp_path: pathlib.Path) -> None:
+def test_a_manifest_read_does_not_create_the_store(tmp_path: pathlib.Path) -> None:
+    """Reading a case must not migrate it into a new store.
+
+    The read path used ``CaseStore.open``, which creates the store and migrates
+    ``case_manifest.json`` into it — so deleting ``case_store.sqlite3`` and then
+    reading recreated it, and the integrity report verified the trail it had just
+    written (D-1). The JSON is written on every manifest save, so the read can
+    answer from it; migration still happens when something opens the store for
+    real, which the second half of this test checks.
+    """
     case_dir = tmp_path / "case"
     create_case_workspace(
         case_dir=case_dir,
@@ -219,10 +228,15 @@ def test_case_store_migrates_json_manifest_and_preserves_artifacts(tmp_path: pat
     )
     (case_dir / "case_store.sqlite3").unlink()
 
-    migrated = load_case_manifest(case_dir)
+    manifest = load_case_manifest(case_dir)
+
+    assert not (case_dir / "case_store.sqlite3").exists()
+    assert [item.artifact_id for item in manifest.artifacts] == [artifact.artifact_id]
+
+    store = CaseStore.open(case_dir)
 
     assert (case_dir / "case_store.sqlite3").exists()
-    assert [item.artifact_id for item in migrated.artifacts] == [artifact.artifact_id]
+    assert [item.artifact_id for item in store.load_manifest().artifacts] == [artifact.artifact_id]
 
 
 def test_case_store_allocates_monotonic_ids_and_appends_hash_chain(tmp_path: pathlib.Path) -> None:

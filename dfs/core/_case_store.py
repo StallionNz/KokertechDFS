@@ -7,7 +7,7 @@ import json
 import pathlib
 import re
 import sqlite3
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from typing import Any
 
@@ -19,10 +19,13 @@ from dfs.core._case_models import (
     CaseRuntimeScript,
     CaseRuntimeSession,
 )
+from dfs.core.logging import get_logger
 from dfs.core.serialize import write_json
 
 STORE_FILENAME = "case_store.sqlite3"
 STORE_SCHEMA_VERSION = 1
+
+_log = get_logger()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -64,6 +67,58 @@ def _store_path(case_dir: pathlib.Path) -> pathlib.Path:
     return case_dir / STORE_FILENAME
 
 
+def verify_event_chain(events: Sequence[EventRecord]) -> dict[str, Any]:
+    """Recompute the case store's hash chain and report whether it holds.
+
+    Each ``events`` row carries the previous row's hash and a digest over its own
+    fields, which makes a deleted or edited row detectable — but only if someone
+    recomputes it. The integrity report does, so the audit trail it prints is a
+    checked claim rather than an assumption.
+
+    An empty list is ``unavailable``, not ``verified``: no events means the case
+    has no audit trail to vouch for, which is the absence this verdict must not
+    report as a pass.
+    """
+    if not events:
+        return {"status": "unavailable", "event_count": 0, "reason": "no-events"}
+    previous_hash: str | None = None
+    for index, event in enumerate(events, start=1):
+        if event.previous_hash != previous_hash:
+            return {"status": "invalid", "event_index": index, "reason": "previous-hash-mismatch"}
+        payload = {
+            "aggregate_type": event.aggregate_type,
+            "aggregate_id": event.aggregate_id,
+            "event_type": event.event_type,
+            "timestamp_utc": event.timestamp_utc,
+            "actor": event.actor,
+            "payload": event.payload,
+            "previous_hash": event.previous_hash,
+        }
+        if _event_hash(payload) != event.event_hash:
+            return {"status": "invalid", "event_index": index, "reason": "event-hash-mismatch"}
+        previous_hash = event.event_hash
+    return {
+        "status": "verified",
+        "event_count": len(events),
+        "chain_head_sha256": previous_hash,
+    }
+
+
+def _event_record(row: sqlite3.Row) -> EventRecord:
+    """Build an :class:`EventRecord` from a store row."""
+    return EventRecord(
+        event_id=int(row["event_id"]),
+        aggregate_type=row["aggregate_type"],
+        aggregate_id=row["aggregate_id"],
+        event_type=row["event_type"],
+        timestamp_utc=row["timestamp_utc"],
+        actor=row["actor"],
+        payload=_json_load(row["payload_json"], {}),
+        previous_hash=row["previous_hash"],
+        event_hash=row["event_hash"],
+    )
+
+
 def _max_sequence(ids: list[str], prefix: str) -> int:
     pattern = re.compile(rf"^{re.escape(prefix)}-(\d+)$")
     max_value = 0
@@ -74,21 +129,66 @@ def _max_sequence(ids: list[str], prefix: str) -> int:
     return max_value
 
 
+def _field_names(cls: Any) -> set[str]:
+    return {field.name for field in dataclasses.fields(cls)}
+
+
+def _known_fields(cls: Any, raw: Mapping[str, Any], *, context: str) -> dict[str, Any]:
+    """Drop fields this build does not know, so a newer record still opens.
+
+    Rebuilding a case from ``case_manifest.json`` used to pass every key through
+    as a dataclass argument, so one field added by a newer version raised
+    ``TypeError`` and the case would not open at all. Unknown fields are ignored
+    (and logged) rather than fatal.
+    """
+    names = _field_names(cls)
+    unknown = sorted(set(raw) - names)
+    if unknown:
+        _log.warning(
+            "case_manifest_unknown_fields",
+            context=context,
+            fields=unknown,
+        )
+    return {key: value for key, value in raw.items() if key in names}
+
+
 def _manifest_from_json(path: pathlib.Path) -> CaseManifest:
     raw = json.loads(path.read_text(encoding="utf-8"))
-    artifacts = [CaseArtifact(**item) for item in raw.pop("artifacts", [])]
+    artifacts = [
+        CaseArtifact(**_known_fields(CaseArtifact, item, context="artifact"))
+        for item in raw.pop("artifacts", [])
+    ]
     jobs = []
     for item in raw.pop("jobs", []):
-        steps = [CaseJobStep(**step) for step in item.pop("steps", [])]
-        jobs.append(CaseJob(steps=steps, **item))
+        steps = [
+            CaseJobStep(**_known_fields(CaseJobStep, step, context="job step"))
+            for step in item.pop("steps", [])
+        ]
+        jobs.append(
+            CaseJob(
+                steps=steps,
+                **_known_fields(CaseJob, item, context="job"),
+            )
+        )
     runtime_sessions = []
     for item in raw.pop("runtime_sessions", []):
         script_inventory = [
-            CaseRuntimeScript(**script) for script in item.pop("script_inventory", [])
+            CaseRuntimeScript(**_known_fields(CaseRuntimeScript, script, context="runtime script"))
+            for script in item.pop("script_inventory", [])
         ]
-        runtime_sessions.append(CaseRuntimeSession(script_inventory=script_inventory, **item))
+        runtime_sessions.append(
+            CaseRuntimeSession(
+                script_inventory=script_inventory,
+                **_known_fields(CaseRuntimeSession, item, context="runtime session"),
+            )
+        )
     raw.setdefault("schema_version", 2)
-    return CaseManifest(artifacts=artifacts, jobs=jobs, runtime_sessions=runtime_sessions, **raw)
+    return CaseManifest(
+        artifacts=artifacts,
+        jobs=jobs,
+        runtime_sessions=runtime_sessions,
+        **_known_fields(CaseManifest, raw, context="case manifest"),
+    )
 
 
 class CaseStore:
@@ -99,6 +199,16 @@ class CaseStore:
     @classmethod
     def exists(cls, case_dir: pathlib.Path) -> bool:
         return _store_path(case_dir).exists()
+
+    @classmethod
+    def store_exists(cls, case_dir: pathlib.Path) -> bool:
+        """Return True only when the store file itself is present.
+
+        ``exists`` answers "is this a case workspace" (store or manifest); this
+        answers "can the store be read", which is what a read path needs before
+        it decides between the store and ``case_manifest.json``.
+        """
+        return _store_path(case_dir).is_file()
 
     @classmethod
     def open(cls, case_dir: pathlib.Path) -> CaseStore:
@@ -854,23 +964,32 @@ class CaseStore:
             event_hash=digest,
         )
 
+    @classmethod
+    def read_events(cls, case_dir: pathlib.Path) -> list[EventRecord] | None:
+        """Return the event chain without creating the case or the store.
+
+        ``None`` means there is no store file at all: the audit trail is absent,
+        which is not the same as empty and must not be repaired by the read.
+        A corrupt store raises :class:`sqlite3.DatabaseError`; a store that is
+        only locked or not readable raises :class:`sqlite3.OperationalError` or
+        :class:`OSError`. The caller turns each into a verdict.
+
+        Opened read-only: verifying a case must not write to it (a bundle-imported
+        or read-only case has to be verifiable too).
+        """
+        path = _store_path(case_dir)
+        if not path.is_file():
+            return None
+        uri = f"{path.resolve().as_uri()}?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as conn:
+            conn.row_factory = sqlite3.Row
+            rows = conn.execute("SELECT * FROM events ORDER BY event_id").fetchall()
+        return [_event_record(row) for row in rows]
+
     def event_chain(self) -> list[EventRecord]:
         with closing(self._connect()) as conn:
             rows = conn.execute("SELECT * FROM events ORDER BY event_id").fetchall()
-        return [
-            EventRecord(
-                event_id=int(row["event_id"]),
-                aggregate_type=row["aggregate_type"],
-                aggregate_id=row["aggregate_id"],
-                event_type=row["event_type"],
-                timestamp_utc=row["timestamp_utc"],
-                actor=row["actor"],
-                payload=_json_load(row["payload_json"], {}),
-                previous_hash=row["previous_hash"],
-                event_hash=row["event_hash"],
-            )
-            for row in rows
-        ]
+        return [_event_record(row) for row in rows]
 
 
 def is_case_workspace(case_dir: pathlib.Path) -> bool:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 import pathlib
+import sqlite3
 from typing import Any
 
 from dfs.core._case_models import (  # noqa: F401 — re-exported for case module API
@@ -12,12 +13,67 @@ from dfs.core._case_models import (  # noqa: F401 — re-exported for case modul
     CaseRuntimeScript,
     CaseRuntimeSession,
 )
-from dfs.core._case_store import CaseStore
-from dfs.core.path_safety import validate_relative_component
+from dfs.core._case_store import CaseStore, _manifest_from_json
+from dfs.core.logging import get_logger
+from dfs.core.path_safety import ensure_child_path, validate_relative_component
+
+_log = get_logger()
 
 
 def _utc_now() -> str:
     return dt.datetime.now(dt.UTC).isoformat()
+
+
+#: Case directories whose contents are addressed by a path stored in the case
+#: record. A legacy absolute path from another machine is re-rooted here.
+_STORED_PATH_ROOTS = ("logs", "derived")
+
+
+def store_case_path(case_dir: pathlib.Path, path: pathlib.Path) -> str:
+    """Return *path* as a case-relative string when it lives inside *path*'s case.
+
+    Job and runtime-session logs used to be stored as absolute paths, which made
+    a case record machine-specific: moving the workspace left every log pointer
+    pointing at a directory that no longer existed, and a bundle opened
+    elsewhere carried the exporter's paths. Relative paths travel with the case.
+    """
+    try:
+        return path.resolve().relative_to(case_dir.resolve()).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def resolve_case_stored_path(
+    case_dir: pathlib.Path, stored: str, *, label: str = "case path"
+) -> pathlib.Path:
+    """Resolve a path stored in the case record to an absolute path.
+
+    Relative paths resolve against *case_dir*. Absolute paths are accepted only
+    while they still point inside the workspace (older records and the machine
+    that wrote them); a stale absolute path is re-rooted on the same
+    ``logs/`` or ``derived/`` tail, so a relocated or imported case keeps its
+    logs instead of silently reporting none.
+
+    Raises :class:`ValueError` when the stored path cannot be placed inside the
+    case workspace: a record must not be able to read or write elsewhere.
+    """
+    root = case_dir.resolve()
+    raw = pathlib.Path(stored)
+    if not raw.is_absolute():
+        return ensure_child_path(root, root / raw, label=label)
+
+    resolved = raw.resolve()
+    if resolved.is_relative_to(root):
+        return resolved
+    for anchor in _STORED_PATH_ROOTS:
+        if anchor not in raw.parts:
+            continue
+        tail = pathlib.PurePath(*raw.parts[raw.parts.index(anchor) :])
+        candidate = (root / pathlib.Path(*tail.parts)).resolve()
+        if candidate.is_relative_to(root):
+            return candidate
+        break
+    raise ValueError(f"{label} is outside the case workspace: {stored}")
 
 
 def _manifest_path(case_dir: pathlib.Path) -> pathlib.Path:
@@ -95,7 +151,27 @@ def create_case_workspace(
 
 
 def load_case_manifest(case_dir: pathlib.Path) -> CaseManifest:
-    return CaseStore.open(case_dir).load_manifest()
+    """Return the case manifest without creating the store it may live in.
+
+    ``case_manifest.json`` is written on every manifest save, so it is the
+    portable source of truth; the store is only an index over it. Opening the
+    store with ``CaseStore.open`` *creates* it, and migrating a missing store
+    from the manifest in the middle of a read made verification manufacture the
+    audit trail it was about to verify (D-1). A corrupt store falls back to the
+    JSON instead of making the case unopenable (D-2).
+    """
+    if not CaseStore.store_exists(case_dir):
+        return _manifest_from_json(_manifest_path(case_dir))
+    try:
+        return CaseStore.open(case_dir).load_manifest()
+    except sqlite3.DatabaseError:
+        _log.warning(
+            "case_store_manifest_fallback",
+            case_dir=str(case_dir),
+            reason="store unreadable; using case_manifest.json",
+            exc_info=True,
+        )
+        return _manifest_from_json(_manifest_path(case_dir))
 
 
 def save_case_manifest(case_dir: pathlib.Path, manifest: CaseManifest) -> pathlib.Path:
