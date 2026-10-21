@@ -1,10 +1,10 @@
 """A lookup is only useful if it neither misses nor invents matches.
 
-`scripts/which_tests.py` exists to replace the two bad choices — run everything,
-or guess one file. These tests pin the three ways it can be wrong: missing an
-import written in another form (`from pkg import name`, a package import, an
-`import x.y`), inventing a match from a shared substring, and claiming to know
-anything when there is no test at all.
+`scripts/which_tests.py` replaced the two bad choices — run everything, or
+guess one file. These tests pin each channel (`imports`, `tag`, `name`,
+`mentions`), the false matches it must not make (a shared substring between
+unrelated names), and the honesty requirement: an empty result has to say what
+it could not see rather than imply no test covers the change.
 """
 
 from __future__ import annotations
@@ -49,39 +49,64 @@ class TestModuleNames:
         assert lookup.module_names(target, tmp_path) == ["dfs.core"]
 
 
-class TestMatching:
+class TestChannels:
     def test_from_import_matches(self, tmp_path: pathlib.Path) -> None:
         lookup = _load_lookup()
         _tree(
             tmp_path,
-            {
-                "engine/core.py": "",
-                "tests/test_core.py": "from engine.core import thing\n",
-            },
+            {"engine/core.py": "", "tests/test_core.py": "from engine.core import thing\n"},
         )
         matches = lookup.tests_covering(tmp_path / "engine" / "core.py", tmp_path)
-        assert [relative for relative, _ in matches] == ["tests/test_core.py"]
-        assert matches[0][1] == "imports"
+        assert matches == [("tests/test_core.py", ("imports", "name"))]
 
     def test_plain_import_of_the_module_matches(self, tmp_path: pathlib.Path) -> None:
         lookup = _load_lookup()
         _tree(
             tmp_path,
-            {
-                "engine/deep/store.py": "",
-                "tests/test_store.py": "import engine.deep.store\n",
-            },
+            {"engine/deep/store.py": "", "tests/test_store.py": "import engine.deep.store\n"},
         )
-        assert lookup.tests_covering(tmp_path / "engine" / "deep" / "store.py", tmp_path)
+        matches = lookup.tests_covering(tmp_path / "engine" / "deep" / "store.py", tmp_path)
+        assert ("tests/test_store.py", ("imports", "name")) in matches
 
-    def test_unrelated_import_does_not_match(self, tmp_path: pathlib.Path) -> None:
+    def test_covers_tag_matches_without_an_import(self, tmp_path: pathlib.Path) -> None:
         lookup = _load_lookup()
         _tree(
             tmp_path,
             {
                 "engine/core.py": "",
-                "tests/test_elsewhere.py": "from other.mod import x\n",
+                "tests/test_cli_flow.py": "# covers: engine.core\nimport subprocess\n",
             },
+        )
+        assert lookup.tests_covering(tmp_path / "engine" / "core.py", tmp_path) == [
+            ("tests/test_cli_flow.py", ("tag",))
+        ]
+
+    def test_tag_for_another_module_does_not_match(self, tmp_path: pathlib.Path) -> None:
+        lookup = _load_lookup()
+        _tree(
+            tmp_path,
+            {"engine/core.py": "", "tests/test_flow.py": "# covers: engine.other\n"},
+        )
+        assert lookup.tests_covering(tmp_path / "engine" / "core.py", tmp_path) == []
+
+    def test_path_mention_matches_a_subprocess_test(self, tmp_path: pathlib.Path) -> None:
+        lookup = _load_lookup()
+        _tree(
+            tmp_path,
+            {
+                "engine/core.py": "",
+                "tests/test_script.py": 'SCRIPT = "engine/core.py"\n',
+            },
+        )
+        assert lookup.tests_covering(tmp_path / "engine" / "core.py", tmp_path) == [
+            ("tests/test_script.py", ("mentions",))
+        ]
+
+    def test_unrelated_import_does_not_match(self, tmp_path: pathlib.Path) -> None:
+        lookup = _load_lookup()
+        _tree(
+            tmp_path,
+            {"engine/core.py": "", "tests/test_elsewhere.py": "from other.mod import x\n"},
         )
         assert lookup.tests_covering(tmp_path / "engine" / "core.py", tmp_path) == []
 
@@ -89,10 +114,7 @@ class TestMatching:
         lookup = _load_lookup()
         _tree(
             tmp_path,
-            {
-                "engine/core.py": "",
-                "tests/test_encore.py": "from unrelated.pkg import y\n",
-            },
+            {"engine/core.py": "", "tests/test_encore.py": "from unrelated.pkg import y\n"},
         )
         assert lookup.tests_covering(tmp_path / "engine" / "core.py", tmp_path) == []
 
@@ -100,18 +122,42 @@ class TestMatching:
         lookup = _load_lookup()
         _tree(
             tmp_path,
-            {
-                "engine/widgets.py": "",
-                "tests/test_widgets_suite.py": "import something_else\n",
-            },
+            {"engine/widgets.py": "", "tests/test_widgets_suite.py": "import something_else\n"},
         )
-        matches = lookup.tests_covering(tmp_path / "engine" / "widgets.py", tmp_path)
-        assert matches == [("tests/test_widgets_suite.py", "name")]
+        assert lookup.tests_covering(tmp_path / "engine" / "widgets.py", tmp_path) == [
+            ("tests/test_widgets_suite.py", ("name",))
+        ]
 
-    def test_no_tests_says_so(self, tmp_path: pathlib.Path, capsys) -> None:
+    def test_commented_out_import_is_not_a_match(self, tmp_path: pathlib.Path) -> None:
+        lookup = _load_lookup()
+        _tree(
+            tmp_path,
+            {"engine/core.py": "", "tests/test_comment.py": "# from engine.core import thing\n"},
+        )
+        assert lookup.tests_covering(tmp_path / "engine" / "core.py", tmp_path) == []
+
+
+class TestHonesty:
+    def test_no_tests_says_so_and_names_the_blind_spots(
+        self, tmp_path: pathlib.Path, capsys
+    ) -> None:
         lookup = _load_lookup()
         _tree(tmp_path, {"engine/core.py": "", "tests/test_nothing.py": "import x\n"})
         exit_code = lookup.main(["engine/core.py", "--root", str(tmp_path)])
         output = capsys.readouterr().out
         assert exit_code == 0
-        assert "no test imports it" in output
+        assert "no import, tag, name or path mention found" in output
+        assert "Not visible: fixtures" in output
+
+    def test_explain_prints_the_caveat_even_with_matches(
+        self, tmp_path: pathlib.Path, capsys
+    ) -> None:
+        lookup = _load_lookup()
+        _tree(
+            tmp_path,
+            {"engine/core.py": "", "tests/test_core.py": "import engine.core\n"},
+        )
+        lookup.main(["engine/core.py", "--root", str(tmp_path), "--explain"])
+        output = capsys.readouterr().out
+        assert "tests/test_core.py" in output
+        assert "Not visible: fixtures" in output

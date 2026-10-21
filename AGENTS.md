@@ -56,8 +56,16 @@ expensive ones (the extension imports, and the `gui` marker is a real boundary).
 
 To pick a targeted test run instead of guessing or running everything:
 `./.venv/Scripts/python.exe scripts/which_tests.py dfs/core/case.py` lists the
-test modules that import it. It is a lookup, not proof of coverage — a test can
-cover a module through a fixture or a subprocess without importing it.
+tests that **import**, **tag**, **name** or **path-reference** it, with the
+reason printed per file. When a test covers a module without importing it —
+through a fixture, a subprocess, or another package's public API — record that
+in the test file as `# covers: dfs.core.case`. That tag is the channel an
+import cannot express, and it is the only one that survives a refactor which
+moves the import into a helper.
+
+It is a lookup, not proof of coverage: dynamic imports, patch-by-string and
+indirect suites stay invisible, which is why an empty result says "check by
+hand" rather than "no test covers this".
 
 Two cheap guards keep the written record honest. Run them after editing docs,
 skills or scripts:
