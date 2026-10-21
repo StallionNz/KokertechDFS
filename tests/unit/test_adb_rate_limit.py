@@ -12,14 +12,13 @@ the fix is to wire it rather than to delete the module.
 
 from __future__ import annotations
 
-import asyncio
 import pathlib
 import subprocess
 from collections.abc import Sequence
 
 import pytest
 
-from dfs.core.adb import AdbClient, AsyncAdbClient
+from dfs.core.adb import AdbClient
 from dfs.core.config import DfsConfig, LoadedConfig
 from dfs.core.exceptions import RateLimitExceeded
 from dfs.core.rate_limiter import RateLimiter
@@ -114,49 +113,6 @@ class TestNoLimiterMeansNoChange:
 
         assert client.run(["-s", "ABC123", "shell", "id"]) == "ok\n"
         assert ran
-
-
-class TestAsyncPathIsCovered:
-    def test_async_client_acquires_too(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The async client is a separate class: it needs the same gate."""
-        limiter = _SpyLimiter()
-        created: list[list[str]] = []
-
-        class _Proc:
-            returncode = 0
-
-            async def communicate(self) -> tuple[bytes, bytes]:
-                return b"ok\n", b""
-
-        async def fake_exec(*cmd: str, **kwargs: object) -> _Proc:
-            created.append(list(cmd))
-            return _Proc()
-
-        monkeypatch.setattr("dfs.core.adb.asyncio.create_subprocess_exec", fake_exec)
-
-        out = asyncio.run(
-            AsyncAdbClient(rate_limiter=limiter).run_async(["-s", "ASYNC-1", "shell", "id"])
-        )
-
-        assert out == "ok\n"
-        assert limiter.calls == ["ASYNC-1"]
-        assert created, "the command should still have been executed"
-
-    def test_async_client_refusal_is_loud_too(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A refused async operation must not reach adb either."""
-        created: list[list[str]] = []
-
-        async def fake_exec(*cmd: str, **kwargs: object) -> object:
-            created.append(list(cmd))
-            raise AssertionError("a refused operation must not spawn adb")
-
-        monkeypatch.setattr("dfs.core.adb.asyncio.create_subprocess_exec", fake_exec)
-        client = AsyncAdbClient(rate_limiter=_SpyLimiter(allow=False))
-
-        with pytest.raises(RateLimitExceeded):
-            asyncio.run(client.run_async(["-s", "ASYNC-2", "shell", "id"]))
-
-        assert created == []
 
 
 class TestAppContextWiring:

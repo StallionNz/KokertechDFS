@@ -1,4 +1,4 @@
-"""Tests for dfs.core._adb_device_queries and _adb_operations mixins."""
+"""Tests for the dfs.core._adb_device_queries mixin."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from dfs.core._adb_device_queries import AdbDeviceQueryMixin
-from dfs.core._adb_operations import AdbOperationMixin
 from dfs.core.exceptions import DeviceError, ExternalToolError
 
 # ---------------------------------------------------------------------------
@@ -18,7 +17,7 @@ from dfs.core.exceptions import DeviceError, ExternalToolError
 # ---------------------------------------------------------------------------
 
 
-class _TestClient(AdbDeviceQueryMixin, AdbOperationMixin):
+class _TestClient(AdbDeviceQueryMixin):
     """Test client mixing in both ADB mixins with mock run/shell."""
 
     def __init__(self) -> None:
@@ -327,165 +326,3 @@ class TestGetPackageInfo:
         client._shell_side_effect = Exception("package error")
         info = client.get_package_info("DEV001", "com.example.app")
         assert "error" in info
-
-
-# ---------------------------------------------------------------------------
-# AdbOperationMixin tests
-# ---------------------------------------------------------------------------
-
-
-class TestDisconnect:
-    def test_disconnect(self) -> None:
-        client = _TestClient()
-        client._run_output = "disconnected"
-        result = client.disconnect("192.0.2.1:5555")
-        assert result == "disconnected"
-
-
-class TestTcpPort:
-    def test_tcp_port(self) -> None:
-        client = _TestClient()
-        client._run_output = "restarting in TCP mode port: 5555"
-        result = client.tcp_port("DEV001", port=5555)
-        assert "5555" in result
-
-    def test_tcp_port_empty_serial(self) -> None:
-        client = _TestClient()
-        with pytest.raises(DeviceError, match="Missing device serial"):
-            client.tcp_port("")
-
-
-class TestIsTcpDevice:
-    def test_tcp_ip_port(self) -> None:
-        client = _TestClient()
-        assert client.is_tcp_device("192.0.2.1:5555") is True
-
-    def test_usb_serial(self) -> None:
-        client = _TestClient()
-        assert client.is_tcp_device("SERIAL123") is False
-
-    def test_empty(self) -> None:
-        client = _TestClient()
-        assert client.is_tcp_device("") is False
-
-    def test_ip_only(self) -> None:
-        client = _TestClient()
-        assert client.is_tcp_device("192.0.2.1") is False
-
-
-class TestPullDirectory:
-    def test_pull_directory_success(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        local = tmp_path / "local"
-        result = client.pull_directory("DEV001", "/sdcard/data", local)
-        assert result is True
-        assert local.exists()
-
-    def test_pull_directory_failure(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        client._run_side_effect = ExternalToolError("pull failed")
-        result = client.pull_directory("DEV001", "/sdcard/data", tmp_path / "local")
-        assert result is False
-
-    def test_pull_directory_empty_serial(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        with pytest.raises(DeviceError, match="Missing device serial"):
-            client.pull_directory("", "/sdcard/data", tmp_path / "local")
-
-
-class TestPushDirectory:
-    def test_push_directory_success(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        local = tmp_path / "src"
-        local.mkdir()
-        result = client.push_directory("DEV001", local, "/sdcard/data")
-        assert result is True
-
-    def test_push_directory_missing_local(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        with pytest.raises(DeviceError, match="Local directory does not exist"):
-            client.push_directory("DEV001", tmp_path / "nonexistent", "/sdcard/data")
-
-    def test_push_directory_empty_serial(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        local = tmp_path / "src"
-        local.mkdir()
-        with pytest.raises(DeviceError, match="Missing device serial"):
-            client.push_directory("", local, "/sdcard/data")
-
-    def test_push_directory_failure(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        local = tmp_path / "src"
-        local.mkdir()
-        client._run_side_effect = ExternalToolError("push failed")
-        result = client.push_directory("DEV001", local, "/sdcard/data")
-        assert result is False
-
-
-class TestBackup:
-    def test_backup_all_no_file(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        output = tmp_path / "backup.ab"
-        result = client.backup("DEV001", output)
-        assert result is False
-
-    def test_backup_all_with_file(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        output = tmp_path / "backup.ab"
-        output.write_bytes(b"backup data")
-        result = client.backup("DEV001", output)
-        assert result is True
-
-    def test_backup_specific_packages(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        output = tmp_path / "backup.ab"
-        result = client.backup("DEV001", output, packages=["com.example.app"])
-        assert isinstance(result, bool)
-
-    def test_backup_no_apk(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        output = tmp_path / "backup.ab"
-        output.write_bytes(b"data")
-        result = client.backup("DEV001", output, include_apk=False)
-        assert isinstance(result, bool)
-
-    def test_backup_no_shared(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        output = tmp_path / "backup.ab"
-        output.write_bytes(b"data")
-        result = client.backup("DEV001", output, include_shared=False)
-        assert isinstance(result, bool)
-
-    def test_backup_empty_serial(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        with pytest.raises(DeviceError, match="Missing device serial"):
-            client.backup("", tmp_path / "backup.ab")
-
-    def test_backup_exception(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        output = tmp_path / "backup.ab"
-        client._run_side_effect = ExternalToolError("backup failed")
-        result = client.backup("DEV001", output)
-        assert result is False
-
-
-class TestRestore:
-    def test_restore(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        client._run_output = "Backup completed"
-        backup = tmp_path / "backup.ab"
-        backup.write_bytes(b"backup data")
-        result = client.restore("DEV001", backup)
-        assert result == "Backup completed"
-
-    def test_restore_missing_file(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        with pytest.raises(DeviceError, match="Backup file does not exist"):
-            client.restore("DEV001", tmp_path / "nonexistent.ab")
-
-    def test_restore_empty_serial(self, tmp_path: pathlib.Path) -> None:
-        client = _TestClient()
-        backup = tmp_path / "backup.ab"
-        backup.write_bytes(b"data")
-        with pytest.raises(DeviceError, match="Missing device serial"):
-            client.restore("", backup)

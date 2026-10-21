@@ -3,6 +3,7 @@ import subprocess
 import sys
 import types
 
+from dfs.core.process_runner import ProcessResult
 from dfs.modules.reporting.chain_of_custody import (
     EvidenceItem,
     _resolved_evidence,
@@ -76,16 +77,16 @@ def test_chain_of_custody_write_verify_and_sign_paths(monkeypatch, tmp_path: pat
 
     monkeypatch.setattr("shutil.which", lambda _name: "gpg")
     monkeypatch.setattr(
-        subprocess,
-        "run",
-        lambda *args, **kwargs: types.SimpleNamespace(returncode=1, stderr="boom"),
+        "dfs.modules.reporting.chain_of_custody.run_process",
+        lambda *_args, **_kwargs: ProcessResult(
+            args=("gpg",), return_code=1, stdout="", stderr="boom"
+        ),
     )
     assert sign_report_file(report)["status"] == "error"
 
     monkeypatch.setattr(
-        subprocess,
-        "run",
-        lambda *args, **kwargs: types.SimpleNamespace(returncode=0, stderr=""),
+        "dfs.modules.reporting.chain_of_custody.run_process",
+        lambda *_args, **_kwargs: ProcessResult(args=("gpg",), return_code=0, stdout="", stderr=""),
     )
     signed = sign_report_file(report, key_id="ABC123", armor=False)
     assert signed["status"] == "signed"

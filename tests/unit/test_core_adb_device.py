@@ -99,41 +99,6 @@ def test_adb_run_errors(monkeypatch) -> None:
         AdbClient().run(["devices"], timeout_s=0.01)
 
 
-@pytest.mark.asyncio
-async def test_async_adb_kills_timed_out_process(monkeypatch) -> None:
-    import asyncio
-
-    from dfs.core.adb import AsyncAdbClient
-    from dfs.core.exceptions import ExternalToolError
-
-    class _Process:
-        returncode = None
-        killed = False
-        waited = False
-
-        async def communicate(self):
-            await asyncio.sleep(10)
-            return b"", b""
-
-        def kill(self):
-            self.killed = True
-            self.returncode = -9
-
-        async def wait(self):
-            self.waited = True
-
-    process = _Process()
-
-    async def create_process(*args, **kwargs):
-        return process
-
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", create_process)
-    with pytest.raises(ExternalToolError, match="timed out"):
-        await AsyncAdbClient().run_async(["devices"], timeout_s=0.001)
-    assert process.killed is True
-    assert process.waited is True
-
-
 def test_adb_install_uninstall_flags(monkeypatch, tmp_path) -> None:
     from dfs.core.adb import AdbClient
 

@@ -4,6 +4,7 @@ import dataclasses
 import pathlib
 import re
 import shlex
+import shutil
 import time
 
 from dfs.core.device import DeviceManager
@@ -81,17 +82,25 @@ def capture_pcap(
 
     with secure_temp_dir(prefix="dfs-netcap-") as d:
         local = d / pathlib.PurePosixPath(remote).name
-        emit_progress(
-            progress_callback,
-            operation="network.capture",
-            step="pull",
-            message="Pulling pcap from device",
-            current=2,
-            total=4,
-            metadata={"remote_path": remote, "output_path": str(output_path)},
-        )
-        devices.pull(serial, remote, local, timeout_s=max(60.0, duration_s + 60.0))
         try:
+            emit_progress(
+                progress_callback,
+                operation="network.capture",
+                step="pull",
+                message="Pulling pcap from device",
+                current=2,
+                total=4,
+                metadata={"remote_path": remote, "output_path": str(output_path)},
+            )
+            devices.pull(serial, remote, local, timeout_s=max(60.0, duration_s + 60.0))
+            # Copy rather than read-then-write: a multi-GB capture must never be
+            # held in memory as one bytes object.
+            shutil.copyfile(local, output_path)
+        finally:
+            # The remote capture is a temporary file on the device, so it goes
+            # whatever happened: a failed pull, a local file that could not be
+            # copied, or a custody record that could not hash what was pulled
+            # (which now raises instead of logging a placeholder).
             emit_progress(
                 progress_callback,
                 operation="network.capture",
@@ -101,12 +110,12 @@ def capture_pcap(
                 total=4,
                 metadata={"remote_path": remote},
             )
-            devices.shell(
-                serial, f'su -c "rm -f {shlex.quote(remote)} 2>/dev/null"', timeout_s=10.0
-            )
-        except DeviceError:
-            log.warning("pcap_cleanup_failed", exc_info=True, serial=serial, remote=remote)
-        output_path.write_bytes(local.read_bytes())
+            try:
+                devices.shell(
+                    serial, f'su -c "rm -f {shlex.quote(remote)} 2>/dev/null"', timeout_s=10.0
+                )
+            except DeviceError:
+                log.warning("pcap_cleanup_failed", exc_info=True, serial=serial, remote=remote)
 
     finished = time.time()
     emit_progress(
