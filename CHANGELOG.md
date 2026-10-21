@@ -75,6 +75,17 @@ completes (see `conductor/workflow.md`).
 - `tests/gui/conftest.py` — a `tracked` fixture that stops and closes widgets in
   reverse order on teardown; the eight duplicated session `qapp` fixtures in GUI
   test modules were removed in favour of the root conftest.
+- Result types that can express how they were produced, so callers stop
+  inferring it from text: `ProcessResult.timed_out`,
+  `OperationRecord.dry_run`, `WpsAttackResult.dry_run`, `JobLogTail` with
+  `logs_status`/`logs_error` on job details, `logs_status`/`logs_error` on
+  runtime-session details, and `AuthLogRead`
+  (`records`/`status`/`error`/`broken_at`).
+- `bundle/events.json` in an exported case bundle, carrying the verified case
+  event chain, and `event_chain_status`, `event_chain_event_count` and
+  `case_record_status` in the integrity report.
+- Evidence bookmarks filed from the GUI are registered case artifacts
+  (category `evidence-bookmark`), one JSON file per bookmark under the case.
 
 ### Changed
 
@@ -234,9 +245,6 @@ completes (see `conductor/workflow.md`).
 - `conductor/` — spec-driven development framework: product, tech stack,
   guidelines, workflow, tool-use rules, and eight scan-derived tracks.
 - `AGENTS.md` — agent instructions anchored to `conductor/tool_use_rules.md`.
-
-### Changed
-
 - The eight completed conductor tracks are archived under `conductor/archive/`.
   `conductor/tracks.md` now lists them with the verification record for each and
   the limitations they carry; two paths that pointed at the old locations (the
@@ -258,9 +266,67 @@ completes (see `conductor/workflow.md`).
 - Every module under `tests/gui/` now carries the `gui` marker. Previously only
   4 of 28 modules were marked, so the documented `-m "not gui"` deselect still
   selected 25 files / 292 tests and silently ran the GUI suite.
+- Job and runtime-session log locations are stored relative to the case and
+  resolved through `resolve_case_stored_path`. Absolute paths made the record
+  machine-specific: moving a case left `case job show` reporting an empty log
+  while the file sat in the new directory, and an exported bundle carried the
+  exporter's paths, which a receiving machine could read, append to or
+  overwrite. A stored path that cannot be placed inside the workspace is
+  refused (`tests/unit/test_case_log_paths.py`).
+- The integrity report now publishes two verdicts instead of conflating them.
+  `custody_chain_status` describes the evidence and is derived from the
+  inventory alone; `case_record_status` adds the store's event chain and is the
+  value the advisory follows, so a deleted audit row fails the report closed
+  without accusing the evidence of tampering (`tests/unit/test_case_event_chain.py`).
+- The auth log lives inside the case when one is active
+  (`<case>/logs/auth.jsonl`, hash-chained) and stays at the per-user location
+  otherwise, so the authorisation trail travels with the bundle
+  (`tests/gui/test_auth_log.py`).
 
 ### Fixed
 
+- A capture above the raw-text scan limit now says so. `analyze_pcap` reports
+  `text_scan: "scanned"` or `"skipped"`, and the summary and API discovery carry
+  it. For a format both packet readers decode the skip is harmless (measured on
+  a 64.7 MiB capture: same four endpoints as a 25.9 MiB one, 17 s and 259 MB
+  saved); for a link type neither decodes it was the only text source, and a
+  65.6 MiB `LINKTYPE_USER0` capture returned `status: "ok"` with no endpoints
+  and no indication why. The discovery's review notes now say the raw text was
+  not scanned when that is the case (`Dfs_DIFFERENTIAL_REVIEW_2026-10-21.md`,
+  D-5). Pinned by `tests/unit/test_capture_memory_limits.py`.
+- Reading a case no longer creates the store it reads, and a missing audit trail
+  is no longer reported as verified. `load_case_manifest` and the integrity
+  report both went through `CaseStore.open`, which creates
+  `case_store.sqlite3` and migrates `case_manifest.json` into it — so deleting
+  the audit trail and asking for an integrity report produced a fresh chain, one
+  `case.migrated` event and `event_chain_status: verified`
+  (`Dfs_DIFFERENTIAL_REVIEW_2026-10-21.md`, D-1). `load_case_manifest` now
+  answers from `case_manifest.json` when no store file exists (that file is
+  written on every manifest save), `CaseStore.read_events` reads the store
+  read-only without creating it, and `verify_event_chain([])` returns
+  `unavailable` rather than `verified`. A deleted or empty trail reports
+  `case_record_status: unverified` with an advisory that says the trail is
+  unavailable. Pinned by `tests/unit/test_case_event_chain.py` and
+  `tests/unit/test_case_store.py`, written failing first.
+- A corrupt `case_store.sqlite3` is a verdict, not a traceback (same review,
+  D-2). The integrity report raised `sqlite3.DatabaseError: file is not a
+  database`, and `export_case_bundle` failed with it before writing the zip. The
+  store read now maps a corrupt file to `event_chain_status: invalid` (a locked
+  or unreadable store to `unavailable`) with the audit-trail advisory, and the
+  bundle ships with `event_chain_status: invalid` and no event rows, so a
+  damaged case can still leave the machine.
+- The authorization log verifies every record that carries a hash even when an
+  earlier record predates the chain. The reader set a file-wide `legacy` flag on
+  the first record without `entry_hash` and then skipped verification for every
+  later record, so one prepended line turned a detected edit into
+  `status: legacy` with no `broken_at` (same review, D-3). A mixed file is still
+  labelled `legacy`, but a tampered chained record now fails at its index.
+- A USB lock-bypass simulation no longer claims access. `LockBypass.bypass(...,
+  dry_run=True)` returned `AccessLevel.SHELL`, and `to_exploit_result` set
+  `shell_access` from `success`, so a dry run read as a live compromise in any
+  consumer that did not consult metadata (same review, D-4). The simulation now
+  reports `AccessLevel.NONE`, and `shell_access`/`root_access` derive from the
+  access level instead of from success.
 - The custody verdict now describes the evidence instead of the log it was
   built from. `case_integrity_report` derived `custody_chain_status` by
   re-verifying a chain it had just hashed, so a replaced artifact reported
@@ -515,12 +581,10 @@ completes (see `conductor/workflow.md`).
   module and retract the manual. A throttle that is claimed but absent is worse
   than one that is absent and documented as such.
 
-  `AdbClient` and `AsyncAdbClient` now share one `_RateLimitedMixin`: the gate
-  and the per-device key derivation sit in a single place, so the sync and async
-  clients cannot drift apart. The key is the `-s <serial>` value the call sites
-  already pass; calls with no target share one bucket rather than escaping the
-  limiter. `run_async` acquires through `asyncio.to_thread`, so a throttle waits
-  off the event loop instead of stalling the CLI or the TUI.
+  `AdbClient` acquires through `_RateLimitedMixin`: the gate and the per-device
+  key derivation sit in a single place, so no later client can bypass them. The
+  key is the `-s <serial>` value the call sites already pass; calls with no
+  target share one bucket rather than escaping the limiter.
 
   A refused acquire raises the new typed `RateLimitExceeded` (naming the limit
   and how to raise it) instead of proceeding. This is deliberately loud: an
@@ -528,10 +592,90 @@ completes (see `conductor/workflow.md`).
   silently proceeding is what made the missing wiring invisible in the first
   place. The limiter stays optional (`None` by default), so constructing an
   `AdbClient` directly is unchanged.
-- `tests/unit/test_adb_rate_limit.py` — 13 tests: acquire is called on `run()`
-  and on `run_async`; the per-device key comes from `-s`; two serials do not
-  share a bucket; a throttled call raises rather than returning a result; and no
-  limiter means the previous behaviour.
+- `tests/unit/test_adb_rate_limit.py` — acquire is called on `run()`; the
+  per-device key comes from `-s`; two serials do not share a bucket; a throttled
+  call raises rather than returning a result; and no limiter means the previous
+  behaviour.
+
+- A whole-repository audit on 2026-10-20/21 fixed the findings below, each
+  pinned by a test that fails on the old behaviour:
+  - `dfs exploit auto` now passes the same authorization gate as every vector
+    command. It called neither `validate_operation` nor `record_operation`, so
+    without `--lab-mode` it ran live ADB-TCP, Bluetooth, WiFi and lock-bypass
+    attempts against an arbitrary target and left no audit record. Refusals
+    name the reason; a lab-mode run appends an operation record
+    (`tests/unit/test_exploit_auto_authorization.py`).
+  - Every `adb` invocation in the USB lock-bypass paths inspects its exit
+    status, including the `settings put` pairs. A declined on-device
+    confirmation, an offline device or a rejected setting used to return
+    `success=True` with shell access without reading the result at all
+    (`tests/unit/test_usb_lock_bypass_paths.py`).
+  - A simulated WPS attack no longer converts to a live access level. The dry
+    run still returns its fabricated PIN and password, but
+    `to_exploit_result` reports `AccessLevel.NONE` and keeps `dry_run` in the
+    result and the audit record (`tests/unit/test_wps_dry_run.py`).
+  - An uncatalogued `exploit.*` action is no longer advertised as
+    `implemented-live`; the capability claim now comes from the catalogue, with
+    the conservative status otherwise. `exploit.scan.zeroclick` keeps
+    `poc-only` instead of being demoted by the `exploit.scan.` prefix
+    (`tests/unit/test_capability_catalogue_defaults.py`).
+  - A job or runtime-session log the case cannot read reports no lines **plus**
+    an error, instead of a fabricated `{"level": "error"}` row inside
+    `logs_tail`/`events_tail` that an operator could not tell from an entry the
+    job wrote. `limit=0` returns zero lines rather than every line
+    (`tests/unit/test_case_log_paths.py`).
+  - Flagging evidence in the GUI files a registered case artifact. The flag
+    used to paint "⭐ Evidence Bookmarked to Case" while the handler ignored the
+    payload, so the operator was told twice that a finding was filed and the
+    case did not contain it; with no active case the message now says the
+    bookmark was not filed (`tests/gui/test_evidence_bookmark.py`).
+  - The case-switch dialog no longer offers **Save** and then discards anyway:
+    it offers Discard and Cancel and states that open module windows will be
+    closed and their results discarded (`tests/gui/test_case_switch_dialog.py`).
+  - A completed result that returned no rows renders as completed-empty instead
+    of "Run an action to see results here." under a green banner
+    (`tests/gui/test_result_view_payloads.py`).
+  - `case.chain_of_custody` writes the human-readable document for `format=txt`
+    and `format=md` (it wrote JSON into a `.txt`), and registers every file it
+    writes with category `chain-of-custody`. A registration failure is returned
+    as an error instead of leaving a silently unregistered custody file
+    (`tests/unit/test_tui_callback_case_flows.py`).
+  - The auth log is hash-chained and its reader returns a verdict
+    (`ok`/`empty`/`legacy`/`failed`) instead of swallowing decode errors, so a
+    deleted or edited line is reported rather than read as a shorter log
+    (`tests/gui/test_auth_log.py`).
+  - The comparison report matches artifacts by stored path. Matching on
+    `artifact_id` paired unrelated files, because ids restart in every case
+    (`artifact-0001` exists in both), and reported the pair as `changed`
+    (`tests/unit/test_reporting_html.py`).
+  - `analyze_pcap` no longer reads a whole capture into memory. The raw text scan
+    is bounded by `_RAW_TEXT_SCAN_LIMIT_BYTES` (64 MiB) and scapy packets are
+    streamed through `PcapReader`; packet text still comes from the native reader
+    and the scapy pass. Case enrichment parses each capture once instead of
+    twice (`tests/unit/test_capture_memory_limits.py`).
+  - Report generation and `report chain-of-custody` hash each artifact once.
+    `build_report_context` built the inventory and then asked the integrity
+    report for another; `case_integrity_report` now accepts the inventory to
+    reuse, and the custody command builds its evidence list once
+    (`tests/unit/test_report_evidence_hashing.py`).
+  - `case_manifest.json` records written by a newer build still open: unknown
+    fields are ignored (and logged) instead of raising `TypeError`
+    (`tests/unit/test_manifest_forward_compat.py`).
+  - `run_process` spools tool output to a temporary file and reports a timeout
+    as `timed_out=True` with `return_code == -1`, rather than keeping the whole
+    stream in memory before truncating or raising `TimeoutExpired` through
+    callers that report a status. Callers branch on the flag, not on the
+    message (`tests/unit/test_process_runner.py`).
+
+### Removed
+
+- The unused ADB surface: `AsyncAdbClient`,
+  `AdbClient.backup/restore/push_directory/pull_directory/is_tcp_device/tcp_port/disconnect`,
+  and `dfs/core/_adb_operations.py` had no production caller. `backup()` also
+  reported `True` for a partial file left by a failed transfer. Also removed the
+  unreachable USB-scan branch, the uncalled
+  `AuthorizationScope.requires_confirmation`, and a duplicated
+  `evidence_item_count` key in the report's metric labels.
 
 ### Known issues
 
