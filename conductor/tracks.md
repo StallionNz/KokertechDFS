@@ -16,8 +16,10 @@ ranking is impact ÷ (effort × risk), and the ordering rationale is in report
 All seven were scaffolded 2026-10-20 from `SCAN_REPORT_Dfs_20261020.md`. Each
 directory carries the report's evidence, the acceptance commands and a phased
 plan with a manual-verification checkpoint per phase. Ranks 1, 3 and 4 were
-completed and archived on 2026-10-21; the other four are implemented in the tree
-and their phase checklists are still open.
+completed and archived on 2026-10-21. Ranks 2, 5, 6 and 7 were completed the
+same day: every phase is checked against the commits and each plan carries a
+verification record with the tests and commit hashes. They stay under
+`tracks/` until they are archived.
 
 | Rank | Track | Type | Findings | Phases |
 |------|-------|------|----------|--------|
@@ -30,9 +32,9 @@ and their phase checklists are still open.
 guard every later change); integrity before any report work, because a report
 built on a circular verdict encodes the defect; status-truthfulness before
 exploit claims, since the exploit paths reuse the same result types; the bundle
-before the UI, because the bundle is what the UI exports; parity last. Ranks 1,
-3, 4, 5, 2, 6 and 7 were committed on 2026-10-21 in that order, so the remaining
-four track checklists can be closed against the same commits.
+before the UI, because the bundle is what the UI exports; parity last. All seven
+were committed on 2026-10-21 (ranks 1, 3 and 4 first, then 2, 5, 6 and 7), and
+each checklist names the commits and the tests that verify it.
 
 ---
 

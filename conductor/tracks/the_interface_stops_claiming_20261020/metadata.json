@@ -1,9 +1,9 @@
 {
   "track_id": "the_interface_stops_claiming_20261020",
   "type": "bugfix",
-  "status": "in_progress",
+  "status": "completed",
   "created_at": "2026-10-20T21:29:58Z",
-  "updated_at": "2026-10-20T21:29:58Z",
+  "updated_at": "2026-10-21T07:20:00Z",
   "description": "Every GUI action that reports an effect performs it",
-  "notes": "Initialized via conductor-new-track skill."
+  "notes": "All three phases implemented and verified 2026-10-21 (commits 1f346d3, f4eec02 and 2d834b2). Flagging evidence writes a registered evidence-bookmark artifact (or says it was not filed, and the control is disabled with an accessible explanation while no case is active); switching cases offers Discard/Cancel and Cancel closes nothing; a completed action with no rows says so, with the accessible name 'Completed with no rows' reset to 'No data' on clear. 11 tests in the three GUI modules pass."
 }
