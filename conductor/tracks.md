@@ -2,39 +2,19 @@
 
 This file tracks all major development tracks for the project. Each track has its own detailed plan and specification in its respective folder under `conductor/tracks/` (active) or `conductor/archive/` (archived).
 
-Two scan sets are recorded here. The eight tracks from the first Project X-Ray
-scan (`SCAN_REPORT_Dfs_20261016.md`, §8.4) are archived and verified below, and
-three of the seven tracks from the second scan (`SCAN_REPORT_Dfs_20261020.md`,
-§8.4) joined them on 2026-10-21. **The rank order is the execution order** — the
-ranking is impact ÷ (effort × risk), and the ordering rationale is in report
-§8.4.
+Two scan sets are recorded here, and both are archived. The eight tracks from
+the first Project X-Ray scan (`SCAN_REPORT_Dfs_20261016.md`, §8.4) were archived
+on 2026-10-17, and all seven from the second scan (`SCAN_REPORT_Dfs_20261020.md`,
+§8.4) were completed and archived on 2026-10-21. **The rank order is the
+execution order** — the ranking is impact ÷ (effort × risk), and the ordering
+rationale is in report §8.4.
 
 ---
 
 ## Active Tracks
 
-All seven were scaffolded 2026-10-20 from `SCAN_REPORT_Dfs_20261020.md`. Each
-directory carries the report's evidence, the acceptance commands and a phased
-plan with a manual-verification checkpoint per phase. Ranks 1, 3 and 4 were
-completed and archived on 2026-10-21. Ranks 2, 5, 6 and 7 were completed the
-same day: every phase is checked against the commits and each plan carries a
-verification record with the tests and commit hashes. They stay under
-`tracks/` until they are archived.
-
-| Rank | Track | Type | Findings | Phases |
-|------|-------|------|----------|--------|
-| 2 | [Case bundle hardening](./tracks/case_bundle_hardening_20261020/) | bugfix | F-4, F-17 | 2 |
-| 5 | [Exploitation claims that match what happened](./tracks/exploitation_claims_that_match_what_happened_20261020/) | bugfix | F-7, F-8, F-9 | 3 |
-| 6 | [The interface stops claiming](./tracks/the_interface_stops_claiming_20261020/) | bugfix | F-10, F-11, F-12 | 3 |
-| 7 | [Surface parity for custody artifacts](./tracks/surface_parity_for_custody_artifacts_20261020/) | bugfix | F-16 | 1 |
-
-**Execution order: 1 → 3 → 4 → 5 → 2 → 6 → 7.** Gates first (cheap, and they
-guard every later change); integrity before any report work, because a report
-built on a circular verdict encodes the defect; status-truthfulness before
-exploit claims, since the exploit paths reuse the same result types; the bundle
-before the UI, because the bundle is what the UI exports; parity last. All seven
-were committed on 2026-10-21 (ranks 1, 3 and 4 first, then 2, 5, 6 and 7), and
-each checklist names the commits and the tests that verify it.
+None. Every track from both scans is archived; `conductor/tracks/` stays empty
+until the next scan produces a set.
 
 ---
 
@@ -46,12 +26,21 @@ recorded) travel with the directory.
 ### Archived 2026-10-21 (second scan)
 
 Archived after re-checking each acceptance criterion against the live tree.
+**Execution order: 1 → 3 → 4 → 5 → 2 → 6 → 7.** Gates first (cheap, and they
+guard every later change); integrity before any report work, because a report
+built on a circular verdict encodes the defect; status-truthfulness before
+exploit claims, since the exploit paths reuse the same result types; the bundle
+before the UI, because the bundle is what the UI exports; parity last.
 
 | Rank | Track | Type | Findings | Phases | Verification record |
 |------|-------|------|----------|--------|---------------------|
 | 1 | [Gates that measure nothing](./archive/gates_that_measure_nothing_20261020/) | refactor | F-13, F-14, F-15 | 2 | `--check-artifacts` exits 2 and says "inspected 0 artifacts" for an absent or empty path, with or without `--check`; the Windows job runs it after `uv build` (`ci.yml:209`); coverage measures `dfs_headless_cli/interactive.py` (81.85% against the 80% floor); `ty` covers `kokertechdfs` and all 50 diagnostics were fixed, not suppressed. |
+| 2 | [Case bundle hardening](./archive/case_bundle_hardening_20261020/) | bugfix | F-4, F-17 | 2 | A job `logs_path` outside the case returns an empty tail and an error naming the workspace; the auth trail is hash-chained, an edited or deleted record fails at its index, a hashed record after a legacy line still fails at index 3, and with a case active the file is `<case>/logs/auth.jsonl`; 29 tests. |
 | 3 | [Evidence integrity the report can defend](./archive/evidence_integrity_the_report_can_defend_20261020/) | bugfix | F-1, F-2, F-3 | 3 | Tampered case renders `1 invalid`, missing artifact `unverified`, untouched `0 verified`; one `sha256_file` definition (`dfs/core/hashing.py`); report stamp differs when only the conclusions differ (`a3c32767…` vs `dd387aed…`); one hash per artifact (0.382 s vs 0.777 s on a 128 MiB artifact). |
 | 4 | [Truncation and failure must not read as empty](./archive/truncation_and_failure_must_not_read_as_empty_20261020/) | bugfix | F-5, F-6 | 2 | A capped secret scan reports `failed` naming the cap (was `empty`), its control archive still `empty`; a broken capture returns `status: failed` with the parser error, a well-formed one `ok`, a header-only one `empty`; both reach the executive report as a partial acquisition with the source named. |
+| 5 | [Exploitation claims that match what happened](./archive/exploitation_claims_that_match_what_happened_20261020/) | bugfix | F-7, F-8, F-9 | 3 | A declined backup, failed pull, offline device and rejected `settings put` are failures (`success is False`); dry runs report `AccessLevel.NONE` with `dry_run` on the result and the authorization record, and the WPS CLI prints credentials from `result.pin`/`result.password` only on a real success; capabilities come from the catalogue (`--check` exit 0, 87 actions); 110 tests. |
+| 6 | [The interface stops claiming](./archive/the_interface_stops_claiming_20261020/) | bugfix | F-10, F-11, F-12 | 3 | Flagging writes a registered `evidence-bookmark` artifact, refuses without a case, and the control is disabled with an accessible explanation; switching cases offers Discard/Cancel and Cancel closes nothing; a completed action with no rows says so, accessible name "Completed with no rows"; 11 tests. |
+| 7 | [Surface parity for custody artifacts](./archive/surface_parity_for_custody_artifacts_20261020/) | bugfix | F-16 | 1 | `case.chain_of_custody` registers the txt, json and caller-supplied output paths as `chain-of-custody` artifacts, writes a document starting "Chain of Custody" for txt/md, and returns an error when registration fails; 13 tests. |
 
 ### Archived 2026-10-17 (first scan)
 
@@ -68,10 +57,20 @@ Archived after re-checking each acceptance criterion against the live tree.
 | 7 | [Slim the delivered footprint](./archive/slim_the_delivered_footprint_20261016/) | refactor | F-6 | 3 | 100.8 MiB predecessor archive deleted on explicit instruction (contents recorded in `pre-merge-backup-manifest.txt`); source footprint budgeted and enforced at 40 MiB; symbol-file decision enforced. |
 | 8 | [Reproducible frida bridge bundle](./archive/reproducible_frida_bridge_bundle_20261016/) | refactor | F-5 | 3 | Bundle pinned by sha256 with a provenance sidecar and an 8-step rebuild recipe; `--write` refuses an unversioned re-pin; 6 tests enforce it. |
 
-#### Open limitation carried by the 2026-10-21 tracks
+#### Open limitations carried by the 2026-10-21 tracks
 
 - **Rank 1** — CI has still never run: the repository has no remote, so every
   result above is a hand-run of the command the workflow calls.
+- **Rank 2** — the authorization trail has no in-tree display or export
+  surface, so its verdict (`AuthLogRead.status`/`broken_at`) is visible only to
+  code that reads it; the plan records this as a deviation rather than wiring a
+  new UI.
+- **Rank 5** — the dry-run flag is recorded centrally in
+  `action_policy.record_exploit_outcome` (plus the WPS CLI's own
+  `record_operation`), not per CLI module as the plan worded it; the timeout
+  regression is pinned on the ui-automation path only.
+- **Rank 6** — nothing carried.
+- **Rank 7** — nothing carried.
 
 ### Open limitations carried by the 2026-10-17 tracks
 
