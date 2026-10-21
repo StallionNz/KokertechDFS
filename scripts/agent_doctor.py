@@ -23,6 +23,8 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import hashlib
+import importlib.util
 import pathlib
 import shutil
 import subprocess
@@ -152,6 +154,60 @@ def check_guards(repo: pathlib.Path, runner: Runner | None = None) -> list[Findi
     return findings
 
 
+def _installed_package() -> pathlib.Path | None:
+    """Where `import dfs` would load the package from, without importing it."""
+    spec = importlib.util.find_spec("dfs")
+    if spec is None or spec.origin is None:
+        return None
+    return pathlib.Path(spec.origin).resolve().parent
+
+
+def _digest(path: pathlib.Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def check_wheel(repo: pathlib.Path, installed: pathlib.Path | None = None) -> Finding:
+    """Compare the source package with the copy an import would actually load.
+
+    The question this answers is "am I testing what I am editing?". A source-tree
+    checkout normally resolves to itself, which is fine and reported as such; a
+    stale wheel, a `pip install .` from last week, or a second copy on the path
+    is exactly the drift that makes a local run disagree with the shipped exe.
+    """
+    resolved = installed if installed is not None else _installed_package()
+    source = (repo / "dfs").resolve()
+    if resolved is None:
+        return Finding("warn", "wheel", "the dfs package is not importable in this environment")
+    resolved = resolved.resolve()
+    if resolved == source:
+        return Finding("ok", "wheel", "running from the source tree (nothing installed to drift)")
+
+    source_files = {
+        path.relative_to(source): path
+        for path in source.rglob("*.py")
+        if "__pycache__" not in path.parts
+    }
+    missing = [relative for relative in sorted(source_files) if not (resolved / relative).is_file()]
+    changed = [
+        relative
+        for relative, path in sorted(source_files.items())
+        if (resolved / relative).is_file() and _digest(path) != _digest(resolved / relative)
+    ]
+    if not missing and not changed:
+        return Finding(
+            "ok", "wheel", f"installed package matches the source ({len(source_files)} files)"
+        )
+
+    examples = ", ".join(str(relative) for relative in (missing + changed)[:3])
+    if missing:
+        return Finding(
+            "warn",
+            "wheel",
+            f"installed package is missing {len(missing)} source file(s) — {examples}",
+        )
+    return Finding("warn", "wheel", f"{len(changed)} file(s) differ from the source — {examples}")
+
+
 def check_native(repo: pathlib.Path) -> Finding:
     code, output = _run(
         [sys.executable, "-c", "import dfs.dfs_core as m; print(m.__file__)"], repo, timeout=60.0
@@ -184,6 +240,7 @@ def collect(repo: pathlib.Path, full: bool = False) -> list[Finding]:
     ]
     if full:
         findings.append(check_native(repo))
+        findings.append(check_wheel(repo))
         findings.append(check_markers(repo))
     return findings
 

@@ -184,6 +184,59 @@ class TestGuards:
         assert [finding.status for finding in findings] == ["fail", "warn"]
 
 
+class TestWheel:
+    def _source(self, tmp_path: pathlib.Path, files: dict[str, str]) -> pathlib.Path:
+        for relative, content in files.items():
+            path = tmp_path / "dfs" / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        return tmp_path / "dfs"
+
+    def test_source_tree_install_is_ok(self, tmp_path: pathlib.Path) -> None:
+        doctor = _load_doctor()
+        source = self._source(tmp_path, {"core.py": "value = 1\n"})
+        finding = doctor.check_wheel(tmp_path, installed=source)
+        assert finding.status == "ok"
+        assert "source tree" in finding.detail
+
+    def test_missing_install_warns(self, tmp_path: pathlib.Path) -> None:
+        doctor = _load_doctor()
+        self._source(tmp_path, {"core.py": "value = 1\n"})
+        doctor._installed_package = lambda: None
+        assert doctor.check_wheel(tmp_path).status == "warn"
+
+    def test_matching_install_is_ok(self, tmp_path: pathlib.Path) -> None:
+        doctor = _load_doctor()
+        self._source(tmp_path, {"core.py": "value = 1\n"})
+        installed = tmp_path / "site-packages" / "dfs"
+        (installed / "core.py").parent.mkdir(parents=True)
+        (installed / "core.py").write_text("value = 1\n", encoding="utf-8")
+        finding = doctor.check_wheel(tmp_path, installed=installed)
+        assert finding.status == "ok"
+        assert "matches the source" in finding.detail
+
+    def test_changed_file_warns_and_names_it(self, tmp_path: pathlib.Path) -> None:
+        doctor = _load_doctor()
+        self._source(tmp_path, {"core.py": "value = 2\n"})
+        installed = tmp_path / "site-packages" / "dfs"
+        (installed / "core.py").parent.mkdir(parents=True)
+        (installed / "core.py").write_text("value = 1\n", encoding="utf-8")
+        finding = doctor.check_wheel(tmp_path, installed=installed)
+        assert finding.status == "warn"
+        assert "core.py" in finding.detail
+
+    def test_file_missing_from_the_install_warns(self, tmp_path: pathlib.Path) -> None:
+        doctor = _load_doctor()
+        self._source(tmp_path, {"core.py": "value = 1\n", "new_module.py": "x = 1\n"})
+        installed = tmp_path / "site-packages" / "dfs"
+        (installed / "core.py").parent.mkdir(parents=True)
+        (installed / "core.py").write_text("value = 1\n", encoding="utf-8")
+        finding = doctor.check_wheel(tmp_path, installed=installed)
+        assert finding.status == "warn"
+        assert "missing" in finding.detail
+        assert "new_module.py" in finding.detail
+
+
 def test_render_counts_and_fails_loudly() -> None:
     doctor = _load_doctor()
     findings = [
