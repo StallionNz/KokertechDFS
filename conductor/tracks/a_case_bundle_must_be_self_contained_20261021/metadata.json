@@ -1,0 +1,9 @@
+{
+  "track_id": "a_case_bundle_must_be_self_contained_20261021",
+  "type": "refactor",
+  "status": "in_progress",
+  "created_at": "2026-10-21T20:27:45Z",
+  "updated_at": "2026-10-21T20:27:45Z",
+  "description": "A registered artifact lives inside the case or is refused by name",
+  "notes": "Initialized via conductor-new-track skill."
+}

@@ -2,10 +2,11 @@
 
 This file tracks all major development tracks for the project. Each track has its own detailed plan and specification in its respective folder under `conductor/tracks/` (active) or `conductor/archive/` (archived).
 
-Two scan sets are recorded here, and both are archived. The eight tracks from
-the first Project X-Ray scan (`SCAN_REPORT_Dfs_20261016.md`, §8.4) were archived
-on 2026-10-17, and all seven from the second scan (`SCAN_REPORT_Dfs_20261020.md`,
-§8.4) were completed and archived on 2026-10-21. **The rank order is the
+Three scan sets are recorded here. The eight tracks from the first Project X-Ray
+scan (`SCAN_REPORT_Dfs_20261016.md`, §8.4) were archived on 2026-10-17, and all
+seven from the second scan (`SCAN_REPORT_Dfs_20261020.md`, §8.4) were completed
+and archived on 2026-10-21. The six tracks from the third scan
+(`SCAN_REPORT_Dfs_20261021.md`, §9) are active. **The rank order is the
 execution order** — the ranking is impact ÷ (effort × risk), and the ordering
 rationale is in report §8.4.
 
@@ -13,8 +14,22 @@ rationale is in report §8.4.
 
 ## Active Tracks
 
-None. Every track from both scans is archived; `conductor/tracks/` stays empty
-until the next scan produces a set.
+From the third scan (`SCAN_REPORT_Dfs_20261021.md`, §9). Execution order: the
+three one-line verdict fixes come first because they are the cheapest way to
+stop the tool overstating; the input-bounding work follows; the bundle-scope
+change is last because it is the only one that changes what a caller may do.
+
+| # | Track | Type | Findings | Phases | Goal |
+|---|-------|------|----------|--------|------|
+| 1 | [Passkey pull cleanup leaves device copies](./tracks/passkey_pull_cleanup_leaves_device_copies_20261021/) | bugfix | F-1 | 1 | A failed pull leaves no copy of the passkey store on the examined device. |
+| 2 | [The record verdict must reach every surface](./tracks/the_record_verdict_must_reach_every_surface_20261021/) | bugfix | F-2, F-5, F-8, F-9, F-11 | 2 | Every surface that shows a case's integrity shows the record verdict too, and `report integrity --check` can fail on it. |
+| 3 | [Text-mined network evidence must not invent hosts](./tracks/text_mined_network_evidence_must_not_invent_hosts_20261021/) | bugfix | F-4, F-6 | 2 | A text-mined answer is attributed only where it was seen, and a capped result says it was capped. |
+| 4 | [Untrusted inputs must be bounded](./tracks/untrusted_inputs_must_be_bounded_20261021/) | bugfix | F-3 | 1 | No archive entry is decompressed beyond a stated byte ceiling, and a skipped entry is recorded. |
+| 5 | [The audit trail shows what was written](./tracks/the_audit_trail_shows_what_was_written_20261021/) | bugfix | F-7 | 1 | An unparsed line and an unreadable log are reported as states, never as events. |
+| 6 | [A case bundle must be self-contained](./tracks/a_case_bundle_must_be_self_contained_20261021/) | refactor | F-10 | 1 | A registered artifact lives inside the case or is refused by name. |
+
+No track carries a recorded limitation yet; limitations are added here when a
+track is archived.
 
 ---
 

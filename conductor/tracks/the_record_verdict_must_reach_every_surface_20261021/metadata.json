@@ -1,0 +1,9 @@
+{
+  "track_id": "the_record_verdict_must_reach_every_surface_20261021",
+  "type": "bugfix",
+  "status": "in_progress",
+  "created_at": "2026-10-21T20:27:44Z",
+  "updated_at": "2026-10-21T20:27:44Z",
+  "description": "Every surface that reports a case's integrity also reports the case-record verdict, and the CLI can fail on it",
+  "notes": "Initialized via conductor-new-track skill."
+}

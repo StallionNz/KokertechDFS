@@ -94,11 +94,9 @@ All eight tracks from the 2026-10-16 scan are archived as of 2026-10-17.
 [`tracks.md`](tracks.md) carries the verification record for each, and the
 spec, plan and metadata travel with each archived directory.
 
-## Active Tracks
-
 Seven tracks from the 2026-10-20 scan (`SCAN_REPORT_Dfs_20261020.md`), in
-execution order. `conductor/tracks.md` carries the rank table and the ordering
-rationale.
+execution order. All seven were completed and archived on 2026-10-21;
+`conductor/tracks.md` carries the rank table and the verification record.
 
 1. **Gates that measure nothing** — every gate inspects a real input and covers the shipped package
 2. **Case bundle hardening** — a received bundle cannot read outside its case or lose audit records
@@ -107,3 +105,16 @@ rationale.
 5. **Exploitation claims that match what happened** — success requires evidence; simulations are labelled
 6. **The interface stops claiming** — every GUI action that reports an effect performs it
 7. **Surface parity for custody artifacts** — two custody actions produce one kind of registered artifact
+
+## Active Tracks
+
+Six tracks from the 2026-10-21 scan (`SCAN_REPORT_Dfs_20261021.md`, §9), in
+execution order. `conductor/tracks.md` carries the rank table and the ordering
+rationale.
+
+1. **Passkey pull cleanup leaves device copies** — a failed pull leaves no copy of the passkey store on the examined device
+2. **The record verdict must reach every surface** — every integrity surface reports the record verdict, and `report integrity --check` can fail on it
+3. **Text-mined network evidence must not invent hosts** — an answer is attributed only where it was seen, and a cap says so
+4. **Untrusted inputs must be bounded** — no archive entry is decompressed beyond a stated byte ceiling
+5. **The audit trail shows what was written** — an unparsed line and an unreadable log are reported as states, never as events
+6. **A case bundle must be self-contained** — a registered artifact lives inside the case or is refused by name
