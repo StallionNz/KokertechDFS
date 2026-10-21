@@ -48,6 +48,17 @@ final answer states three things, in this order:
 - **Not run** — checks that were skipped, and why they could not be affected.
 - **Limitations** — what remains unchecked, or needs a human in front of it.
 
+Start a session with `./.venv/Scripts/python.exe scripts/agent_doctor.py`. It
+prints the interpreter, git state, Rust toolchain, whether the shipped bundle
+predates the native extension, and both guards below — the facts a session
+otherwise spends its first rounds rediscovering. Add `--full` for the two
+expensive ones (the extension imports, and the `gui` marker is a real boundary).
+
+To pick a targeted test run instead of guessing or running everything:
+`./.venv/Scripts/python.exe scripts/which_tests.py dfs/core/case.py` lists the
+test modules that import it. It is a lookup, not proof of coverage — a test can
+cover a module through a fixture or a subprocess without importing it.
+
 Two cheap guards keep the written record honest. Run them after editing docs,
 skills or scripts:
 
