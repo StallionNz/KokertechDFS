@@ -552,14 +552,16 @@ class ModuleWindow(FadeInDialogMixin, QDialog):
         self._last_result = result
         self._result_view.show_result(result)
         self._result_view.append_log("info", f"Completed {action_id}")
-        # Case-neutral high-risk auth persistence: when a confirm-gated
-        # action completes without an active case, append the authorization
-        # record to the session audit log so it survives beyond the app.
-        if (
-            self._current_action is not None
-            and self._current_action.get("confirm")
-            and self._case_id is None
-        ):
+        # High-risk auth persistence: a confirm-gated action always leaves an
+        # authorization record. With a case active it is written inside the case
+        # (<case>/logs/auth.jsonl) so it travels with the bundle; otherwise it
+        # falls back to the per-user session log.
+        if self._current_action is not None and self._current_action.get("confirm"):
+            case_dir: pathlib.Path | None = None
+            if self._case_id is not None and self._case_dir:
+                candidate = pathlib.Path(self._case_dir)
+                if candidate.is_dir():
+                    case_dir = candidate
             try:
                 from kokertechdfs.auth_log import append_auth_record
 
@@ -567,6 +569,7 @@ class ModuleWindow(FadeInDialogMixin, QDialog):
                     action_id=action_id,
                     device_serial=self._device_serial,
                     result=result,
+                    case_dir=case_dir,
                 )
             except Exception:
                 pass  # best-effort; never block the UI

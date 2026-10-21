@@ -9,6 +9,7 @@ from dfs.core.case import (
     add_case_runtime_session_script,
     case_runtime_session_details,
     query_case_runtime_sessions,
+    resolve_case_stored_path,
     start_case_runtime_session,
     update_case_runtime_session,
 )
@@ -204,7 +205,9 @@ def start_managed_runtime_session(
     )
     log_artifact_id = _register_runtime_artifact(
         case_dir=case_path,
-        path=pathlib.Path(str(session.logs_path)),
+        path=resolve_case_stored_path(
+            case_path, str(session.logs_path), label="runtime session log"
+        ),
         category="runtime-session-log",
         source_command=source_command,
         device_id=device_id,
@@ -213,7 +216,9 @@ def start_managed_runtime_session(
     )
     summary_artifact_id = _register_runtime_artifact(
         case_dir=case_path,
-        path=pathlib.Path(str(session.summary_path)),
+        path=resolve_case_stored_path(
+            case_path, str(session.summary_path), label="runtime session summary"
+        ),
         category="runtime-session",
         source_command=source_command,
         device_id=device_id,

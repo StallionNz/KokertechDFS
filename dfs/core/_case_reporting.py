@@ -615,6 +615,18 @@ def export_case_bundle(
         artifacts=selected_artifacts,
         _manifest=manifest,
     )
+    # The store's event chain is the case's audit trail, and the store itself is
+    # not in the zip. Shipping the checked chain keeps the record of who did what
+    # with the evidence instead of leaving it on the exporting machine. The
+    # verdict comes from the integrity report above, which already verified the
+    # chain; only the rows are read here, for the shipped events.json.
+    event_verification = integrity["event_chain"]
+    # Read without the creating accessor: a missing or corrupt store must not stop
+    # the bundle from leaving the machine, and must not be recreated here either.
+    try:
+        event_records = CaseStore.read_events(case_dir) or []
+    except (sqlite3.DatabaseError, OSError):
+        event_records = []
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     written_arc_names: set[str] = set()
@@ -678,6 +690,8 @@ def export_case_bundle(
             "graph": graph,
             "integrity_summary": integrity["summary"],
             "chain_of_custody_entry_count": len(selected_artifacts),
+            "event_chain_status": event_verification["status"],
+            "event_chain_entry_count": len(event_records),
         }
         archive.writestr(
             f"{bundle_root}/bundle/export_metadata.json",
@@ -694,5 +708,17 @@ def export_case_bundle(
             json.dumps(integrity, indent=2, sort_keys=True),
         )
         archive.writestr(f"{bundle_root}/bundle/chain_of_custody.txt", chain_of_custody)
+        archive.writestr(
+            f"{bundle_root}/bundle/events.json",
+            json.dumps(
+                {
+                    "case_id": manifest.case_id,
+                    "verification": event_verification,
+                    "events": [dataclasses.asdict(record) for record in event_records],
+                },
+                indent=2,
+                sort_keys=True,
+            ),
+        )
 
     return export_payload

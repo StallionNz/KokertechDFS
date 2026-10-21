@@ -13,6 +13,8 @@ from dfs.core._case_common import (
     _runtime_session_summary_path,
     _utc_now,
     load_case_manifest,
+    resolve_case_stored_path,
+    store_case_path,
 )
 from dfs.core._case_models import CaseManifest, CaseRuntimeScript, CaseRuntimeSession
 from dfs.core._case_store import CaseStore
@@ -86,6 +88,26 @@ def _runtime_session_logs_tail(
     return [entry["event"] for entry in events]
 
 
+def _runtime_session_log_status(
+    case_dir: pathlib.Path, session: CaseRuntimeSession
+) -> dict[str, Any]:
+    """Return the verdict about how the session's event log was read.
+
+    The verdict travels beside the events rather than inside them: a synthetic
+    error event in the stream is indistinguishable from one the runtime wrote
+    (case-bundle hardening R1/R2).
+    """
+    if not session.logs_path:
+        return {"status": "empty", "error": None}
+    try:
+        path = resolve_case_stored_path(case_dir, session.logs_path, label="runtime session log")
+    except ValueError as exc:
+        return {"status": "unavailable", "error": str(exc)}
+    if not path.exists():
+        return {"status": "empty", "error": None}
+    return {"status": "ok", "error": None}
+
+
 def _runtime_session_events(
     case_dir: pathlib.Path,
     session: CaseRuntimeSession,
@@ -93,15 +115,21 @@ def _runtime_session_events(
     offset: int = 0,
     limit: int = 50,
 ) -> list[dict[str, Any]]:
-    _ = case_dir
     if not session.logs_path:
         return []
-    path = pathlib.Path(session.logs_path)
+    try:
+        path = resolve_case_stored_path(case_dir, session.logs_path, label="runtime session log")
+    except ValueError:
+        # No events, and the caller reports why via ``_runtime_session_log_status``.
+        return []
     if not path.exists():
         return []
     safe_offset = max(offset, 0)
     safe_limit = max(limit, 0)
-    lines = path.read_text(encoding="utf-8").splitlines()
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
     selected = lines[safe_offset : safe_offset + safe_limit] if safe_limit else []
     events: list[dict[str, Any]] = []
     for index, line in enumerate(selected, start=safe_offset):
@@ -125,8 +153,11 @@ def _runtime_session_detail_payload(
         case_dir, session, offset=stream_offset, limit=event_limit
     )
     payload = _runtime_session_summary_payload(session)
+    log_status = _runtime_session_log_status(case_dir, session)
     payload.update(
         {
+            "logs_status": log_status["status"],
+            "logs_error": log_status["error"],
             "metadata": _json_safe_value(session.metadata),
             "script_inventory": [
                 _runtime_script_payload(script) for script in session.script_inventory
@@ -147,7 +178,8 @@ def _runtime_session_detail_payload(
 def _write_runtime_session_summary(case_dir: pathlib.Path, session: CaseRuntimeSession) -> None:
     if not session.summary_path:
         return
-    path = pathlib.Path(session.summary_path)
+    path = resolve_case_stored_path(case_dir, session.summary_path, label="runtime session summary")
+    path.parent.mkdir(parents=True, exist_ok=True)
     write_json(path, _runtime_session_detail_payload(case_dir, session, event_limit=200))
 
 
@@ -182,8 +214,8 @@ def start_case_runtime_session(
         event_count=0,
         last_event_at_utc=None,
         active_script_id=None,
-        logs_path=str(_runtime_session_log_path(case_dir, session_id)),
-        summary_path=str(_runtime_session_summary_path(case_dir, session_id)),
+        logs_path=store_case_path(case_dir, _runtime_session_log_path(case_dir, session_id)),
+        summary_path=store_case_path(case_dir, _runtime_session_summary_path(case_dir, session_id)),
         latest_message="Runtime session created",
         error_message=None,
         recovery_hint=None,
@@ -197,7 +229,9 @@ def start_case_runtime_session(
         event_type="runtime_session.created",
     )
     if session.logs_path is not None:
-        pathlib.Path(session.logs_path).write_text("", encoding="utf-8")
+        resolve_case_stored_path(
+            case_dir, session.logs_path, label="runtime session log"
+        ).write_text("", encoding="utf-8")
     _write_runtime_session_summary(case_dir, session)
     return session
 
@@ -318,7 +352,11 @@ def record_case_runtime_session_event(
     existing = CaseStore.open(case_dir).get_runtime_session(session_id)
     if existing is None:
         raise ValueError(f"Runtime session {session_id} not found")
-    path = pathlib.Path(existing.logs_path or _runtime_session_log_path(case_dir, session_id))
+    if existing.logs_path:
+        path = resolve_case_stored_path(case_dir, existing.logs_path, label="runtime session log")
+    else:
+        path = _runtime_session_log_path(case_dir, session_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(_json_safe_value(event), default=str) + "\n")
     now = _utc_now()
@@ -335,7 +373,7 @@ def record_case_runtime_session_event(
             or existing.latest_message
             or "Runtime event"
         ),
-        logs_path=str(path),
+        logs_path=store_case_path(case_dir, path),
     )
     CaseStore.open(case_dir).persist_runtime_session(
         session,

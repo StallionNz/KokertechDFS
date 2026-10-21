@@ -13,7 +13,9 @@ from dfs.core._case_common import (
     case_output_path,
     create_case_workspace,
     load_case_manifest,
+    resolve_case_stored_path,
     save_case_manifest,
+    store_case_path,
 )
 from dfs.core._case_jobs import (
     case_job_details,
@@ -63,7 +65,9 @@ __all__ = [
     "case_output_path",
     "create_case_workspace",
     "load_case_manifest",
+    "resolve_case_stored_path",
     "save_case_manifest",
+    "store_case_path",
     "CaseStore",
     "EventRecord",
     "is_case_workspace",

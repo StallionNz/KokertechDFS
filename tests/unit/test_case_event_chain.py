@@ -143,3 +143,28 @@ def test_a_locked_store_is_unavailable_rather_than_tampered(
     assert report["summary"]["event_chain_status"] == "unavailable"
     assert report["summary"]["case_record_status"] == "unverified"
     assert "cannot be verified" in report["advisory"]
+
+
+def test_a_corrupt_store_still_lets_the_bundle_be_exported(tmp_path: pathlib.Path) -> None:
+    """The bundle is how a damaged case leaves the machine; it may not abort."""
+    case_dir = _case(tmp_path)
+    (case_dir / STORE_FILENAME).write_bytes(b"this is not a sqlite database")
+
+    payload = export_case_bundle(case_dir=case_dir, output_path=tmp_path / "bundle.zip")
+
+    assert payload["event_chain_status"] == "invalid"
+    assert payload["event_chain_entry_count"] == 0
+    assert (tmp_path / "bundle.zip").is_file()
+
+
+def test_an_exported_bundle_carries_the_verified_event_chain(tmp_path: pathlib.Path) -> None:
+    case_dir = _case(tmp_path)
+
+    payload = export_case_bundle(case_dir=case_dir, output_path=tmp_path / "bundle.zip")
+
+    assert payload["event_chain_status"] == "verified"
+    assert payload["event_chain_entry_count"] >= 1
+    with zipfile.ZipFile(tmp_path / "bundle.zip") as archive:
+        events = json.loads(archive.read(f"{payload['case_id']}/bundle/events.json"))
+    assert events["verification"]["status"] == "verified"
+    assert events["events"]

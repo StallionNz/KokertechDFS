@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import pathlib
+from collections import deque
 from collections.abc import Iterable, Sequence
 from typing import Any
 
@@ -12,9 +13,25 @@ from dfs.core._case_common import (
     _next_case_sequence_id,
     _utc_now,
     load_case_manifest,
+    resolve_case_stored_path,
+    store_case_path,
 )
 from dfs.core._case_models import CaseJob, CaseJobStep, CaseManifest
 from dfs.core._case_store import CaseStore
+
+
+@dataclasses.dataclass(frozen=True)
+class JobLogTail:
+    """A job's log lines plus the verdict about how they were read.
+
+    ``status`` is ``ok`` (lines read), ``empty`` (no log, or a log with nothing
+    to show) or ``unavailable`` (the recorded path was refused or unreadable, in
+    which case ``error`` says why).
+    """
+
+    tail: list[dict[str, Any]]
+    status: str
+    error: str | None = None
 
 
 def _allocate_job_id(case_dir: pathlib.Path) -> str:
@@ -99,31 +116,49 @@ def _job_summary_payload(job: CaseJob) -> dict[str, Any]:
     }
 
 
-def _job_logs_tail(
-    case_dir: pathlib.Path, job: CaseJob, *, limit: int = 20
-) -> list[dict[str, Any]]:
+def _job_logs_tail(case_dir: pathlib.Path, job: CaseJob, *, limit: int = 20) -> JobLogTail:
+    """Read the last *limit* lines of the job log.
+
+    The verdict travels beside the lines instead of inside them: an unreadable
+    or escaping path returns no lines plus an error, because a fabricated
+    "error" row in the tail is indistinguishable from an entry the job wrote
+    (case-bundle hardening R1/R2).
+    """
     if not job.logs_path:
-        return []
-    path = pathlib.Path(job.logs_path)
-    if not path.exists():
-        return []
-    lines = path.read_text(encoding="utf-8").splitlines()[-limit:]
+        return JobLogTail(tail=[], status="empty")
+    if limit <= 0:
+        # An explicit request for no lines returns no lines; it used to fall
+        # through ``deque(maxlen=0)`` and silently mean "all of them".
+        return JobLogTail(tail=[], status="empty")
+    try:
+        path = resolve_case_stored_path(case_dir, job.logs_path, label="job log")
+    except ValueError as exc:
+        return JobLogTail(tail=[], status="unavailable", error=str(exc))
+    if not path.is_file():
+        return JobLogTail(tail=[], status="empty")
     tail: list[dict[str, Any]] = []
-    for line in lines:
-        try:
-            tail.append(json.loads(line))
-        except Exception:
-            tail.append({"timestamp_utc": _utc_now(), "level": "info", "message": line})
-    return tail
+    try:
+        with path.open(encoding="utf-8") as handle:
+            for line in deque(handle, maxlen=limit):
+                try:
+                    tail.append(json.loads(line))
+                except Exception:
+                    tail.append({"timestamp_utc": _utc_now(), "level": "info", "message": line})
+    except OSError as exc:
+        return JobLogTail(tail=[], status="unavailable", error=str(exc))
+    return JobLogTail(tail=tail, status="ok" if tail else "empty")
 
 
 def _job_detail_payload(case_dir: pathlib.Path, job: CaseJob) -> dict[str, Any]:
     payload = _job_summary_payload(job)
+    logs = _job_logs_tail(case_dir, job)
     payload.update(
         {
             "params": _json_safe_value(job.params),
             "steps": [dataclasses.asdict(step) for step in job.steps],
-            "logs_tail": _job_logs_tail(case_dir, job),
+            "logs_tail": logs.tail,
+            "logs_status": logs.status,
+            "logs_error": logs.error,
         }
     )
     return payload
@@ -226,7 +261,7 @@ def start_case_job(
         latest_message=None,
         error_message=None,
         recovery_hint=None,
-        logs_path=str(_job_log_path(case_dir, job_id)),
+        logs_path=store_case_path(case_dir, _job_log_path(case_dir, job_id)),
         result_artifact_ids=result_artifact_ids,
         steps=steps,
     )

@@ -921,14 +921,22 @@ def _comparison_metric_rows(left: dict[str, Any], right: dict[str, Any]) -> list
 def _comparison_artifact_diff(
     left: dict[str, Any], right: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """Union-diff evidence inventory rows keyed by artifact id.
+    """Union-diff evidence inventory rows keyed by the artifact's stored path.
+
+    Artifact ids are per-case counters (``artifact-0001`` exists in every case),
+    so matching on them paired two unrelated files and called the pair "changed".
+    The stored path is what identifies the same evidence across two cases.
 
     Rows present on both sides are "same" when every compared field matches
     and "changed" otherwise (with the differing fields listed). Rows on only
     one side are "left-only" / "right-only".
     """
-    left_rows = {row.get("artifact_id"): row for row in left.get("evidence_inventory") or []}
-    right_rows = {row.get("artifact_id"): row for row in right.get("evidence_inventory") or []}
+
+    def _row_key(row: dict[str, Any]) -> str:
+        return str(row.get("path") or row.get("artifact_id") or "")
+
+    left_rows = {_row_key(row): row for row in left.get("evidence_inventory") or []}
+    right_rows = {_row_key(row): row for row in right.get("evidence_inventory") or []}
     keys = [key for key in dict.fromkeys([*left_rows, *right_rows]) if key]
 
     summary = {"common": 0, "changed": 0, "left_only": 0, "right_only": 0}
