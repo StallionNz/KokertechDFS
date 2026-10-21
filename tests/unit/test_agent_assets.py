@@ -16,13 +16,8 @@ from __future__ import annotations
 import importlib.util
 import pathlib
 
-import pytest
-
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHECKER = ROOT / "scripts" / "check_agent_assets.py"
-
-#: `.agents/` is gitignored, so a clean checkout has no skills to check.
-NO_SKILLS = not (ROOT / ".agents" / "skills").is_dir()
 
 
 def _load_checker():
@@ -178,8 +173,8 @@ def test_short_shared_label_is_allowed(tmp_path: pathlib.Path) -> None:
     assert checker.check_root(tmp_path) == []
 
 
-@pytest.mark.skipif(NO_SKILLS, reason=".agents/ is gitignored; no skills in a clean checkout")
 def test_the_real_repository_passes() -> None:
+    """The two tracked skills are in the tree, so this must run, never skip."""
     checker = _load_checker()
 
     assert checker.check_root(ROOT) == []
