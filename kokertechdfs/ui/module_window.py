@@ -143,6 +143,7 @@ class ModuleWindow(FadeInDialogMixin, QDialog):
         self._export_orch._result_view = self._result_view
         # Enable the Export Bundle button when a case is active.
         self._result_view.set_bundle_enabled(case_dir is not None)
+        self._result_view.set_case_active(case_dir is not None)
         self._populate_actions()
 
     def _build_ui(self) -> None:
@@ -394,6 +395,7 @@ class ModuleWindow(FadeInDialogMixin, QDialog):
         self._case_dir = case_dir
         self._export_orch.set_case_context(case_id, case_dir)
         self._result_view.set_bundle_enabled(case_dir is not None)
+        self._result_view.set_case_active(case_dir is not None)
 
     def set_demo_mode(self, enabled: bool) -> None:
         """Show or hide the DEMO watermark in this module window."""

@@ -103,6 +103,22 @@ def test_a_failed_bookmark_is_reported_as_a_failure(tmp_path: Path, qapp, monkey
         window.close()
 
 
+def test_the_flag_control_needs_an_active_case(qapp) -> None:
+    view = ResultView()
+    try:
+        view.show_result({"ok": True, "data": {"a": 1}})
+        assert view.flag_evidence_btn.isEnabled() is False
+        assert "no active case" in view.flag_evidence_btn.accessibleDescription().lower()
+
+        view.set_case_active(True)
+        assert view.flag_evidence_btn.isEnabled() is True
+
+        view.set_case_active(False)
+        assert view.flag_evidence_btn.isEnabled() is False
+    finally:
+        view.deleteLater()
+
+
 def test_the_flag_payload_status_is_machine_filterable(qapp) -> None:
     view = ResultView()
     seen: list[dict[str, Any]] = []

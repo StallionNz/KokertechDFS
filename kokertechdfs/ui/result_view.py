@@ -252,7 +252,14 @@ class ResultView(QWidget):
 
         self.flag_evidence_btn = QPushButton("⭐ Flag Evidence")
         self.flag_evidence_btn.setEnabled(False)
-        self.flag_evidence_btn.setToolTip("Bookmark this finding as case evidence.")
+        # A bookmark is a case write, so the control is only offered while a
+        # case is attached; ``set_case_active`` keeps it honest when one is not.
+        self._case_active = False
+        self._result_ok = False
+        self.flag_evidence_btn.setToolTip("Open a case to bookmark evidence.")
+        self.flag_evidence_btn.setAccessibleDescription(
+            "Disabled: no active case to file evidence in."
+        )
         self.flag_evidence_btn.clicked.connect(self._flag_current_evidence)
         view_control_row.addWidget(self.flag_evidence_btn)
 
@@ -383,7 +390,8 @@ class ResultView(QWidget):
         self._tabular_records = None
         self._empty_label.setText("Run an action to see results here.")
         self._open_button.setEnabled(False)
-        self.flag_evidence_btn.setEnabled(False)
+        self._result_ok = False
+        self._refresh_flag_enabled()
         self.mode_table_btn.setEnabled(False)
         self.search_filter.clear()
         model = QStandardItemModel(self.data_tree)
@@ -423,7 +431,8 @@ class ResultView(QWidget):
             data = data["data"]
 
         self._current_data = data
-        self.flag_evidence_btn.setEnabled(ok and data is not None)
+        self._result_ok = ok
+        self._refresh_flag_enabled()
 
         if data is not None:
             # 1. Populate Tree Model
@@ -503,6 +512,26 @@ class ResultView(QWidget):
     def set_bundle_enabled(self, enabled: bool) -> None:
         """Enable or disable the Export Bundle button."""
         self._bundle_button.setEnabled(enabled)
+
+    def set_case_active(self, active: bool) -> None:
+        """Enable the evidence flag only when there is a case to file it in."""
+        self._case_active = bool(active)
+        self.flag_evidence_btn.setToolTip(
+            "Bookmark this finding as case evidence."
+            if self._case_active
+            else "Open a case to bookmark evidence."
+        )
+        self.flag_evidence_btn.setAccessibleDescription(
+            "Enabled: an action result can be filed in the active case."
+            if self._case_active
+            else "Disabled: no active case to file evidence in."
+        )
+        self._refresh_flag_enabled()
+
+    def _refresh_flag_enabled(self) -> None:
+        self.flag_evidence_btn.setEnabled(
+            self._result_ok and self._current_data is not None and self._case_active
+        )
 
     @property
     def bundle_button(self) -> QPushButton:

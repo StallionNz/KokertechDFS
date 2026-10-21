@@ -147,6 +147,7 @@ class TestResultViewEnhancements:
         try:
             flag_mock = MagicMock()
             view.evidenceFlagged.connect(flag_mock)
+            view.set_case_active(True)  # the control is disabled without a case
             view.show_result({"ok": True, "data_json": json.dumps({"incident": "exfiltration"})})
 
             view.flag_evidence_btn.click()
