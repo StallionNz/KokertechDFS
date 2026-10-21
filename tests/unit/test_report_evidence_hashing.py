@@ -54,6 +54,18 @@ def test_one_report_hashes_each_artifact_once(
     assert len(counted_hashes) == 3
 
 
+def test_the_custody_command_hashes_each_artifact_once(
+    tmp_path: pathlib.Path,
+    counted_hashes: list[pathlib.Path],
+) -> None:
+    case_dir = _case_with_artifacts(tmp_path)
+
+    result = CliRunner().invoke(report_group, ["chain-of-custody", "--case-dir", str(case_dir)])
+
+    assert result.exit_code == 0, result.output
+    assert len(counted_hashes) == 3
+
+
 def test_the_counting_fixture_wraps_the_real_helper(
     counted_hashes: list[pathlib.Path],
 ) -> None:

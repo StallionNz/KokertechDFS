@@ -607,6 +607,100 @@ def test_tui_callback_case_job_actions_surface_job_history_and_rerun_context(
     ]
 
 
+def _custody_case(tmp_path: pathlib.Path) -> pathlib.Path:
+    """Create a case with one registered evidence artifact for custody tests."""
+    from dfs.core.case import create_case_workspace, register_case_artifact
+
+    case_dir = tmp_path / "custody_case"
+    create_case_workspace(
+        case_dir=case_dir, case_id="CASE-500", examiner="Examiner", title="Custody"
+    )
+    evidence = case_dir / "evidence" / "sms.json"
+    evidence.write_text("[]", encoding="utf-8")
+    register_case_artifact(
+        case_dir=case_dir,
+        path=evidence,
+        category="extract-sms",
+        source_command="extract sms",
+    )
+    return case_dir
+
+
+def _registered_custody_artifacts(case_dir: pathlib.Path) -> list[str]:
+    from dfs.core.case import load_case_manifest
+
+    return [
+        artifact.path
+        for artifact in load_case_manifest(case_dir).artifacts
+        if artifact.category == "chain-of-custody"
+    ]
+
+
+def test_tui_callback_case_chain_of_custody_txt_writes_a_document_and_registers_it(
+    tmp_path: pathlib.Path,
+) -> None:
+    callback = build_tui_callback(types.SimpleNamespace())
+    case_dir = _custody_case(tmp_path)
+
+    result = callback("case.chain_of_custody", {"case_dir": str(case_dir), "format": "txt"})
+
+    assert result["ok"] is True
+    output = case_dir / "reports" / "chain_of_custody_report.txt"
+    assert output.is_file()
+    text = output.read_text(encoding="utf-8")
+    assert "Chain of Custody" in text
+    assert not text.lstrip().startswith("{")
+    assert "sms.json" in text
+
+    registered = _registered_custody_artifacts(case_dir)
+    assert len(registered) == 1
+    assert pathlib.PurePath(registered[0]).name == output.name
+
+
+def test_tui_callback_case_chain_of_custody_json_and_custom_output_are_registered(
+    tmp_path: pathlib.Path,
+) -> None:
+    callback = build_tui_callback(types.SimpleNamespace())
+    case_dir = _custody_case(tmp_path)
+    output = case_dir / "exports" / "custom_custody.json"
+
+    result = callback(
+        "case.chain_of_custody",
+        {"case_dir": str(case_dir), "format": "json", "output": str(output)},
+    )
+
+    assert result["ok"] is True
+    assert output.is_file()
+    document = json.loads(output.read_text(encoding="utf-8"))
+    assert document["case_id"] == "CASE-500"
+    assert document["entry_count"] == 1
+
+    registered = _registered_custody_artifacts(case_dir)
+    assert [pathlib.PurePath(path).name for path in registered] == [output.name]
+
+
+def test_tui_callback_case_chain_of_custody_surfaces_a_registration_failure(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import dfs_headless_cli.tui_callback as cb
+
+    def _fail_registration(*_args: object, **_kwargs: object) -> None:
+        raise OSError("manifest is read-only")
+
+    monkeypatch.setattr(cb, "_register_case_output", _fail_registration)
+
+    callback = build_tui_callback(types.SimpleNamespace())
+    case_dir = _custody_case(tmp_path)
+
+    result = callback("case.chain_of_custody", {"case_dir": str(case_dir), "format": "txt"})
+
+    assert result["ok"] is False
+    assert "could not be registered" in result["error"]
+    assert "manifest is read-only" in result["error"]
+    # The document is written, but the action must not claim it was filed.
+    assert (case_dir / "reports" / "chain_of_custody_report.txt").is_file()
+
+
 def test_tui_callback_case_managed_runtime_jobs_persist_job_json(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -643,4 +737,4 @@ def test_tui_callback_case_managed_runtime_jobs_persist_job_json(
     manifest = load_case_manifest(case_dir)
     assert len(manifest.jobs) == 1
     assert manifest.jobs[0].job_id == job_payload["job_id"]
-    assert pathlib.Path(manifest.jobs[0].logs_path).exists()
+    assert (case_dir / manifest.jobs[0].logs_path).exists()

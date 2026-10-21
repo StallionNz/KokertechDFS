@@ -427,17 +427,38 @@ def case_chain_of_custody_items(
 
 
 def case_chain_of_custody_report(
-    case_dir: pathlib.Path,
+    case_dir: pathlib.Path | None,
     *,
     notes: str | None = None,
     artifacts: Sequence[CaseArtifact] | None = None,
+    case_id: str | None = None,
+    examiner: str | None = None,
+    evidence: Sequence[EvidenceItem] | None = None,
 ) -> dict[str, Any]:
-    manifest = load_case_manifest(case_dir)
+    """Build the chain-of-custody payload for a case, or for explicit evidence.
+
+    ``case_dir`` may be ``None`` when the caller supplies ``case_id``,
+    ``examiner`` and ``evidence`` itself (the ``report chain-of-custody`` CLI can
+    run on loose files with no case open). ``evidence`` is also how a caller that
+    already built the items passes them in, so the artifacts are not re-read for
+    the same report.
+    """
+    manifest = load_case_manifest(case_dir) if case_dir is not None else None
+    resolved_case_id = case_id or (manifest.case_id if manifest is not None else None)
+    if not resolved_case_id:
+        raise ReportingError("A case id is required to build a chain of custody")
+    resolved_examiner = examiner or (manifest.examiner if manifest is not None else "unknown")
+    if evidence is not None:
+        items = list(evidence)
+    elif case_dir is not None:
+        items = case_chain_of_custody_items(case_dir, artifacts=artifacts)
+    else:
+        items = []
     return build_chain_of_custody_payload(
-        case_id=manifest.case_id,
-        examiner=manifest.examiner,
+        case_id=resolved_case_id,
+        examiner=resolved_examiner,
         notes=notes,
-        evidence=case_chain_of_custody_items(case_dir, artifacts=artifacts),
+        evidence=items,
     )
 
 

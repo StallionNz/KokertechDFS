@@ -19,7 +19,6 @@ from dfs.core.case import (
 )
 from dfs.modules.reporting.chain_of_custody import (
     EvidenceItem,
-    build_chain_of_custody_payload,
     generate_chain_of_custody,
     sign_report_file,
 )
@@ -166,6 +165,7 @@ def _render_integrity_text(report: dict[str, object]) -> str:
         f"- Unreadable: {summary_dict.get('unreadable_count', 0)}",
         f"- Unsupported: {summary_dict.get('unsupported_count', 0)}",
         f"- Custody chain: {summary_dict.get('custody_chain_status', 'unknown')}",
+        f"- Audit trail: {summary_dict.get('event_chain_status', 'unknown')}",
         "",
         "Custody chain:",
         f"- Entries: {custody_chain.get('entry_count', 0)}",
@@ -366,15 +366,18 @@ def chain_of_custody(
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     if case_path and evidence_items is None:
-        payload = case_chain_of_custody_report(case_path, notes=notes or None)
+        # One inventory, used for both the payload and the rendered document: the
+        # CLI used to build it twice, re-hashing every artifact for the same log.
         evidence_items = case_chain_of_custody_items(case_path)
-    else:
-        payload = build_chain_of_custody_payload(
-            case_id=resolved_case_id,
-            examiner=resolved_examiner,
-            notes=notes or None,
-            evidence=evidence_items or [],
-        )
+    # One payload builder, shared with the TUI action and the bundle exporter;
+    # the CLI used to reassemble the same call with its own resolved ids.
+    payload = case_chain_of_custody_report(
+        case_path,
+        notes=notes or None,
+        case_id=resolved_case_id,
+        examiner=resolved_examiner,
+        evidence=evidence_items or [],
+    )
     if out_format == "html":
         write_html_report(
             _template_path("chain_of_custody"),
