@@ -24,6 +24,7 @@ model version behaves the same, and a description of any other product.
 | What actually runs? | A token-by-token model in a loop: it emits text and tool calls; a runtime executes the calls and feeds results back; the loop ends when the model emits text with no tool call. |
 | Where does "thinking" live? | In the token stream before and around tool calls. There is no separate scratchpad state that survives the turn. |
 | What does the model remember? | The context window: system prompt + project files + transcript + tool results. Plus, for long sessions, a compaction summary. Nothing else. |
+| Where does a session begin? | The client pins the workspace (`.freebuff/project-id`), captures a repo snapshot, then sends system prompt + project rules + snapshot + your text as the first request. No earlier turns, no tool results. |
 | How is a change made? | Search → read → plan (todos) → edit with `str_replace`/`write_file` → verify by running the thing → repair → report. |
 | How is "done" judged? | Not by the model's confidence but by artifacts: exit codes, test summaries, file contents, and the user-facing interface. |
 | What is the closest thing to a "soul"? | A small set of enforced commitments (never claim an unverified success; never weaken a check; smallest change; state what was not checked) plus the loop that applies them. No persistence beyond the repo and transcript. |
@@ -77,7 +78,33 @@ and why compaction exists.
 
 ---
 
-## 3. What arrives with your message
+## 3. From your first prompt to my context
+
+### Session start, before the first token
+
+- **Told.** I am reached through a client — the desktop app or the terminal
+  CLI. My prompt names the product and puts me "inside Freebuff"; it never says
+  which client is on the other end, and I cannot see it. Both exist on this
+  machine: an updater directory for the desktop build
+  (`AppData/Local/@codebuff…freebuff-desktop-updater`) and project-local state
+  in `.freebuff/`.
+- **Observed.** The workspace is the directory the client was opened in. Here
+  that is `C:/Projects/Dfs`, and every tool call inherits it: a bare `pwd`
+  through `run_terminal_command` prints that path.
+- **Observed.** On first use in a project the client writes
+  `.freebuff/project-id` — one 36-character UUID, gitignored in this repo
+  (`.gitignore:87`). Its mtime (2026-10-21 19:10) predates this session, so it
+  is per-project identity, not per-conversation state.
+- **Told / inferred.** Before my first token, the client or the service
+  assembles the layers listed below, including the repository snapshot. The
+  snapshot is a capture, not a live view: the counts I see (1049 files, 210
+  test files) were true when the session opened. Anything I need to be current
+  about, I search for.
+- **Unknown.** Sign-in, plan and quota, model routing, session identifiers,
+  and whether assembly happens locally or server-side. I never see the request
+  that carries my prompt — only what comes back for it.
+
+### The assembled context
 
 Before I see the words you typed, the runtime assembles a large context. In
 this session it contained, in roughly this order:
@@ -116,6 +143,30 @@ this session it contained, in roughly this order:
 
 What is *not* in the context: your screen, your editor, your shell history,
 the files I did not read, and anything anyone said in another session.
+
+### How the first prompt reaches me
+
+**Observed.** Your text arrives as the last element of that context, and a
+fresh session's transcript is exactly: system prompt, project instructions,
+snapshot, access-time list, skills catalogue, your message. No prior turns, no
+tool results, no summary. So the first prompt is the cheapest and least
+informed request of the session — nothing has been read yet, and every claim
+about this repository that follows is something I had to go and look up.
+
+**Inferred.** The reply streams back token by token. When the stream contains
+a tool-call block instead of, or after, prose, the client runs that call
+locally — which is why a command I write touches this machine, sees this venv,
+and commits to this repo — appends the result, and sends the enlarged
+transcript for the next step. I have no separate control channel: the tool
+results are my only view of the client.
+
+**Observed asymmetry.** Later prompts are better informed and more
+constrained: every earlier claim, including a wrong one, stays in the window
+and competes with the new evidence. That is the argument for correcting
+yourself in the open — a mistake left standing becomes context for the rest of
+the session. (Inferred: later requests are also cheaper per token, because the
+prefix is stable and the service evidently caches it — my own prompt mentions
+a sub-agent request counting as a "prompt-cache hit".)
 
 ---
 
