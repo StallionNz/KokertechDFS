@@ -193,8 +193,18 @@ class TestCatalogPollStops:
 
         monkeypatch.setattr(mw_mod.MainWindow, "set_full_catalog", spy)
 
-        QTimer.singleShot(1500, qapp.quit)
-        main([])
+        # A repeating timer, not `singleShot`: under load the launcher's own
+        # startup can outlast the deadline, so a one-shot quit fires while no
+        # event loop is running yet and is discarded — `main([])` then blocks in
+        # `app.exec()` forever, which is how this test hung whole-tree runs.
+        # Timer ticks are delivered by the loop, so the next one lands inside it.
+        quit_timer = QTimer(qapp)
+        quit_timer.timeout.connect(qapp.quit)
+        quit_timer.start(1500)
+        try:
+            main([])
+        finally:
+            quit_timer.stop()
 
         # With the fix the poll applies the catalog once and stops; the old
         # loop called set_full_catalog ~20x/s for as long as the app ran.

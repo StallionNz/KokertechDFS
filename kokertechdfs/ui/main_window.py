@@ -50,8 +50,12 @@ creating and wiring the MainWindow — this module does not run standalone.
 
 from __future__ import annotations
 
+import json
 import sys
+import time
+import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -93,6 +97,45 @@ from kokertechdfs.ui.job_monitor import JobMonitorDock
 from kokertechdfs.ui.module_card import ModuleCard
 from kokertechdfs.ui.module_window import ModuleWindow
 from kokertechdfs.ui.status_bar import StatusBar
+
+
+def write_evidence_bookmark(case_dir: Path, case_id: str, evidence: dict[str, Any]) -> str:
+    """Write one evidence bookmark into *case_dir* and register it as an artifact.
+
+    Returns the artifact's stored path so the caller can name what was filed.
+    Raises on failure: a bookmark that could not be registered must never be
+    reported as one that was.
+    """
+    from dfs.core._case_artifacts import register_case_artifact
+
+    bookmark_id = f"{int(time.time() * 1000)}-{uuid.uuid4().hex[:8]}"
+    directory = case_dir / "derived"
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / f"evidence-bookmark-{bookmark_id}.json"
+    payload = {
+        "bookmark_id": bookmark_id,
+        "case_id": case_id,
+        "created_at_utc": datetime.now(UTC).isoformat(),
+        "status": evidence.get("status", "unknown"),
+        "result_banner": evidence.get("message"),
+        "evidence": evidence.get("data"),
+    }
+    path.write_text(
+        json.dumps(payload, indent=2, sort_keys=True, default=str),
+        encoding="utf-8",
+    )
+    artifact = register_case_artifact(
+        case_dir=case_dir,
+        path=path,
+        category="evidence-bookmark",
+        source_command="gui.evidence.flag",
+        description=(
+            f"Bookmarked evidence from the result view (result: {evidence.get('message') or 'no message'})"
+        ),
+        metadata={"case_id": case_id, "bookmark_id": bookmark_id, "status": payload["status"]},
+    )
+    return artifact.path
+
 
 # ---------------------------------------------------------------------------
 # Header widget
@@ -791,9 +834,21 @@ class MainWindow(QMainWindow):
         self._context.finish_job(job_id, ok, result)
 
     def _on_evidence_flagged(self, evidence: dict[str, Any]) -> None:
-        case_label = f"Case {self._active_case.case_id}" if self._active_case else "Active Session"
+        """File the flagged result in the active case, or say it was not filed."""
+        active = self._active_case
+        if active is None or active.case_dir is None:
+            self._status_bar.set_message(
+                "⭐ Evidence flag not filed: no active case. Open a case to bookmark evidence.",
+                duration_ms=5000,
+            )
+            return
+        try:
+            stored_path = write_evidence_bookmark(Path(active.case_dir), active.case_id, evidence)
+        except Exception as exc:  # the operator must learn the write failed
+            self._status_bar.set_error(f"⭐ Evidence bookmark failed: {exc}", duration_ms=6000)
+            return
         self._status_bar.set_message(
-            f"⭐ Finding flagged and bookmarked to {case_label}", duration_ms=3000
+            f"⭐ Evidence bookmarked to case {active.case_id}: {stored_path}", duration_ms=5000
         )
 
     def open_triage_wizard(self) -> None:
@@ -912,18 +967,18 @@ class MainWindow(QMainWindow):
         if self._module_windows:
             from PySide6.QtWidgets import QMessageBox
 
+            # There is no save path for module-window results, so offering
+            # "Save" promised an effect the dialog never had.
             ret = QMessageBox.warning(
                 self,
                 "Switch Case",
                 f"Switch to {selected.case_id}?\n\n"
-                "Open module windows will be closed. Unsaved results may be lost.",
-                QMessageBox.StandardButton.Save
-                | QMessageBox.StandardButton.Discard
-                | QMessageBox.StandardButton.Cancel,
+                "Open module windows will be closed and their results discarded.",
+                QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
             )
-            if ret == QMessageBox.StandardButton.Cancel:
+            if ret != QMessageBox.StandardButton.Discard:
                 return
-            # Close all module windows (save or discard — they close either way)
             for window in tuple(self._module_windows):
                 window.close()
             self._module_windows.clear()

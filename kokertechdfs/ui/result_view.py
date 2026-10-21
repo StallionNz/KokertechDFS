@@ -344,13 +344,23 @@ class ResultView(QWidget):
         self.mode_hex_btn.setChecked(True)
 
     def _flag_current_evidence(self) -> None:
-        """Emit evidenceFlagged signal with currently viewed data."""
+        """Ask the active case to file the currently viewed result as evidence.
+
+        The banner reports the *request*: the main window performs the case
+        write and states the outcome.  Claiming "Bookmarked to Case" here is
+        what made the interface assert a write that never happened.  The
+        payload's ``status`` is machine-filterable (``ok``/``empty``), not
+        prose from the banner.
+        """
+        if self._current_data is None:
+            return
         payload = {
-            "status": self.banner.text(),
+            "status": "ok",
+            "message": self.banner.text(),
             "data": self._current_data,
         }
+        self.show_banner("⭐ Evidence flagged — filing to the active case...", COLORS["accent"])
         self.evidenceFlagged.emit(payload)
-        self.show_banner("⭐ Evidence Bookmarked to Case", COLORS["accent"])
 
     def _on_filter_changed(self, text: str) -> None:
         """Filter table rows or tree items based on search query."""
@@ -371,6 +381,7 @@ class ResultView(QWidget):
         self._last_export_path = None
         self._current_data = None
         self._tabular_records = None
+        self._empty_label.setText("Run an action to see results here.")
         self._open_button.setEnabled(False)
         self.flag_evidence_btn.setEnabled(False)
         self.mode_table_btn.setEnabled(False)
@@ -440,6 +451,12 @@ class ResultView(QWidget):
             self._tree_stack.setCurrentIndex(1)
             self._switch_to_tree_view()
         else:
+            # A completed action with no rows is not "not run": say so.
+            self._empty_label.setText(
+                "Completed — the action returned no rows."
+                if ok
+                else "The action returned no data; see the status above."
+            )
             self._tree_stack.setCurrentIndex(0)
 
     def _populate_table_grid(self, records: list[dict[str, Any]]) -> None:
