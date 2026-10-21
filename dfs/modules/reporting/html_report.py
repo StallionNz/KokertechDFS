@@ -1725,6 +1725,11 @@ def _prepare_context(context: dict[str, Any]) -> dict[str, Any]:
             prepared.get("evidence_inventory"),
         )
     )
+    # Captured before the renderer decorates them: the digest covers the case
+    # data and the conclusions written from it, not anchors or display fields
+    # (scan F-2). Capturing here is what lets the stamp skip stripping.
+    digest_artifacts = prepared.get("artifacts") or []
+    digest_inventory = prepared.get("evidence_inventory") or []
     # Computed from the raw inventory (before anchoring caps it for the table)
     # so the dependency tree represents every registered artifact.
     prepared["evidence_chain"] = _evidence_chain(
@@ -1752,8 +1757,17 @@ def _prepare_context(context: dict[str, Any]) -> dict[str, Any]:
     )
     # Stamped after the conclusions exist, so the digest covers them too (scan
     # F-2). Nothing between here and here reads the hash, and the template only
-    # reads it at render time.
-    prepared.update(_report_version_stamp(prepared))
+    # reads it at render time. Every digest input is captured here, before
+    # decoration, so the stamp has one rule instead of a snapshot rule for two
+    # inputs and an inline strip for the third.
+    prepared.update(
+        _report_version_stamp(
+            prepared,
+            artifacts=digest_artifacts,
+            inventory=digest_inventory,
+            recommendations=_digest_rows(prepared["recommendations"]),
+        )
+    )
     export_data = prepared.get("report_export_data")
     if export_data is None:
         comparison = prepared.get("comparison")
@@ -1797,7 +1811,6 @@ _METRIC_SUB_LABELS = {
     "integrity_verified_count": "cryptographic verification",
     "total_findings": "total artifacts reported",
     "total_artifact_count": "registered artifacts",
-    "evidence_item_count": "evidence items in case",
 }
 
 
@@ -1906,37 +1919,23 @@ def _category_distribution(rows: Any, inventory: Any = None) -> list[dict[str, A
     return bars
 
 
-#: Row keys the renderer adds after reading the case: navigation anchors, child
-#: links derived from the inventory, and display projections of fields already
-#: in the row. Hashing them would add nothing an examiner could not recompute
-#: from the evidence, and would make the fingerprint change whenever the
-#: presentation does.
-_RENDER_DERIVED_ROW_KEYS = frozenset(
-    {
-        "detail_anchor",
-        "child_artifact_ids",
-        "anchors",
-        "verification_status",
-        "verification_class",
-        "sha256_short",
-        "sha256_title",
-    }
-)
-
-
 def _digest_rows(rows: Any) -> list[Any]:
-    """Return *rows* with renderer-only decoration removed, for hashing."""
-    if not isinstance(rows, list):
-        return []
+    """Return *rows* without render-only keys, for the report digest."""
     return [
-        {key: value for key, value in row.items() if key not in _RENDER_DERIVED_ROW_KEYS}
+        {key: value for key, value in row.items() if key != "anchors"}
         if isinstance(row, Mapping)
         else row
-        for row in rows
+        for row in rows or []
     ]
 
 
-def _report_version_stamp(context: dict[str, Any]) -> dict[str, Any]:
+def _report_version_stamp(
+    context: dict[str, Any],
+    *,
+    artifacts: Any,
+    inventory: Any,
+    recommendations: Any,
+) -> dict[str, Any]:
     """Build the report audit stamp: version, content hash, and generated-at.
 
     The content hash is a SHA-256 digest over the stable JSON serialization of
@@ -1952,7 +1951,8 @@ def _report_version_stamp(context: dict[str, Any]) -> dict[str, Any]:
     docstring claimed to cover "the report's evidence-bearing data". A digest
     that skips what the report concludes is a hash of the inputs to a claim, not
     of the claim. Render-only decoration (generated-at, titles, CSS, anchors) is
-    still excluded.
+    still excluded: callers pass the artifact and inventory rows *before*
+    anchoring, which is why nothing here has to strip keys afterwards.
     """
     try:
         from dfs import __version__ as report_version
@@ -1962,8 +1962,8 @@ def _report_version_stamp(context: dict[str, Any]) -> dict[str, Any]:
     hash_payload = _json_safe(
         {
             "case_id": context.get("case_id"),
-            "artifacts": _digest_rows(context.get("artifacts")),
-            "evidence_inventory": _digest_rows(context.get("evidence_inventory")),
+            "artifacts": artifacts,
+            "evidence_inventory": inventory,
             "integrity": {
                 "summary": (context.get("integrity") or {}).get("summary") or {},
                 "advisory": (context.get("integrity") or {}).get("advisory"),
@@ -1972,7 +1972,7 @@ def _report_version_stamp(context: dict[str, Any]) -> dict[str, Any]:
             "highlights": context.get("highlights") or [],
             "collection_timeline": context.get("collection_timeline") or [],
             "collection_timeline_by_device": context.get("collection_timeline_by_device") or [],
-            "recommendations": _digest_rows(context.get("recommendations")),
+            "recommendations": recommendations,
             "job_outcomes": case_summary.get("jobs") or {},
             "runtime_sessions": case_summary.get("runtime_sessions") or {},
         }

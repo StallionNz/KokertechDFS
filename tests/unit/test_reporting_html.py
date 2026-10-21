@@ -531,6 +531,24 @@ def test_content_hash_covers_the_reports_conclusions() -> None:
     assert clean["report_content_hash"] != alarming["report_content_hash"]
 
 
+def test_content_hash_covers_a_mapping_shaped_artifact_payload() -> None:
+    """A context whose ``artifacts`` is a mapping must still be fingerprinted.
+
+    ``_digest_rows`` used to return ``[]`` for anything that was not a list, so
+    two reports carrying different artifact mappings produced the same content
+    hash while the stamp claimed to cover artifacts. The public writers take an
+    arbitrary context, so the digest has to cover whatever shape it is given.
+    """
+    first = _prepare_context(
+        {"case_id": "C", "artifacts": {"rows": [{"id": 1}]}, "report_metrics": {}}
+    )
+    second = _prepare_context(
+        {"case_id": "C", "artifacts": {"rows": [{"id": 2}]}, "report_metrics": {}}
+    )
+
+    assert first["report_content_hash"] != second["report_content_hash"]
+
+
 def test_executive_report_content_hash_changes_with_payload() -> None:
     """Modifying evidence payload changes the rendered content hash."""
     base = pathlib.Path(__file__).resolve().parents[2] / "dfs" / "templates"
@@ -2301,7 +2319,7 @@ def test_build_comparison_context_diff_logic(tmp_path: pathlib.Path) -> None:
     _register_simple(left, "changed-l.json", '{"x": 2}')
     _register_simple(left, "only-l.json", '{"x": 3}')
     _register_simple(right, "same.json", '{"x": 1}')
-    _register_simple(right, "changed-r.json", '{"x": 9}')
+    _register_simple(right, "changed-l.json", '{"x": 9}')
 
     ctx = build_comparison_context(
         left_case_dir=left, right_case_dir=right, left_label="Left Side", right_label="Right Side"
@@ -2314,13 +2332,18 @@ def test_build_comparison_context_diff_logic(tmp_path: pathlib.Path) -> None:
     assert c["left"]["case_id"] == "CASE-L"
     assert c["right"]["case_id"] == "CASE-R"
 
+    # Rows are matched on the stored path: artifact ids restart in every case, so
+    # matching on them pairs unrelated files.
     by_key = {row["key"]: row for row in c["artifact_diff"]}
-    assert by_key["artifact-0001"]["status"] == "same"
-    assert by_key["artifact-0001"]["changes"] == []
-    assert by_key["artifact-0002"]["status"] == "changed"
-    assert "recorded_sha256" in by_key["artifact-0002"]["changes"]
-    assert by_key["artifact-0003"]["status"] == "left-only"
-    assert by_key["artifact-0003"]["right"]["path"] is None
+    same_key = str(pathlib.Path("evidence") / "same.json")
+    changed_key = str(pathlib.Path("evidence") / "changed-l.json")
+    only_left_key = str(pathlib.Path("evidence") / "only-l.json")
+    assert by_key[same_key]["status"] == "same"
+    assert by_key[same_key]["changes"] == []
+    assert by_key[changed_key]["status"] == "changed"
+    assert "recorded_sha256" in by_key[changed_key]["changes"]
+    assert by_key[only_left_key]["status"] == "left-only"
+    assert by_key[only_left_key]["right"]["path"] is None
 
     assert c["summary"] == {
         "left_total": 3,
@@ -2352,9 +2375,10 @@ def test_build_comparison_context_right_only_and_identical(tmp_path: pathlib.Pat
 
     c = build_comparison_context(left_case_dir=left, right_case_dir=right)["comparison"]
     by_key = {row["key"]: row for row in c["artifact_diff"]}
-    assert by_key["artifact-0001"]["status"] == "same"
-    assert by_key["artifact-0002"]["status"] == "right-only"
-    assert by_key["artifact-0002"]["left"]["path"] is None
+    assert by_key[str(pathlib.Path("evidence") / "same.json")]["status"] == "same"
+    only_right_key = str(pathlib.Path("evidence") / "only-r.json")
+    assert by_key[only_right_key]["status"] == "right-only"
+    assert by_key[only_right_key]["left"]["path"] is None
     assert c["summary"]["right_only"] == 1
     assert c["summary"]["common"] == 1
 
@@ -2375,7 +2399,7 @@ def test_comparison_report_renders(tmp_path: pathlib.Path) -> None:
     _register_simple(left, "changed-l.json", '{"x": 2}')
     _register_simple(left, "only-l.json", '{"x": 3}')
     _register_simple(right, "same.json", '{"x": 1}')
-    _register_simple(right, "changed-r.json", '{"x": 9}')
+    _register_simple(right, "changed-l.json", '{"x": 9}')
 
     ctx = build_comparison_context(
         left_case_dir=left, right_case_dir=right, left_label="Left Side", right_label="Right Side"

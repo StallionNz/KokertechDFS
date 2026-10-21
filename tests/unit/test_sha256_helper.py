@@ -17,7 +17,7 @@ import pathlib
 
 import pytest
 
-from dfs.core.custody import clear_log, list_entries, log_pull
+from dfs.core.custody import clear_log, list_entries, log_pull, log_push
 from dfs.core.hashing import sha256_file
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -69,6 +69,19 @@ def test_the_custody_log_refuses_to_record_a_placeholder_digest(tmp_path: pathli
             serial="SERIAL",
             remote_path="/data/evidence.db",
             local_path=tmp_path / "never-written.db",
+        )
+
+    assert list_entries() == []
+
+
+def test_a_push_of_an_unreadable_file_also_refuses(tmp_path: pathlib.Path) -> None:
+    """The same rule has to hold for pushes; only pulls were pinned."""
+    clear_log()
+    with pytest.raises(OSError):
+        log_push(
+            serial="SERIAL",
+            local_path=tmp_path / "never-written.bin",
+            remote_path="/data/inbox/never-written.bin",
         )
 
     assert list_entries() == []

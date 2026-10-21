@@ -151,6 +151,35 @@ def test_custody_sealing_wrong_key_fails(tmp_path: pathlib.Path) -> None:
         verify_artifact_seal(sig_path, signing_key=b"wrong-key-material-1234567890123456")
 
 
+def test_an_unreadable_sealed_file_is_a_tamper_verdict(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``verify_artifact_seal`` converts an unreadable file to ``CustodyTamperError``.
+
+    The single hash helper raises on an unreadable path, and this caller must
+    keep reporting a tamper verdict rather than letting a bare ``OSError`` out
+    of a verification step.
+    """
+    import dfs.core.custody as custody_module
+
+    artifact = tmp_path / "evidence.txt"
+    artifact.write_text("evidence", encoding="utf-8")
+    sig_path = seal_artifact(
+        serial="device123",
+        remote_path="/data/evidence.txt",
+        local_path=artifact,
+        signing_key=b"right-key-material-1234567890123456",
+    )
+
+    def unreadable(_path: pathlib.Path) -> tuple[str, int]:
+        raise PermissionError("access denied")
+
+    monkeypatch.setattr(custody_module, "sha256_file", unreadable)
+
+    with pytest.raises(CustodyTamperError, match="could not be read"):
+        verify_artifact_seal(sig_path, signing_key=b"right-key-material-1234567890123456")
+
+
 def test_custody_sealing_env_key_roundtrip(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
