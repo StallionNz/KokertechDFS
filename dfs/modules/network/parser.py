@@ -34,9 +34,52 @@ def parse_ipv4_header(packet_bytes: bytes) -> dict[str, Any]:
     return cast(dict[str, Any], json.loads(out))
 
 
+#: Captures above this size are not read into memory whole. A 30-minute Wi-Fi
+#: capture is routinely several GB, and reading it as one ``bytes`` plus one
+#: decoded ``str`` was enough to exhaust a laptop before any packet was parsed.
+_RAW_TEXT_SCAN_LIMIT_BYTES = 64 * 1024 * 1024
+
+
+def _raw_file_texts(path: pathlib.Path) -> list[str]:
+    """Return the capture's raw bytes decoded as text, when that is affordable.
+
+    shortcut: files larger than :data:`_RAW_TEXT_SCAN_LIMIT_BYTES` skip this
+    scan. Packet text still comes from the native reader and the scapy fallback;
+    only the "the file happens to contain HTTP strings" shortcut is dropped, and
+    a bounded read is what keeps a multi-GB capture from exhausting memory.
+    """
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return []
+    if size > _RAW_TEXT_SCAN_LIMIT_BYTES:
+        log.info(
+            "pcap_raw_text_scan_skipped",
+            pcap=str(path),
+            size_bytes=size,
+            limit_bytes=_RAW_TEXT_SCAN_LIMIT_BYTES,
+        )
+        return []
+    return [path.read_bytes().decode("utf-8", errors="ignore")]
+
+
+def _raw_text_scan_skipped(path: pathlib.Path) -> bool:
+    """Return True when :func:`_raw_file_texts` will skip *path* on size."""
+    try:
+        return path.stat().st_size > _RAW_TEXT_SCAN_LIMIT_BYTES
+    except OSError:
+        return False
+
+
 def analyze_pcap(path: pathlib.Path) -> dict[str, Any]:
-    raw = path.read_bytes()
-    texts = [raw.decode("utf-8", errors="ignore")]
+    texts = _raw_file_texts(path)
+    # Whether the file-wide text shortcut ran. Normally it is redundant: the
+    # packet readers hand over the payload texts anyway. It is the only source
+    # for a link type neither reader decodes (the native reader reports the
+    # packets, extracts no text, and the scapy fallback is skipped because
+    # packets were counted), so a skipped scan there is the difference between
+    # "no endpoints in this capture" and "endpoints never looked for".
+    text_scan = "skipped" if _raw_text_scan_skipped(path) else "scanned"
     protocols: Counter[str] = Counter()
     ports: Counter[str] = Counter()
     connection_edges: dict[tuple[str, str, str, int | None, int | None], dict[str, Any]] = {}
@@ -102,11 +145,12 @@ def analyze_pcap(path: pathlib.Path) -> dict[str, Any]:
             Raw = getattr(scapy, "Raw", None)
             TCP = getattr(scapy, "TCP", None)
             UDP = getattr(scapy, "UDP", None)
-            rdpcap = scapy.rdpcap
+            rdpcap = getattr(scapy, "rdpcap", None)
+            pcap_reader = getattr(scapy, "PcapReader", None)
 
-            packets = rdpcap(str(path))
-            total_packets = int(len(packets))
-            for pkt in packets:
+            def _record_packet(pkt: Any) -> None:
+                nonlocal total_packets
+                total_packets = (total_packets or 0) + 1
                 payload_length = _packet_size(pkt, Raw=Raw)
                 src, dst = _packet_hosts(pkt, IP=IP, IPv6=IPv6)
                 if _has_layer(pkt, TCP):
@@ -137,9 +181,25 @@ def analyze_pcap(path: pathlib.Path) -> dict[str, Any]:
                         text = ""
                     if text.strip():
                         texts.append(text)
+
+            total_packets = 0
+            if pcap_reader is not None:
+                # Streamed: ``rdpcap`` returns every packet as an object at once,
+                # which a multi-GB capture cannot afford.
+                with pcap_reader(str(path)) as stream:
+                    for pkt in stream:
+                        _record_packet(pkt)
+            elif rdpcap is not None:
+                for pkt in rdpcap(str(path)):
+                    _record_packet(pkt)
+            else:
+                raise AttributeError("scapy provides neither PcapReader nor rdpcap")
         except ModuleNotFoundError as exc:
-            if total_packets is None:
-                parse_errors.append(f"scapy fallback unavailable: {exc}")
+            # Reached whenever the native reader did not corroborate any packets,
+            # including the flavors it reports as zero packets rather than
+            # raising. Without a fallback an empty capture and an undecodable one
+            # look the same, so the outcome is "failed", not "empty".
+            parse_errors.append(f"no fallback parser is installed to read this capture: {exc}")
         except Exception as exc:
             log.warning("pcap_deep_parse_failed", exc_info=True, pcap=str(path))
             parse_errors.append(f"scapy fallback: {type(exc).__name__}: {exc}")
@@ -178,6 +238,7 @@ def analyze_pcap(path: pathlib.Path) -> dict[str, Any]:
         "pcap": str(path),
         "status": status,
         "error": "; ".join(parse_errors) if parse_errors else None,
+        "text_scan": text_scan,
         "texts": texts[:50],
         "total_packets": total_packets,
         "protocols": dict(sorted(protocols.items())),

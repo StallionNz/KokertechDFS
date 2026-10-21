@@ -7,6 +7,8 @@ from types import SimpleNamespace
 import pytest
 from click.testing import CliRunner
 
+from dfs.core.acquisition import AcquisitionStatus
+
 
 @dataclasses.dataclass
 class _Row:
@@ -66,6 +68,8 @@ class _Vuln:
     risk_summary: dict[str, object] = dataclasses.field(default_factory=dict)
     string_analysis: dict[str, object] = dataclasses.field(default_factory=dict)
     signing: dict[str, object] = dataclasses.field(default_factory=dict)
+    secret_scan_status: AcquisitionStatus = AcquisitionStatus.OK
+    acquisition_errors: list[dict[str, str]] = dataclasses.field(default_factory=list)
 
 
 @dataclasses.dataclass

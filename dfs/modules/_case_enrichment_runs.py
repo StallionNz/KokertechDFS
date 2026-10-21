@@ -14,6 +14,7 @@ from dfs.modules._case_enrichment_payloads import (
 from dfs.modules.intelligence.otx import indicator_reputation
 from dfs.modules.intelligence.virustotal import file_report
 from dfs.modules.network.api_discovery import extract_api_endpoints_from_pcap, summarize_pcap
+from dfs.modules.network.parser import analyze_pcap
 
 _NON_FATAL_ENRICHMENT_ERRORS: tuple[type[BaseException], ...] = (
     DfsError,
@@ -59,16 +60,22 @@ def _pcap_runs(artifact: dict[str, Any], path: pathlib.Path) -> list[dict[str, A
         artifact.get("category") or ""
     ):
         return []
+    # One parse for both entries: summarize_pcap used to parse the capture and
+    # the discovery call parsed it again, so a case enrichment read every capture
+    # twice and could record two different answers about the same file.
+    analysis = analyze_pcap(path)
     return [
         _run_entry(
             "network.summarize",
             artifact,
-            network_summary_payload(summarize_pcap(path), input_path=path),
+            network_summary_payload(summarize_pcap(path, analysis=analysis), input_path=path),
         ),
         _run_entry(
             "network.api_discovery",
             artifact,
-            api_discovery_payload(extract_api_endpoints_from_pcap(path), input_path=path),
+            api_discovery_payload(
+                extract_api_endpoints_from_pcap(path, analysis=analysis), input_path=path
+            ),
         ),
     ]
 

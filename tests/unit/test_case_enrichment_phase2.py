@@ -142,9 +142,12 @@ def test_case_enrichment_runs_and_summary(monkeypatch, tmp_path: pathlib.Path) -
     path = tmp_path / "capture.pcap"
     path.write_bytes(b"pcap")
 
-    monkeypatch.setattr(runs_mod, "summarize_pcap", lambda _path: {"packets": 3})
+    monkeypatch.setattr(runs_mod, "analyze_pcap", lambda _path: {"status": "ok"})
+    monkeypatch.setattr(runs_mod, "summarize_pcap", lambda _path, **_kwargs: {"packets": 3})
     monkeypatch.setattr(
-        runs_mod, "extract_api_endpoints_from_pcap", lambda _path: [{"url": "https://api.example"}]
+        runs_mod,
+        "extract_api_endpoints_from_pcap",
+        lambda _path, **_kwargs: [{"url": "https://api.example"}],
     )
     monkeypatch.setattr(
         runs_mod,

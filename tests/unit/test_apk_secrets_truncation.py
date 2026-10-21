@@ -88,6 +88,64 @@ def test_a_secret_inside_the_cap_is_still_found(tmp_path: pathlib.Path) -> None:
     assert result.acquisition_errors == []
 
 
+def test_the_cli_payload_carries_the_truncation(tmp_path: pathlib.Path) -> None:
+    """The command that writes the case artifact must not drop the outcome.
+
+    ``apk vulnerability`` builds its own payload from the report object, and it
+    used to hand over 15 fields without ``secret_scan_status`` or
+    ``acquisition_errors`` — so the JSON of a capped scan was shaped exactly
+    like a clean one, and a case built from it reported a complete acquisition.
+    """
+    import json
+
+    from click.testing import CliRunner
+
+    import dfs_headless_cli.apk as cli
+    from dfs.core.acquisition import AcquisitionStatus
+    from dfs.modules.apk.vulnerability import ApkVulnerabilityReport
+
+    report = ApkVulnerabilityReport(
+        package="com.example",
+        version_name="1",
+        version_code="1",
+        manifest_flags={},
+        components={},
+        uses_libraries=[],
+        findings=[],
+        permission_risk={},
+        mastg={},
+        cve={},
+        cve_by_component={},
+        cve_summary={},
+        risk_summary={},
+        string_analysis={},
+        signing={},
+        secret_scan_status=AcquisitionStatus.FAILED,
+        acquisition_errors=[
+            {
+                "source": "capped.apk::assets/zzz_last.txt",
+                "operation": "scan archive entry cap",
+                "error": "SecretScanTruncated: entry cap of 500",
+            }
+        ],
+    )
+    apk = tmp_path / "capped.apk"
+    apk.write_bytes(b"PK\\x03\\x04")
+    output = tmp_path / "vulnerability.json"
+
+    original = cli.vulnerability_report
+    cli.vulnerability_report = lambda _path: report
+    try:
+        result = CliRunner().invoke(cli.apk, ["vulnerability", str(apk), "--output", str(output)])
+    finally:
+        cli.vulnerability_report = original
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert payload["secret_scan_status"] == "failed"
+    assert payload["acquisition_errors"] == report.acquisition_errors
+
+
 def test_the_cap_is_still_a_cap(tmp_path: pathlib.Path) -> None:
     """A smaller cap must stop the walk, not merely be recorded after it."""
     apk = _archive(tmp_path / "small_cap.apk", filler=5, secret_at=4)

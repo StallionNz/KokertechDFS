@@ -57,6 +57,47 @@ def test_the_stored_summary_carries_the_failed_parse(tmp_path: pathlib.Path) -> 
     )
 
 
+def test_an_undecodable_capture_without_a_fallback_is_not_empty(
+    tmp_path: pathlib.Path, monkeypatch
+) -> None:
+    """The native reader reports 0 packets, not an error, for some flavors.
+
+    Without the optional ``network`` extra there is no scapy fallback, so the
+    only evidence is that the reader produced no packets — which an empty
+    capture also produces. Reporting ``empty`` there is how an unread capture
+    renders as a capture with no traffic (scan F-6).
+    """
+    import json
+
+    import dfs.modules.network.parser as parser
+
+    monkeypatch.setattr(
+        "dfs.dfs_core.analyze_pcap_native",
+        lambda _path: json.dumps(
+            {
+                "total_packets": 0,
+                "protocols": {},
+                "ports": {},
+                "dns_records": [],
+                "texts": [],
+                "connection_edges": [],
+            }
+        ),
+    )
+
+    def no_scapy(_name: str):
+        raise ModuleNotFoundError("No module named 'scapy'")
+
+    monkeypatch.setattr(parser, "import_module", no_scapy)
+    capture = tmp_path / "undecodable.pcapng"
+    capture.write_bytes(b"\\x0a\\x0d\\x0d\\x0a" + b"\\x00" * 40)
+
+    out = parser.analyze_pcap(capture)
+
+    assert out["status"] == "failed"
+    assert out["error"] and "fallback" in out["error"]
+
+
 def test_a_registered_analysis_of_a_failed_capture_marks_the_report_partial(
     tmp_path: pathlib.Path,
 ) -> None:

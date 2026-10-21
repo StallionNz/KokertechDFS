@@ -379,7 +379,24 @@ def _dict_rows(value: Any) -> list[dict[str, Any]]:
 
 
 def _traffic_parse_failures(data: dict[str, Any]) -> list[dict[str, str]]:
-    """Return acquisition failures recorded by a stored network analysis."""
+    """Return acquisition failures recorded by a stored network analysis.
+
+    The stored ``acquisition_errors`` list is authoritative when present — the
+    module that parsed the capture wrote it, and rebuilding the entry here would
+    let the two drift apart. Analyses stored before that field existed are read
+    from ``status``/``error`` instead.
+    """
+    recorded = data.get("acquisition_errors")
+    if isinstance(recorded, list) and recorded:
+        return [
+            {
+                "source": str(item.get("source") or "network capture"),
+                "operation": str(item.get("operation") or "parse network capture"),
+                "error": str(item.get("error") or "recorded without a message"),
+            }
+            for item in recorded
+            if isinstance(item, dict)
+        ]
     error = data.get("error")
     if str(data.get("status") or "").lower() != "failed" or not isinstance(error, str) or not error:
         return []

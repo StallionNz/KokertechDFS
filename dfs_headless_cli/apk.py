@@ -207,6 +207,11 @@ def vuln_cmd(
         "cve_summary": rep.cve_summary,
         "string_analysis": rep.string_analysis,
         "signing": rep.signing,
+        # The secret scan's own outcome. Without these two the JSON of a capped
+        # scan is indistinguishable from a clean one, and a case built from it
+        # reports a complete acquisition (scan F-5).
+        "secret_scan_status": rep.secret_scan_status.value,
+        "acquisition_errors": rep.acquisition_errors,
     }
     output, derived = _resolve_case_output(
         output, case_dir, filename=f"apk_vulnerability_{_safe_name(apk_path.stem)}.json"

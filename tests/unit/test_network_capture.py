@@ -83,3 +83,42 @@ def test_capture_pcap_rejects_invalid_snaplen(tmp_path: pathlib.Path) -> None:
     devices = _FakeDevices(root=True)
     with pytest.raises(ValueError, match="snaplen"):
         capture_pcap(devices, "SERIAL", output_path=tmp_path / "cap4.pcap", snaplen=70000)  # type: ignore[arg-type]
+
+
+class _FailingPullDevices(_FakeDevices):
+    """Records shell commands and fails the pull."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__(root=True)
+        self._error = error
+        self.commands: list[str] = []
+
+    def shell(self, serial: str, cmd: str, timeout_s: float = 0.0) -> str:
+        self.commands.append(cmd)
+        return ""
+
+    def pull(self, serial: str, remote: str, local: pathlib.Path, timeout_s: float = 0.0) -> None:
+        local.write_bytes(b"pcap-bytes")
+        raise self._error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [DeviceError("pull failed"), OSError("the pulled file could not be hashed")],
+    ids=["pull-failed", "custody-hash-failed"],
+)
+def test_capture_pcap_removes_the_remote_capture_when_the_pull_or_hash_fails(
+    tmp_path: pathlib.Path, error: Exception
+) -> None:
+    """The temp capture on the device must go even when the pull raises.
+
+    Cleanup used to run only after a successful pull, so a failed pull — or now
+    an ``OSError`` from the custody log when the pulled file cannot be read —
+    left ``/sdcard/dfs-capture-*.pcap`` behind.
+    """
+    devices = _FailingPullDevices(error)
+
+    with pytest.raises(type(error)):
+        capture_pcap(devices, "SERIAL", output_path=tmp_path / "cap.pcap", duration_s=1.0)  # type: ignore[arg-type]
+
+    assert any("rm -f" in cmd for cmd in devices.commands)

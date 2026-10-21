@@ -131,6 +131,7 @@ def extract_api_endpoints_from_pcap(
         "pcap": str(path),
         "status": analysis.get("status"),
         "error": analysis.get("error"),
+        "text_scan": analysis.get("text_scan"),
         "endpoints": endpoint_rows,
         "hosts": hosts,
         "endpoint_groups": grouped,
@@ -145,16 +146,21 @@ def extract_api_endpoints_from_pcap(
     }
 
 
-def summarize_pcap(path: pathlib.Path) -> dict[str, Any]:
-    """Summarize a capture for storage and reporting, including its outcome."""
+def summarize_pcap(path: pathlib.Path, *, analysis: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Summarize a capture for storage and reporting, including its outcome.
+
+    Pass *analysis* when the caller has already parsed the capture: a caller that
+    needs both this summary and the endpoint discovery should parse the file once.
+    """
     # Parsed once: the summary and the endpoint discovery used to parse the same
     # file twice, and the second parse could only disagree or cost another read.
-    analysis = analyze_pcap(path)
+    analysis = analysis if analysis is not None else analyze_pcap(path)
     discovery = extract_api_endpoints_from_pcap(path, analysis=analysis)
     summary: dict[str, Any] = {
         "pcap": str(path),
         "status": analysis.get("status"),
         "error": analysis.get("error"),
+        "text_scan": analysis.get("text_scan"),
         "total_packets": analysis.get("total_packets"),
         "protocols": analysis.get("protocols") or {},
         "endpoints": discovery.get("endpoints") or [],
@@ -201,6 +207,14 @@ def _review_notes(
     analysis: dict[str, Any],
 ) -> list[str]:
     notes: list[str] = []
+    if analysis.get("text_scan") == "skipped" and not analysis.get("texts"):
+        # The capture is above the size limit and packet parsing found no text,
+        # so an empty endpoint list is "not looked for", not "none present".
+        notes.append(
+            "Raw text was not scanned because the capture exceeds the size limit, and "
+            "packet parsing produced no text; endpoints stored only as strings in the "
+            "file were not discovered."
+        )
     if grouped:
         top = grouped[0]
         notes.append(
