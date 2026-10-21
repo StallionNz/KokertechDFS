@@ -12,7 +12,12 @@ checks that:
 1. frontmatter exists, its `name:` equals the directory name, and its
    `description:` is long enough to mean something;
 2. every backticked `references/…`, `assets/…` or `../…` path resolves to a
-   real file or directory inside the repository.
+   real file or directory inside the repository;
+3. no sentence from a `references/*.md` file is repeated verbatim in any
+   `SKILL.md`. Shared method belongs in the reference, and two copies drift:
+   the per-change review and the whole-repo audit would start disagreeing
+   about what counts as a finding, which is exactly what happened before the
+   method was factored out.
 
 Deliberately not checked:
 
@@ -50,6 +55,11 @@ MIN_DESCRIPTION_CHARS = 20
 #: A backticked reference to a file shipped beside the skill, or to one in a
 #: sibling skill. `scripts/` is excluded on purpose — see the module docstring.
 RELATIVE_REF = re.compile(r"`((?:\.\./|references/|assets/)[^`\s]+)`")
+
+#: A line counts as shared method when it is long enough to be a sentence rather
+#: than a heading, a label or a separator.
+MIN_SHARED_WORDS = 8
+MIN_SHARED_CHARS = 40
 
 
 def _split_frontmatter(text: str) -> tuple[dict[str, str], str]:
@@ -124,6 +134,52 @@ def check_root(root: pathlib.Path) -> list[str]:
             elif root not in target.parents and target != root:
                 problems.append(f"{where}: reference escapes the repository: {match.group(1)}")
 
+        problems.extend(_repeated_method_lines(skill_dir, skills, root))
+
+    return problems
+
+
+def _shared_sentences(text: str) -> set[str]:
+    """Sentences long enough to be method text, with wrapping removed.
+
+    Whitespace is collapsed first: the same sentence re-wrapped at a different
+    column is the same duplication, and a line-based check would miss it.
+    """
+    prose = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    flat = " ".join(prose.split())
+    sentences = re.split(r"(?<=[.!?]) ", flat)
+    return {
+        sentence
+        for sentence in sentences
+        if len(sentence) >= MIN_SHARED_CHARS and len(sentence.split()) >= MIN_SHARED_WORDS
+    }
+
+
+def _repeated_method_lines(
+    skill_dir: pathlib.Path, skills: Sequence[pathlib.Path], root: pathlib.Path
+) -> list[str]:
+    """Report method text copied into any SKILL.md instead of referenced."""
+    references = skill_dir / "references"
+    if not references.is_dir():
+        return []
+
+    problems: list[str] = []
+    for reference in sorted(references.glob("*.md")):
+        shared = _shared_sentences(reference.read_text(encoding="utf-8", errors="replace"))
+        if not shared:
+            continue
+        for other in skills:
+            body = (other / "SKILL.md").read_text(encoding="utf-8", errors="replace")
+            prose = "\n".join(
+                line for line in body.splitlines() if not line.lstrip().startswith("#")
+            )
+            flat = " ".join(prose.split())
+            for sentence in sorted(sentence for sentence in shared if sentence in flat):
+                where = (other / "SKILL.md").relative_to(root).as_posix()
+                problems.append(
+                    f"{where}: repeats {reference.name} verbatim: {sentence[:70]}"
+                    + ("…" if len(sentence) > 70 else "")
+                )
     return problems
 
 

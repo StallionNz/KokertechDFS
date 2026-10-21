@@ -75,8 +75,15 @@ implementation_plan.md
 # conductor/workflow.md and conductor/tool_use_rules.md both tell you to read
 # first, so a fresh checkout has to carry it.
 
-# Local AI/editor agent state
-.agents/
+# Local AI/editor agent state. The two ponytail skills are authored here and
+# shape every review and audit, so they are tracked: a fresh clone has to keep
+# the same standard. Everything else under `.agents/` (vendored marketplace
+# skills, tool caches) stays local — see docs/RESEARCH_review_and_audit_skills.md.
+.agents/*
+!.agents/skills/
+.agents/skills/*
+!.agents/skills/ponytail-review/
+!.agents/skills/ponytail-audit/
 .codex/
 .claude/
 .claude-flow/

@@ -131,6 +131,53 @@ def test_no_skills_at_all_fails_closed(tmp_path: pathlib.Path) -> None:
     assert problems, "an empty skills tree must not read as a pass"
 
 
+LONG_SENTENCE = (
+    "Every finding needs a concrete case that names the input and the wrong "
+    "result it produces, because a worry without a case is not a finding."
+)
+
+
+def test_copied_method_sentence_is_reported(tmp_path: pathlib.Path) -> None:
+    body = GOOD_SKILL + f"\n{LONG_SENTENCE}\n"
+    skill_dir = _make_skill(tmp_path, body=body)
+    (skill_dir / "references").mkdir()
+    (skill_dir / "references" / "method.md").write_text(
+        f"# Method\n\n{LONG_SENTENCE}\n", encoding="utf-8"
+    )
+    checker = _load_checker()
+
+    problems = checker.check_root(tmp_path)
+
+    assert any("repeats method.md" in problem for problem in problems), problems
+
+
+def test_rewrapped_method_sentence_is_still_reported(tmp_path: pathlib.Path) -> None:
+    wrapped = LONG_SENTENCE.replace(" that names", "\nthat names")
+    body = GOOD_SKILL + f"\n{wrapped}\n"
+    skill_dir = _make_skill(tmp_path, body=body)
+    (skill_dir / "references").mkdir()
+    (skill_dir / "references" / "method.md").write_text(
+        f"# Method\n\n{LONG_SENTENCE}\n", encoding="utf-8"
+    )
+    checker = _load_checker()
+
+    problems = checker.check_root(tmp_path)
+
+    assert any("repeats method.md" in problem for problem in problems), problems
+
+
+def test_short_shared_label_is_allowed(tmp_path: pathlib.Path) -> None:
+    label = "## Output"
+    skill_dir = _make_skill(tmp_path, body=GOOD_SKILL + f"\n{label}\n")
+    (skill_dir / "references").mkdir()
+    (skill_dir / "references" / "method.md").write_text(
+        f"# Method\n\n{label}\n\nDo the thing.\n", encoding="utf-8"
+    )
+    checker = _load_checker()
+
+    assert checker.check_root(tmp_path) == []
+
+
 @pytest.mark.skipif(NO_SKILLS, reason=".agents/ is gitignored; no skills in a clean checkout")
 def test_the_real_repository_passes() -> None:
     checker = _load_checker()
