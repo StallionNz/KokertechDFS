@@ -136,6 +136,24 @@ short. Do not trust the script's output for repeated runs.
 
 ---
 
+## 9. A zero-result search is scoped to the search, not the tree
+
+**Symptom (2026-10-22).** Asking for the `ponytail*` skills, both the content
+search and the glob tool returned 0 matches. The two skills were present, one
+directory away, under `.agents/skills/`.
+
+**Root cause.** Both tools skip hidden files and dot-directories. `.agents/` is
+hidden, so no pattern can match inside it from any depth — even a glob naming
+the dot-path explicitly (`.agents/skills/ponytail*/SKILL.md`) returns nothing,
+while the file exists.
+
+**Correct approach.** Before concluding "absent", widen the probe: `ls -d`,
+`find` or `git ls-files` in a terminal, which see dotfiles. Report an empty
+result as "no match in the searched scope", never as "does not exist", and say
+which scope was searched.
+
+---
+
 ## Prevention checklist (run before issuing a tool call)
 
 1. One command per need; write a script file once a command gets complicated.
@@ -145,6 +163,8 @@ short. Do not trust the script's output for repeated runs.
 5. Match errors by type or exact phrase.
 6. Read the line, not just the check result.
 7. Do not hand-edit generated files.
+8. A zero-result search is a fact about its scope; widen it (hidden files, other
+   roots) before concluding absence.
 
 ---
 
