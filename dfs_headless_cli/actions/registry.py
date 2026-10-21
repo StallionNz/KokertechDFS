@@ -441,11 +441,20 @@ def _capability_for_action(action_id: str) -> CapabilityMetadata | None:
     # those actions is derived here and checked by the live-execution gate.
     if not action_id.startswith("exploit."):
         return None
-    status = "implemented-live"
-    if any(part in action_id for part in (".zeroclick", ".chain.", ".run.")):
-        status = "poc-only"
-    if action_id.startswith("exploit.scan."):
+    # Without a catalogue row nothing has established that an action is live-
+    # capable, so the claim must be the weakest one that is still true of a
+    # handler that exists: "poc-only".  The marker substrings below can only
+    # lower a claim, never raise one — the previous default of
+    # "implemented-live" advertised unproven code as ready, and the scan-prefix
+    # rewrite demoted ``exploit.scan.zeroclick`` out of its own class.  Only the
+    # catalogue can promote an action above this.
+    marked_poc = any(part in action_id for part in (".zeroclick", ".chain.", ".run."))
+    status: CapabilityStatus
+    if action_id.startswith("exploit.scan.") and not marked_poc:
+        # Scanners depend on a matching capability being present on the target.
         status = "dependency-gated"
+    else:
+        status = "poc-only"
     return CapabilityMetadata(
         status=status,
         requirements="Explicit case scope, target scope, lab mode, and operator confirmation.",
