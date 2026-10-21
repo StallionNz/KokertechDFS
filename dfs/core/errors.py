@@ -82,3 +82,4 @@ class DfsErrorCode(str, Enum):
     # Chain-of-custody errors (DF-8000 to DF-8999)
     CUSTODY_TAMPER = "DF-8001"
     CUSTODY_CONFIG = "DF-8002"
+    CUSTODY_ARTIFACT_OUTSIDE_CASE = "DF-8003"

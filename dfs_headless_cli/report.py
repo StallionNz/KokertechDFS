@@ -8,6 +8,7 @@ import click
 from rich.console import Console
 
 from dfs.core.case import (
+    artifact_is_inside_case,
     case_chain_of_custody_items,
     case_chain_of_custody_report,
     case_integrity_report,
@@ -118,6 +119,16 @@ def _register_output(
 ) -> None:
     if not case_path:
         return
+    if not artifact_is_inside_case(case_path, output_path):
+        # The report went where the caller asked for it. A case bundle cannot
+        # carry that copy, so it is not registered rather than recorded as an
+        # absolute path that verifies only on this machine (scan F-10).
+        click.echo(
+            f"note: {output_path} is outside case {case_path}; "
+            "the report was written but not registered as an artifact.",
+            err=True,
+        )
+        return
     register_case_artifact(
         case_dir=case_path,
         path=output_path,
@@ -164,8 +175,10 @@ def _render_integrity_text(report: dict[str, object]) -> str:
         f"- Missing: {summary_dict.get('missing_count', 0)}",
         f"- Unreadable: {summary_dict.get('unreadable_count', 0)}",
         f"- Unsupported: {summary_dict.get('unsupported_count', 0)}",
+        f"- External (outside the case): {summary_dict.get('external_count', 0)}",
         f"- Custody chain: {summary_dict.get('custody_chain_status', 'unknown')}",
         f"- Audit trail: {summary_dict.get('event_chain_status', 'unknown')}",
+        f"- Case record: {summary_dict.get('case_record_status', 'unknown')}",
         "",
         "Custody chain:",
         f"- Entries: {custody_chain.get('entry_count', 0)}",
@@ -431,10 +444,28 @@ def chain_of_custody(
 )
 @click.option("--format", "out_format", type=click.Choice(["json", "text"]), default="json")
 @click.option("--output", type=click.Path(dir_okay=False), required=False)
-def integrity(case_dir: str, out_format: str, output: str | None) -> None:
+@click.option(
+    "--check",
+    "check_only",
+    is_flag=True,
+    default=False,
+    help="Print the verdict and exit non-zero unless the case record is verified.",
+)
+def integrity(case_dir: str, out_format: str, output: str | None, check_only: bool) -> None:
     case_path = pathlib.Path(case_dir)
     manifest = load_case_manifest(case_path)
     report_payload = case_integrity_report(case_path)
+    if check_only:
+        # A gate needs an exit status, not a word inside a file (scan F-8). Nothing is
+        # written or registered here: verifying a case must not change the inventory
+        # it verifies. 0 only for a verified record, 2 for tampering or an unreadable
+        # artifact, 1 for anything else that is not verified.
+        verdict = str(report_payload.get("case_record_status") or "unknown")
+        code = 0 if verdict == "verified" else 2 if verdict == "invalid" else 1
+        click.echo(f"case record: {verdict}", err=bool(code))
+        if code:
+            click.echo(f"advisory: {report_payload.get('advisory')}", err=True)
+        raise SystemExit(code)
     suffix = "json" if out_format == "json" else "txt"
     output_path = (
         pathlib.Path(output)

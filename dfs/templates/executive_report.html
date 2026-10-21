@@ -818,6 +818,7 @@
           {% set chain_status = ec.chain_status %}
           <div class="chain-summary">
             <span class="badge {% if chain_status == 'verified' %}low{% elif chain_status == 'invalid' %}critical{% else %}info{% endif %}">Chain of custody: {{ chain_status }}</span>
+            <span class="badge {% if ec.record_status == 'verified' %}low{% elif ec.record_status == 'invalid' or ec.record_status == 'unverified' %}critical{% else %}info{% endif %}">Case record: {{ ec.record_status }}</span>
             {% if ec.chain_head_short %}<span class="muted" style="font-size: 0.8rem;">Chain head SHA-256 <code>{{ ec.chain_head_short }}</code></span>{% endif %}
           </div>
           <div class="chain-legend" aria-label="Evidence chain legend">

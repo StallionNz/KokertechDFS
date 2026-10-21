@@ -300,7 +300,132 @@ completes (see `conductor/workflow.md`).
   rebuilt `dfs.exe` with injected key records: one Enter opens Core on
   `› Doctor`, one press moves to `› Features`, a second to `› Health`, and one
   ↑ press returns to `› Features`.
-
+- An artifact whose recorded path lies outside the case is no longer reported as
+  `verified`. Registration accepts an outside path and stores it absolute
+  (`dfs/core/_case_artifacts.py:358`), so such a case verified on the machine that
+  wrote it — and a re-hash read whatever sat at that path afterwards — while the
+  bundle a recipient receives pointed at a disk they do not have
+  (`SCAN_REPORT_Dfs_20261021.md`, F-10). The evidence inventory now reports those
+  rows as `external`, never hashes them, counts them as `external_count`, and the
+  custody and record verdicts fall to `unverified`. The advisory names the bundle
+  problem ("stored outside the case workspace") rather than blaming the audit trail,
+  and the text report prints the count. Pinned by
+  `tests/unit/test_external_artifact_verification.py`, which now manufactures a
+  legacy manifest entry directly because registration refuses that path.
+- **An artifact is part of the case bundle or it is not an artifact.**
+  `register_case_artifact` / `register_case_artifact_with_status` now raise
+  `ArtifactOutsideCaseError` (`DF-8003`, also a `ValueError`) naming the artifact
+  path and the case root, before the bytes are hashed and before anything is
+  written, instead of storing the outside path absolute (scan F-10, second half).
+  `dfs case register` therefore exits 1 with both paths in the message and leaves
+  the manifest untouched. Report outputs keep working: `report generate`,
+  `report compare`, `report chain-of-custody` and `report integrity` still write
+  wherever the caller asks, but an output outside the case prints
+  "written but not registered as an artifact" (TUI reports say the same in their
+  result message) rather than entering the manifest as if the bundle carried it.
+  Measured before the guard landed: of 224 artifact registrations across
+  `tests/unit` and `tests/modules`, 6 came from outside the case root, all of them
+  report outputs in four tests; `tests/gui` had none. Pinned by
+  `tests/unit/test_artifact_registration_scope.py`.
+- A runtime session's event log now shows what was written. A line that failed
+  `json.loads` was replaced with `event_type: "raw"` stamped `_utc_now()`, so a
+  corrupted or half-written row sorted to the end of the timeline looking like an
+  event that had just occurred, and the status travelling beside the events was a
+  `path.exists()` check that answered `ok` for a file it never opened — the reader
+  then returned no events, so "unreadable" read as "nothing logged"
+  (`SCAN_REPORT_Dfs_20261021.md`, F-7). An unparseable line is now
+  `event_type: "unparsed"` with `timestamp_utc: None`, its 1-based line number,
+  the original text and the decode error, and a log path that exists but cannot be
+  opened reports `unreadable` with the `OSError`. Pinned by
+  `tests/unit/test_runtime_event_reader.py`.
+- **The case's audit-trail verdict no longer blocks the interface.**
+  `MainWindow` read and re-hashed the whole authorisation trail on the event-loop
+  thread every time the case changed or the grid refreshed: measured 106.0 ms for
+  a 5,000-record trail (174.9 ms on construction), growing linearly with the
+  trail — the limitation recorded by
+  `the_record_verdict_must_reach_every_surface_20261021`. The read now runs on a
+  worker thread (`kokertechdfs/ui/record_verifier.py`), which puts its answer on
+  a queue that a 25 ms timer drains on the event-loop thread — the shape
+  `DevicePoller` already uses, since emitting a Qt signal from a raw thread
+  crashed the interpreter under Python 3.12. The status bar shows
+  `record checking…` while the read is in flight, and an answer about the case
+  the operator just left is discarded (request generation **and** a case-root
+  comparison), so a slow read for case A cannot paint over case B's verdict.
+  Re-measured on the same 5,000-record case: construction 49.0 ms, switching out
+  and back 1.4 ms with the label reading `record checking…`, verdict applied
+  203.6 ms later off the UI thread. Pinned by
+  `tests/gui/test_case_record_surface.py` (9 tests), whose off-thread and
+  non-blocking tests fail against the inline read (`the switch blocked for
+  401 ms`) and whose stale-verdict test fails when both guards are removed.
+- The verdict beside a runtime event log is no longer a probe that reads one
+  byte. That probe answered `ok` for a log that opened and then failed partway
+  through, so the details view reported "read" while returning fewer events, and
+  a log that was not valid UTF-8 raised `UnicodeDecodeError` out of the reader
+  entirely under an `ok` status (the residual case recorded by
+  `the_audit_trail_shows_what_was_written_20261021`). `_read_runtime_session_log`
+  now performs the one real read and returns the verdict and the lines together:
+  `unreadable` covers an `OSError` and a decode failure, the events and tail are
+  paginated from those same lines, and a details request reads the log once
+  instead of twice plus a probe — so the verdict and the events can no longer
+  disagree about one file. Measured end to end through
+  `case_runtime_session_details`: a healthy three-event session reports
+  `ok`/3, the same log with invalid bytes appended reports `unreadable` with the
+  decode error, 0 events and an empty tail, and no exception escapes. Pinned by
+  three new tests in `tests/unit/test_runtime_event_reader.py`, all of which fail
+  against `HEAD`.
+- The APK secret scan no longer decompresses an entry of any size. It bounded how
+  many entries it read (`max_files=500`) and nothing about how large one was:
+  `z.read(name)` expanded whatever the archive declared
+  (`dfs/modules/apk/secrets.py:239`), so one deflated entry that expands to
+  gigabytes — the classic zip-bomb shape, in a file that is untrusted by
+  definition — sized the scan's allocation (`SCAN_REPORT_Dfs_20261021.md`, F-3).
+  A single `MAX_ENTRY_BYTES` ceiling (8 MiB) now refuses an entry from its declared
+  size, the read itself is bounded so a lying central directory cannot unbounded
+  the allocation, and a skipped entry is recorded as a failed acquisition naming
+  the entry and the ceiling — "not scanned" is not "no secrets". Pinned by
+  `tests/unit/test_apk_secrets_bytes.py`, whose 9 MiB fixture the previous code
+  scanned and matched.
+- Text-mined DNS no longer invents hostnames, borrows an answer from elsewhere in
+  the text, or hides its record cap. `extract_dns_records` applied the first
+  `answer=` found anywhere in a text to every `qname=` in it, accepted
+  `config.json` and `libfoo.so` as domains through an unanchored sweep, returned
+  `out[:150]` with no signal, and let the caller's `query_count` report the cap as
+  the total (`SCAN_REPORT_Dfs_20261021.md`, F-4 and F-6) — fabricated and
+  withheld evidence in the section a reader treats as observed traffic. Answers
+  are now attributed only to a query on the same line, the sweep accepts a dotted
+  token only when its last label is a plausible top-level label, a hint match is
+  not emitted twice, and `extract_dns_records_with_status` carries `truncated` and
+  `dropped_count` into `summarize_dns_records`, where `query_count` counts what was
+  observed and `returned_count` what was kept. Pinned by
+  `tests/unit/test_dns_text_mining.py`.
+- The case-record verdict now reaches every surface that reports a case's
+  integrity, and the verdict no longer says `verified` where nothing was verified.
+  `case_record_status` — the verdict that folds the store's event chain into the
+  artifact verdict — was computed at `dfs/core/_case_reporting.py:323` and read by
+  nothing outside the tests, so a case whose audit trail had been tampered with
+  rendered a green "Chain of custody: verified" badge beside no mention of the
+  broken record (`SCAN_REPORT_Dfs_20261021.md`, F-2). The HTML evidence chain now
+  carries a second "Case record" badge, the comparison table has a
+  `case_record_status` row, the text report names it, and the GUI status bar shows
+  `record ok` / `record failed at #N` for the active case — the reader existed,
+  nothing displayed it (F-11). Two overstatements are gone with it: an inventory
+  with no artifacts reports `empty` with "nothing to verify" instead of `verified`
+  (F-9), and the export adapter no longer substitutes `{"status": "verified"}` for
+  a missing verification block (F-5). `dfs report integrity --check` reports the
+  verdict and exits 0 (verified), 1 (anything not verified) or 2 (tampered or
+  unreadable), writing and registering nothing, so the command can gate a pipeline
+  instead of only describing one (F-8).
+- A pull that fails no longer leaves a copy of the passkey store on the examined
+  device. `pull_passkey_artifacts` staged each credential database on
+  `/sdcard/dfs-<name>` and removed it inside the pull's `try` block
+  (`dfs/modules/credentials/fido2.py:113`), so a raising `adb pull` jumped to the
+  `except` and skipped the removal — leaving a `Web Data` or fido database on the
+  device's world-readable `/sdcard` while the case recorded only "pull failed"
+  (`SCAN_REPORT_Dfs_20261021.md`, F-1). The removal now runs in a `finally`, and a
+  removal that itself fails is recorded on the artifact as a failed acquisition
+  naming the remote path, so a bundle can state that a copy may remain. Pinned by
+  `tests/unit/test_credentials_fido2.py`, whose two new tests fail against the
+  previous code.
 - A capture above the raw-text scan limit now says so. `analyze_pcap` reports
   `text_scan: "scanned"` or `"skipped"`, and the summary and API discovery carry
   it. For a format both packet readers decode the skip is harmless (measured on

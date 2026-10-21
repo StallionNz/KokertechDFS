@@ -6,6 +6,7 @@ import pathlib
 from typing import Any
 
 from dfs.core.case import (
+    artifact_is_inside_case,
     case_chain_of_custody_items,
     case_output_path,
     find_case_artifact,
@@ -291,7 +292,14 @@ def _register_case_output(
     metadata: dict[str, Any] | None = None,
     description: str | None = None,
 ) -> str | None:
+    """Register *path* in *case_dir*, or return ``None`` when it is not part of the case.
+
+    An output written outside the case stays where the caller asked for it; it is
+    not recorded as an artifact, because a bundle cannot carry it (scan F-10).
+    """
     if case_dir is None:
+        return None
+    if not artifact_is_inside_case(case_dir, path):
         return None
     artifact = register_case_artifact(
         case_dir=case_dir,

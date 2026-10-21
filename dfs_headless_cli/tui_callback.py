@@ -21,6 +21,7 @@ from dfs.core._case_reporting import (
     generate_case_chain_of_custody,
 )
 from dfs.core.case import (
+    artifact_is_inside_case,
     case_artifact_details,
     case_artifact_lineage,
     case_chain_of_custody_items,
@@ -349,6 +350,7 @@ def build_tui_callback(app: Any) -> Callable[[str, dict[str, Any]], dict[str, An
     module.__dict__["write_csv"] = write_csv
     module.__dict__["write_json"] = write_json
     module.__dict__["case_chain_of_custody_items"] = case_chain_of_custody_items
+    module.__dict__["artifact_is_inside_case"] = artifact_is_inside_case
     module.__dict__["case_artifact_details"] = case_artifact_details
     module.__dict__["case_artifact_lineage"] = case_artifact_lineage
     module.__dict__["case_integrity_report"] = case_integrity_report

@@ -96,6 +96,7 @@ from kokertechdfs.ui.device_panel import DevicePanel
 from kokertechdfs.ui.job_monitor import JobMonitorDock
 from kokertechdfs.ui.module_card import ModuleCard
 from kokertechdfs.ui.module_window import ModuleWindow
+from kokertechdfs.ui.record_verifier import RecordVerifier
 from kokertechdfs.ui.status_bar import StatusBar
 
 
@@ -603,6 +604,12 @@ class MainWindow(QMainWindow):
         self._current_zoom = 1.0
         self._active_job_map: dict[str, str] = {}
 
+        # The trail verdict is read off the event-loop thread: the read streams
+        # and re-hashes the whole log, and doing it inline froze a case switch
+        # for 106 ms on a 5,000-record trail.
+        self._record_verifier = RecordVerifier(parent=self)
+        self._record_verifier.verified.connect(self._on_record_verified)
+
         # Centralized state — emits change signals so widgets can subscribe.
         self._context = AppContext(self)
         self._context.deviceChanged.connect(self._propagate_device)
@@ -786,6 +793,7 @@ class MainWindow(QMainWindow):
         self._status_bar.update_case(
             self._active_case.case_id if self._active_case is not None else None
         )
+        self._refresh_case_record(self._active_case)
         self._status_bar.set_message(f"Loaded {public_count} modules", duration_ms=3000)
 
     def _on_module_clicked(self, module_id: str) -> None:
@@ -1214,12 +1222,35 @@ class MainWindow(QMainWindow):
     def _apply_active_case(self, active_case: ActiveCase | None) -> None:
         self._active_case = active_case
         self._status_bar.update_case(active_case.case_id if active_case is not None else None)
+        self._refresh_case_record(active_case)
         # Enable/disable the View Manifest action based on case state.
         self._view_manifest_action.setEnabled(active_case is not None)
         # Propagate through context — the signal handles module windows.
         case_id = active_case.case_id if active_case is not None else None
         case_dir = str(active_case.case_dir) if active_case is not None else None
         self._context.set_case(case_id, case_dir)
+
+    def _refresh_case_record(self, active_case: ActiveCase | None) -> None:
+        """Show the active case's audit-trail verdict, read off the UI thread.
+
+        ``read_auth_records`` computes ``status`` and ``broken_at``; the label says
+        ``checking`` until the worker answers, so a stale verdict from the previous
+        case is never shown against the current one (scan F-11, track 2 limitation).
+        """
+        if active_case is None or active_case.case_dir is None:
+            self._status_bar.update_case_record(None, None)
+            return
+        self._status_bar.update_case_record("checking", None)
+        self._record_verifier.verify(active_case.case_dir)
+
+    def _on_record_verified(self, case_dir: str, status: str | None, broken_at: int | None) -> None:
+        """Apply a finished verdict, but only if it describes the active case."""
+        active = self._active_case
+        if active is None or active.case_dir is None:
+            return
+        if Path(case_dir).resolve() != Path(active.case_dir).resolve():
+            return
+        self._status_bar.update_case_record(status, broken_at)
 
     def _persist_case(self, active_case: ActiveCase | None) -> bool:
         """Persist case context when a persistence adapter is configured."""
@@ -1353,6 +1384,7 @@ class MainWindow(QMainWindow):
         if self._shutdown_started:
             return
         self._shutdown_started = True
+        self._record_verifier.stop()
         self._device_panel.stop()
         for popup in tuple(self._module_windows):
             popup.close()

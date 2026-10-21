@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dfs.core._case_artifacts import (
+    artifact_is_inside_case,
     case_artifact_details,
     case_artifact_lineage,
     find_case_artifact,
@@ -71,6 +72,7 @@ __all__ = [
     "CaseStore",
     "EventRecord",
     "is_case_workspace",
+    "artifact_is_inside_case",
     "find_case_artifact",
     "find_case_artifact_by_id",
     "query_case_artifacts",

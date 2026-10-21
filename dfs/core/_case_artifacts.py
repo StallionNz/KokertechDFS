@@ -12,7 +12,21 @@ from dfs.core._case_common import (
 )
 from dfs.core._case_models import CaseArtifact, CaseArtifactRegistration, CaseManifest
 from dfs.core._case_store import CaseStore
+from dfs.core.exceptions import ArtifactOutsideCaseError
 from dfs.core.hashing import sha256_file
+
+
+def artifact_is_inside_case(case_dir: pathlib.Path, path: str | pathlib.Path) -> bool:
+    """Return whether *path* resolves inside *case_dir*.
+
+    The one test both registration and the report writers use before treating a
+    file as part of the case bundle.
+    """
+    try:
+        pathlib.Path(path).resolve().relative_to(pathlib.Path(case_dir).resolve())
+    except (OSError, TypeError, ValueError):
+        return False
+    return True
 
 
 def _artifact_ids_for_paths(
@@ -345,6 +359,19 @@ def register_case_artifact_with_status(
     store = CaseStore.open(case_dir)
     manifest = store.load_manifest()
     resolved = path.resolve()
+    case_root = case_dir.resolve()
+    try:
+        stored_path = str(resolved.relative_to(case_root))
+    except ValueError as exc:
+        # A stored absolute path verifies only on the machine that registered it:
+        # the recipient has no such disk, and a re-hash reads whatever sits there
+        # now. Refuse by name, before the bytes are hashed or anything is written
+        # (scan F-10).
+        raise ArtifactOutsideCaseError(
+            f"Artifact path {resolved} is outside the case root {case_root}: a case "
+            "bundle must carry the bytes its manifest claims. Copy the file into the "
+            "case and register it there."
+        ) from exc
     sha256, size_bytes = sha256_file(resolved)
     created_at = _utc_now()
     normalized_input_paths = [_normalize_case_path(case_dir, p) for p in list(input_paths or [])]
@@ -354,11 +381,6 @@ def register_case_artifact_with_status(
     ):
         if artifact_id not in resolved_parent_ids:
             resolved_parent_ids.append(artifact_id)
-    try:
-        stored_path = str(resolved.relative_to(case_dir.resolve()))
-    except ValueError:
-        stored_path = str(resolved)
-
     resolved_metadata = dict(metadata or {})
     resolved_description = description or _default_artifact_description(category, source_command)
     existing_idx = _latest_artifact_index_for_path(manifest, stored_path=stored_path)

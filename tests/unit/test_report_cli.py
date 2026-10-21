@@ -68,6 +68,53 @@ def test_report_chain_of_custody_and_integrity_use_case_defaults(tmp_path: pathl
     assert "report-integrity" in categories
 
 
+def test_integrity_check_exits_zero_for_a_verified_record(tmp_path: pathlib.Path) -> None:
+    """``--check`` is the gate form: exit status, and no write into the case."""
+    runner = CliRunner()
+    case_dir = _seed_case(tmp_path)
+
+    result = runner.invoke(report, ["integrity", "--case-dir", str(case_dir), "--check"])
+
+    assert result.exit_code == 0, result.output
+    assert "case record: verified" in result.output
+    # Verifying a case must not change the inventory it verifies.
+    assert not (case_dir / "reports" / "integrity_CASE-200.json").exists()
+    assert [artifact.category for artifact in load_case_manifest(case_dir).artifacts] == [
+        "extract-sms"
+    ]
+
+
+def test_integrity_check_exits_two_for_a_broken_record(tmp_path: pathlib.Path) -> None:
+    import sqlite3
+    from contextlib import closing
+
+    from dfs.core._case_store import STORE_FILENAME
+
+    runner = CliRunner()
+    case_dir = _seed_case(tmp_path)
+    with closing(sqlite3.connect(case_dir / STORE_FILENAME)) as conn, conn:
+        conn.execute("DELETE FROM events WHERE event_id = (SELECT MIN(event_id) FROM events)")
+
+    result = runner.invoke(report, ["integrity", "--case-dir", str(case_dir), "--check"])
+
+    assert result.exit_code == 2
+    combined = result.output + result.stderr
+    assert "case record: invalid" in combined
+    assert "advisory:" in combined
+
+
+def test_integrity_text_names_the_case_record(tmp_path: pathlib.Path) -> None:
+    runner = CliRunner()
+    case_dir = _seed_case(tmp_path)
+
+    result = runner.invoke(report, ["integrity", "--case-dir", str(case_dir), "--format", "text"])
+
+    assert result.exit_code == 0, result.output
+    text = (case_dir / "reports" / "integrity_CASE-200.txt").read_text(encoding="utf-8")
+    assert "- Audit trail: verified" in text
+    assert "- Case record: verified" in text
+
+
 def test_report_chain_of_custody_supports_html_output(tmp_path: pathlib.Path) -> None:
     runner = CliRunner()
     case_dir = _seed_case(tmp_path)

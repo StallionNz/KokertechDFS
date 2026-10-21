@@ -146,6 +146,23 @@ def _resolve_case_artifact_path(case_dir: pathlib.Path, artifact: CaseArtifact) 
     return path if path.is_absolute() else (case_dir / artifact.path)
 
 
+def _stored_outside_case(case_dir: pathlib.Path, artifact: CaseArtifact) -> bool:
+    """True when the recorded path points at a disk the bundle cannot carry.
+
+    Registration accepts an outside path and stores it absolute, so such a case
+    verifies on the machine that wrote it and nowhere else — and a re-hash reads
+    whatever sits at that path now. Verification is where that has to be visible
+    (scan F-10).
+    """
+    path = pathlib.Path(artifact.path)
+    if not path.is_absolute():
+        return False
+    try:
+        return not path.resolve().is_relative_to(case_dir.resolve())
+    except OSError:
+        return True
+
+
 def case_evidence_inventory(
     case_dir: pathlib.Path,
     *,
@@ -161,11 +178,16 @@ def case_evidence_inventory(
         status = "missing"
 
         if exists and artifact_path.is_file():
-            try:
-                current_sha256, current_size_bytes = sha256_file(artifact_path)
-                status = "verified" if artifact.sha256 == current_sha256 else "modified"
-            except OSError:
-                status = "unreadable"
+            if _stored_outside_case(case_dir, artifact):
+                # Not hashed: "the bytes at C:/somewhere are unchanged" is a claim
+                # about this machine, not about the bundle a recipient receives.
+                status = "external"
+            else:
+                try:
+                    current_sha256, current_size_bytes = sha256_file(artifact_path)
+                    status = "verified" if artifact.sha256 == current_sha256 else "modified"
+                except OSError:
+                    status = "unreadable"
         elif exists:
             status = "unsupported"
 
@@ -268,10 +290,13 @@ def case_integrity_report(
     entry_chain_status = str((custody_chain.get("verification") or {}).get("status") or "unknown")
     if status_counts.get("modified", 0) or status_counts.get("unreadable", 0):
         custody_status = "invalid"
-    elif status_counts.get("missing", 0):
+    elif status_counts.get("missing", 0) or status_counts.get("external", 0):
         custody_status = "unverified"
     else:
-        custody_status = "verified"
+        # Nothing registered is not the same answer as everything verified. The
+        # word is what a reader scans, and asserting it over an empty inventory is
+        # the claim-without-evidence defect this project keeps removing (scan F-9).
+        custody_status = "empty" if not inventory else "verified"
 
     # The store's event log is the case's own audit trail, and the chain is
     # recomputed here. It is read without creating the case or the store:
@@ -307,7 +332,7 @@ def case_integrity_report(
     record_status = custody_status
     if event_status == "invalid":
         record_status = "invalid"
-    elif event_status == "unavailable" and custody_status == "verified":
+    elif event_status == "unavailable" and custody_status in {"verified", "empty"}:
         record_status = "unverified"
 
     summary: dict[str, Any] = {
@@ -316,6 +341,7 @@ def case_integrity_report(
         "modified_count": status_counts.get("modified", 0),
         "missing_count": status_counts.get("missing", 0),
         "unreadable_count": status_counts.get("unreadable", 0),
+        "external_count": status_counts.get("external", 0),
         "unsupported_count": status_counts.get("unsupported", 0),
         "category_counts": dict(sorted(category_counts.items())),
         "custody_chain_status": custody_status,
@@ -353,12 +379,26 @@ def case_integrity_report(
     elif record_status == "unverified":
         if summary["missing_count"] > 0:
             advisory = "Integrity verification detected missing artifacts; the case workspace is incomplete and downstream reporting should be reviewed carefully."
+        elif summary["external_count"] > 0:
+            # An external artifact is a statement about this machine, not about the
+            # bundle a recipient receives — and saying "audit trail unavailable"
+            # here would blame the wrong record (scan F-10).
+            advisory = (
+                f"{summary['external_count']} artifact(s) are stored outside the case "
+                "workspace; they cannot be verified as part of the bundle, and a copy of "
+                "the case on another machine will not carry them."
+            )
         else:
             advisory = (
                 "The case audit trail is unavailable "
                 f"({event_verification.get('reason') or 'no event chain could be read'}); "
                 "the record of who did what with this evidence cannot be verified."
             )
+    elif record_status == "empty":
+        advisory = (
+            "No artifacts are registered in this case, so there is nothing to verify. "
+            "An empty inventory is not a clean verification."
+        )
     else:
         advisory = "Integrity verification completed without detected artifact drift across the selected case inventory."
 

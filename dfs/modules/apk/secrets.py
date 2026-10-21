@@ -147,6 +147,13 @@ _SECRET_RULES = (
     ),
 )
 
+#: Largest decompressed entry the secret scan will read. An APK is untrusted by
+#: definition, so one deflated entry that expands to gigabytes is the classic
+#: zip-bomb shape; the scan used to read every candidate entry whole (scan F-3).
+#: The file-count cap in :func:`scan_archive_with_status` bounds how many entries
+#: are read, not how large one of them is.
+MAX_ENTRY_BYTES = 8 * 1024 * 1024
+
 _TEXT_EXTENSIONS = {
     ".xml",
     ".json",
@@ -235,8 +242,37 @@ def scan_archive_with_status(apk_path: pathlib.Path, max_files: int = 500) -> Se
                     )
                     break
 
+                declared_size = int(z.getinfo(name).file_size or 0)
+                if declared_size > MAX_ENTRY_BYTES:
+                    # Declared size is enough to refuse the read: the point is not to
+                    # allocate the bytes and then complain about them.
+                    acquisitions.record(
+                        source=f"{apk_path}::{name}",
+                        operation="scan archive entry size cap",
+                        error=SecretScanTruncated(
+                            f"entry declares {declared_size} bytes, over the "
+                            f"{MAX_ENTRY_BYTES}-byte ceiling; it was not scanned"
+                        ),
+                    )
+                    continue
+
                 try:
-                    data = z.read(name)
+                    # Bounded even when the central directory understates the size,
+                    # so a lying header cannot turn into an unbounded allocation. An
+                    # entry that trips the bound is skipped rather than scanned in
+                    # part: half a file is not evidence about the whole.
+                    with z.open(name) as handle:
+                        data = handle.read(MAX_ENTRY_BYTES + 1)
+                    if len(data) > MAX_ENTRY_BYTES:
+                        acquisitions.record(
+                            source=f"{apk_path}::{name}",
+                            operation="scan archive entry size cap",
+                            error=SecretScanTruncated(
+                                f"entry exceeds the {MAX_ENTRY_BYTES}-byte ceiling when read; "
+                                "it was not scanned"
+                            ),
+                        )
+                        continue
                     text = data.decode("utf-8", errors="ignore")
                     file_matches = scan_text_for_secrets(text, filename=name)
                     for fm in file_matches:

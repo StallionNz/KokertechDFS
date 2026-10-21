@@ -81,6 +81,13 @@ class StatusBar(QStatusBar):
         self._case_label.setAccessibleName("Active case")
         self.addWidget(self._case_label, 1)
 
+        # Audit-trail verdict for the active case. The reader has always computed
+        # it; nothing in this package displayed it (scan F-11).
+        self._record_label = QLabel("")
+        self._record_label.setStyleSheet(self._indicator_style(COLORS["text_dim"]))
+        self._record_label.setAccessibleName("Case record: no case")
+        self.addWidget(self._record_label, 1)
+
         self._demo_label = QLabel("DEMO")
         self._demo_label.setStyleSheet(badge_style(COLORS["error"]))
         self._demo_label.setAccessibleName("Demo mode active")
@@ -156,6 +163,36 @@ class StatusBar(QStatusBar):
         else:
             self._case_label.setText("no case")
             self._case_label.setStyleSheet(self._indicator_style(COLORS["text_dim"]))
+
+    def update_case_record(self, status: str | None, broken_at: int | None = None) -> None:
+        """Show the active case's audit-trail verdict, and where it broke.
+
+        ``status`` is ``None`` when no case is active; ``broken_at`` is the
+        zero-based record index where verification stopped, shown 1-based because
+        that is how an examiner counts rows.
+        """
+        if status is None:
+            self._record_label.setText("")
+            self._record_label.setAccessibleName("Case record: no case")
+            self._record_label.setStyleSheet(self._indicator_style(COLORS["text_dim"]))
+            return
+        if status == "failed" and broken_at is not None:
+            text = f"record failed at #{broken_at + 1}"
+        elif status == "checking":
+            # The verdict is computed off the UI thread and would otherwise show
+            # the previous case's answer, or nothing, while the read runs.
+            text = "record checking…"
+        else:
+            text = f"record {status}"
+        self._record_label.setText(text)
+        if status in {"failed", "unverified", "invalid"}:
+            color = COLORS["error"]
+        elif status == "ok":
+            color = COLORS["accent"]
+        else:
+            color = COLORS["text_dim"]
+        self._record_label.setStyleSheet(self._indicator_style(color))
+        self._record_label.setAccessibleName(f"Case record: {text}")
 
     def set_message(self, text: str, duration_ms: int = 3000) -> None:
         """Show a temporary status message owned by this status bar."""

@@ -3,7 +3,7 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 
-from dfs.core.acquisition import AcquisitionLog, AcquisitionStatus
+from dfs.core.acquisition import AcquisitionLog, AcquisitionStatus, resolve_status
 from dfs.core.device import DeviceManager
 from dfs.core.exceptions import DeviceError
 from dfs.core.logging import get_logger
@@ -40,6 +40,33 @@ class PasskeyArtifact:
     status: AcquisitionStatus
     acquisition_errors: list[dict[str, str]]
     records: list[PasskeyRecord] = dataclasses.field(default_factory=list)
+
+
+def _remove_device_staging_copy(
+    devices: DeviceManager, serial: str, remote_path: str, *, log: AcquisitionLog
+) -> None:
+    """Remove the copy staged on the device, recording a failure on the artifact.
+
+    The removal used to sit inside the pull's ``try`` block, so a raising
+    ``adb pull`` jumped straight to the ``except`` and the copy of a credential
+    store stayed on the device's world-readable ``/sdcard`` (scan F-1).
+    """
+    try:
+        devices.shell(serial, f'su -c "rm -f {sh_quote(remote_path)} 2>/dev/null"', timeout_s=10.0)
+    except Exception as exc:
+        log.record(source=remote_path, operation="remove device temp copy", error=exc)
+
+
+def _failed_artifact(remote_path: str, log: AcquisitionLog) -> PasskeyArtifact:
+    """Return the artifact for a source that was not acquired, carrying its reasons."""
+    return PasskeyArtifact(
+        remote_path=remote_path,
+        local_path=None,
+        size=None,
+        records=[],
+        status=log.status(found=False),
+        acquisition_errors=log.as_dicts(),
+    )
 
 
 def find_passkey_artifacts(devices: DeviceManager, serial: str, *, limit: int = 200) -> list[str]:
@@ -101,21 +128,40 @@ def pull_passkey_artifacts(
             name = safe_passkey_filename(rp)
             tmp_remote = f"/sdcard/dfs-{name}"
             local_tmp = d / name
+            stage = AcquisitionLog(subject="passkey_pull")
+
             try:
                 devices.shell(
                     serial,
                     f'su -c "cp {sh_quote(rp)} {sh_quote(tmp_remote)} 2>/dev/null"',
                     timeout_s=30.0,
                 )
+            except Exception as exc:
+                log.warning("passkey_stage_failed", exc_info=True, serial=serial, remote=rp)
+                stage.record(source=rp, operation="copy artifact to device temp path", error=exc)
+                out.append(_failed_artifact(rp, stage))
+                continue
+
+            # The removal runs whether the pull returns or raises. Inside the pull's
+            # try it was skipped by a raising pull, which left the staged copy of a
+            # credential store on the device's /sdcard (scan F-1).
+            pull_error: Exception | None = None
+            try:
                 devices.pull(serial, tmp_remote, local_tmp, timeout_s=120.0)
-                try:
-                    devices.shell(
-                        serial, f'su -c "rm -f {sh_quote(tmp_remote)} 2>/dev/null"', timeout_s=10.0
-                    )
-                except Exception:
-                    log.warning(
-                        "passkey_cleanup_failed", exc_info=True, serial=serial, remote=tmp_remote
-                    )
+            except Exception as exc:
+                pull_error = exc
+                log.warning("passkey_pull_failed", exc_info=True, serial=serial, remote=rp)
+                stage.record(source=rp, operation="pull artifact", error=exc)
+            finally:
+                _remove_device_staging_copy(devices, serial, tmp_remote, log=stage)
+            if pull_error is not None:
+                # The artifact is reported with no records because the pull failed,
+                # and it carries the cleanup outcome too, so a bundle can say that a
+                # copy may remain on the device.
+                out.append(_failed_artifact(rp, stage))
+                continue
+
+            try:
                 final = output_dir / local_tmp.name
                 final.write_bytes(local_tmp.read_bytes())
 
@@ -128,31 +174,19 @@ def pull_passkey_artifacts(
                     acquisitions.record(source=str(final), operation="parse passkeys", error=exc)
                     log.warning("passkey_parse_failed", exc_info=True, local_path=str(final))
 
+                errors = stage.as_dicts() + acquisitions.as_dicts()
                 out.append(
                     PasskeyArtifact(
                         remote_path=rp,
                         local_path=str(final),
                         size=final.stat().st_size,
                         records=records,
-                        status=acquisitions.status(found=bool(records)),
-                        acquisition_errors=acquisitions.as_dicts(),
+                        status=resolve_status(found=bool(records), errors=errors),
+                        acquisition_errors=errors,
                     )
                 )
             except Exception as exc:
-                log.warning("passkey_pull_failed", exc_info=True, serial=serial, remote=rp)
-                # The artifact is reported with no records because the pull failed.
-                # Recording that is the difference between "no passkeys here" and
-                # "we never got this file".
-                pull_log = AcquisitionLog(subject="passkey_pull")
-                pull_log.record(source=rp, operation="pull artifact", error=exc)
-                out.append(
-                    PasskeyArtifact(
-                        remote_path=rp,
-                        local_path=None,
-                        size=None,
-                        records=[],
-                        status=pull_log.status(found=False),
-                        acquisition_errors=pull_log.as_dicts(),
-                    )
-                )
+                log.warning("passkey_write_failed", exc_info=True, serial=serial, remote=rp)
+                stage.record(source=rp, operation="write local copy", error=exc)
+                out.append(_failed_artifact(rp, stage))
     return out

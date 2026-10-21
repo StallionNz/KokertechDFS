@@ -66,6 +66,26 @@ def test_a_deleted_event_invalidates_the_integrity_verdict(tmp_path: pathlib.Pat
     assert "audit trail" in report["advisory"]
 
 
+def test_an_empty_inventory_is_not_verified(tmp_path: pathlib.Path) -> None:
+    """A case with nothing registered has nothing verified.
+
+    The verdict fell through to ``verified`` whenever no artifact was modified,
+    missing or unreadable — including when there were no artifacts at all, so the
+    one word a reader scans was asserted over zero evidence (scan F-9).
+    """
+    case_dir = tmp_path / "case"
+    create_case_workspace(
+        case_dir=case_dir, case_id="CASE-EMPTY", examiner="Examiner", title="Empty"
+    )
+
+    report = case_integrity_report(case_dir)
+
+    assert report["summary"]["artifact_count"] == 0
+    assert report["summary"]["custody_chain_status"] == "empty"
+    assert report["summary"]["case_record_status"] == "empty"
+    assert "nothing to verify" in report["advisory"]
+
+
 def test_an_edited_event_invalidates_the_chain(tmp_path: pathlib.Path) -> None:
     case_dir = _case(tmp_path)
 

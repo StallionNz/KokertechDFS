@@ -1331,6 +1331,33 @@ def test_executive_report_evidence_chain_renders_tree() -> None:
     assert "custody chain path" in html  # legend entry
 
 
+def test_the_evidence_chain_shows_the_case_record_verdict() -> None:
+    """A broken audit trail must not render beside a green custody badge.
+
+    The badge followed ``custody_chain_status`` only, so a case whose event log was
+    tampered with still read ``verified`` to whoever opened the report (scan F-2).
+    """
+    base = pathlib.Path(__file__).resolve().parents[2] / "dfs" / "templates"
+    integrity = {
+        "custody_chain": {"verification": {"status": "verified"}},
+        "summary": {"custody_chain_status": "verified", "case_record_status": "invalid"},
+    }
+    html = render_html_report(
+        base / "executive_report.html",
+        {
+            "case_id": "CASE-RECORD",
+            "report_metrics": {},
+            "artifacts": [],
+            "evidence_inventory": _chain_inventory(),
+            "integrity": integrity,
+        },
+    )
+
+    assert "Chain of custody: verified" in html
+    assert "Case record: invalid" in html
+    assert 'class="badge critical">Case record: invalid' in html
+
+
 def test_executive_report_evidence_chain_empty_state() -> None:
     """Reports without an inventory show the chain empty state, not a blank SVG."""
     base = pathlib.Path(__file__).resolve().parents[2] / "dfs" / "templates"

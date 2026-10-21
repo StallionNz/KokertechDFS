@@ -1028,6 +1028,7 @@ def _comparison_integrity_rows(left: dict[str, Any], right: dict[str, Any]) -> l
         ("unreadable_count", "Unreadable"),
         ("unsupported_count", "Unsupported"),
         ("custody_chain_status", "Custody chain"),
+        ("case_record_status", "Case record"),
     )
     rows: list[dict[str, Any]] = []
     for key, label in labels:

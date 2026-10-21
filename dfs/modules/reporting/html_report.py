@@ -2345,6 +2345,7 @@ _CHAIN_STATUS_COLORS = {
     "missing": "#f59e0b",
     "unreadable": "#ef4444",
     "unsupported": "#f59e0b",
+    "external": "#f59e0b",
     "unknown": "#64748b",
 }
 
@@ -2386,6 +2387,7 @@ def _evidence_chain(inventory: Any, integrity: Any = None) -> dict[str, Any]:
         "hidden_count": 0,
         "chain_path": [],
         "chain_status": "unknown",
+        "record_status": "unknown",
         "chain_head_short": "",
     }
     if not isinstance(inventory, list):
@@ -2529,6 +2531,12 @@ def _evidence_chain(inventory: Any, integrity: Any = None) -> dict[str, Any]:
         or verification.get("status")
         or "unknown"
     )
+    # The record verdict answers a different question from the custody badge — whether
+    # the case's own audit trail still verifies — and used to be computed and then
+    # dropped here, so a broken trail rendered as "verified" (scan F-2).
+    record_status = str(
+        ((integrity or {}).get("summary") or {}).get("case_record_status") or "unknown"
+    )
 
     return {
         "empty": False,
@@ -2542,5 +2550,6 @@ def _evidence_chain(inventory: Any, integrity: Any = None) -> dict[str, Any]:
         "hidden_count": hidden_count,
         "chain_path": chain_order,
         "chain_status": chain_status,
+        "record_status": record_status,
         "chain_head_short": _truncate(str(chain_head), 16) if chain_head else "",
     }

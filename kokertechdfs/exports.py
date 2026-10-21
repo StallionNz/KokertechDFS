@@ -192,7 +192,9 @@ def _chain_report_context(result: dict[str, Any]) -> dict[str, Any]:
         "entry_count": result.get("evidence_count", 0),
         "chain_head_sha256": summary.get("chain_head_sha256"),
         "entries": result.get("entries", []),
-        "verification": summary.get("verification") or {"status": "verified"},
+        # A missing verification block is not a verification: the document an examiner
+        # files must not assert a check that never ran (scan F-5).
+        "verification": summary.get("verification") or {"status": "unknown"},
         "signature": signature,
     }
 

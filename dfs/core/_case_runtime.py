@@ -82,30 +82,60 @@ def _runtime_session_logs_tail(
     session: CaseRuntimeSession,
     *,
     limit: int = 50,
+    lines: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     offset = max(session.event_count - max(limit, 0), 0)
-    events = _runtime_session_events(case_dir, session, offset=offset, limit=limit)
+    if lines is None:
+        _status, lines = _read_runtime_session_log(case_dir, session)
+    if not lines:
+        return []
+    events = _paginate_runtime_session_events(lines, offset=offset, limit=limit)
     return [entry["event"] for entry in events]
 
 
-def _runtime_session_log_status(
-    case_dir: pathlib.Path, session: CaseRuntimeSession
-) -> dict[str, Any]:
-    """Return the verdict about how the session's event log was read.
+def _read_runtime_session_log(
+    case_dir: pathlib.Path,
+    session: CaseRuntimeSession,
+) -> tuple[dict[str, Any], list[str] | None]:
+    """Read the session's event log once, returning its verdict and its lines.
+
+    Both answers come from the same read, because they are two claims about the
+    same act. The verdict used to be a one-byte probe, so a log that opened and
+    then failed partway through answered ``ok`` while the reader returned fewer
+    events — the trail said "read" about a read that had failed (scan F-7,
+    residual case). ``unavailable`` still means the recorded path could not be
+    resolved inside the case; ``empty`` still means there is no log to read.
 
     The verdict travels beside the events rather than inside them: a synthetic
     error event in the stream is indistinguishable from one the runtime wrote
     (case-bundle hardening R1/R2).
     """
     if not session.logs_path:
-        return {"status": "empty", "error": None}
+        return {"status": "empty", "error": None}, None
     try:
         path = resolve_case_stored_path(case_dir, session.logs_path, label="runtime session log")
     except ValueError as exc:
-        return {"status": "unavailable", "error": str(exc)}
+        return {"status": "unavailable", "error": str(exc)}, None
     if not path.exists():
-        return {"status": "empty", "error": None}
-    return {"status": "ok", "error": None}
+        return {"status": "empty", "error": None}, None
+    if path.is_dir():
+        return {"status": "unreadable", "error": f"{path} is a directory, not a log file"}, None
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        # A decode failure is a failure to read too. It used to escape the event
+        # reader entirely, so a corrupt log raised out of the details view while
+        # the status beside it said ``ok``.
+        return {"status": "unreadable", "error": f"{type(exc).__name__}: {exc}"}, None
+    return {"status": "ok", "error": None}, text.splitlines()
+
+
+def _runtime_session_log_status(
+    case_dir: pathlib.Path, session: CaseRuntimeSession
+) -> dict[str, Any]:
+    """Return the verdict about how the session's event log was read."""
+    status, _lines = _read_runtime_session_log(case_dir, session)
+    return status
 
 
 def _runtime_session_events(
@@ -114,29 +144,41 @@ def _runtime_session_events(
     *,
     offset: int = 0,
     limit: int = 50,
+    lines: list[str] | None = None,
 ) -> list[dict[str, Any]]:
-    if not session.logs_path:
+    if lines is None:
+        _status, lines = _read_runtime_session_log(case_dir, session)
+    if not lines:
         return []
-    try:
-        path = resolve_case_stored_path(case_dir, session.logs_path, label="runtime session log")
-    except ValueError:
-        # No events, and the caller reports why via ``_runtime_session_log_status``.
-        return []
-    if not path.exists():
-        return []
+    return _paginate_runtime_session_events(lines, offset=offset, limit=limit)
+
+
+def _paginate_runtime_session_events(
+    lines: list[str],
+    *,
+    offset: int = 0,
+    limit: int = 50,
+) -> list[dict[str, Any]]:
+    """Turn already-read log lines into cursor-stamped events."""
     safe_offset = max(offset, 0)
     safe_limit = max(limit, 0)
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return []
     selected = lines[safe_offset : safe_offset + safe_limit] if safe_limit else []
     events: list[dict[str, Any]] = []
     for index, line in enumerate(selected, start=safe_offset):
         try:
             parsed = json.loads(line)
-        except Exception:
-            parsed = {"timestamp_utc": _utc_now(), "event_type": "raw", "message": line}
+        except Exception as exc:
+            # A line that cannot be parsed is not an event that happened now. The
+            # substitution used to stamp _utc_now() on it, which sorted a corrupted
+            # row to the end of the timeline and made it indistinguishable from a
+            # logged one (scan F-7).
+            parsed = {
+                "timestamp_utc": None,
+                "event_type": "unparsed",
+                "error": f"{type(exc).__name__}: {exc}",
+                "line_number": index + 1,
+                "message": line,
+            }
         events.append({"cursor": index + 1, "event": parsed})
     return events
 
@@ -149,11 +191,16 @@ def _runtime_session_detail_payload(
     event_cursor: int | None = None,
 ) -> dict[str, Any]:
     stream_offset = max(event_cursor or 0, 0)
-    stream_events = _runtime_session_events(
-        case_dir, session, offset=stream_offset, limit=event_limit
+    # One read of the log serves the verdict, the stream and the tail. Before
+    # this, the payload read the file twice and probed it a third time, so the
+    # verdict and the events could disagree about the same file (scan F-7).
+    log_status, log_lines = _read_runtime_session_log(case_dir, session)
+    stream_events = (
+        _paginate_runtime_session_events(log_lines, offset=stream_offset, limit=event_limit)
+        if log_lines
+        else []
     )
     payload = _runtime_session_summary_payload(session)
-    log_status = _runtime_session_log_status(case_dir, session)
     payload.update(
         {
             "logs_status": log_status["status"],
@@ -162,7 +209,9 @@ def _runtime_session_detail_payload(
             "script_inventory": [
                 _runtime_script_payload(script) for script in session.script_inventory
             ],
-            "events_tail": _runtime_session_logs_tail(case_dir, session, limit=event_limit),
+            "events_tail": _runtime_session_logs_tail(
+                case_dir, session, limit=event_limit, lines=log_lines
+            ),
             "event_stream": {
                 "requested_cursor": event_cursor,
                 "returned_count": len(stream_events),

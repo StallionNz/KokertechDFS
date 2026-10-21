@@ -83,6 +83,19 @@ class CustodyConfigError(DfsError):
         super().__init__(message, error_code="DF-8002")
 
 
+class ArtifactOutsideCaseError(DfsError, ValueError):
+    """An artifact path lies outside the case root and cannot travel with the bundle.
+
+    Registration used to accept such a path and store it absolute, so the case
+    verified only on the machine that wrote it and a re-hash read whatever sat at
+    that path afterwards (scan F-10). Also a :class:`ValueError`, because the
+    caller passed a path registration cannot accept.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, error_code="DF-8003")
+
+
 class RateLimitExceeded(DeviceError):
     """A device operation was refused because it exceeded the configured rate limit.
 

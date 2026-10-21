@@ -9,7 +9,10 @@ from typing import Any, cast
 
 from dfs.core.exceptions import DfsError
 from dfs.core.logging import get_logger
-from dfs.modules.network._pcap_dns import extract_dns_records, summarize_dns_records
+from dfs.modules.network._pcap_dns import (
+    extract_dns_records_with_status,
+    summarize_dns_records,
+)
 from dfs.modules.network._pcap_http import (
     extract_http_requests,
     extract_http_responses,
@@ -204,11 +207,11 @@ def analyze_pcap(path: pathlib.Path) -> dict[str, Any]:
             log.warning("pcap_deep_parse_failed", exc_info=True, pcap=str(path))
             parse_errors.append(f"scapy fallback: {type(exc).__name__}: {exc}")
 
-    text_dns_records = extract_dns_records(texts)
+    text_dns = extract_dns_records_with_status(texts)
     seen_dns = {
         (str(item.get("query") or ""), str(item.get("answer") or "")) for item in dns_records
     }
-    for record in text_dns_records:
+    for record in text_dns.records:
         key = (str(record.get("query") or ""), str(record.get("answer") or ""))
         if key in seen_dns:
             continue
@@ -243,7 +246,9 @@ def analyze_pcap(path: pathlib.Path) -> dict[str, Any]:
         "total_packets": total_packets,
         "protocols": dict(sorted(protocols.items())),
         "top_ports": [{"name": name, "count": count} for name, count in ports.most_common(8)],
-        "dns": summarize_dns_records(dns_records),
+        "dns": summarize_dns_records(
+            dns_records, truncated=text_dns.truncated, dropped_count=text_dns.dropped_count
+        ),
         "http": summarize_http_requests(http_requests, http_responses),
         "tls": tls,
         "hosts": hosts[:50],
