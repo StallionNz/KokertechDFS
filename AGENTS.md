@@ -39,6 +39,34 @@ implementing.
    whole-tree baseline commit, and **no remote configured**. Commit locally;
    never push without being asked.*
 
+## Finishing a task
+
+A task is done when an artifact says so, not when the diff looks right. Every
+final answer states three things, in this order:
+
+- **Verified** — the command that ran, its exit status, and what it proves.
+- **Not run** — checks that were skipped, and why they could not be affected.
+- **Limitations** — what remains unchecked, or needs a human in front of it.
+
+Two cheap guards keep the written record honest. Run them after editing docs,
+skills or scripts:
+
+```bash
+./.venv/Scripts/python.exe scripts/check_doc_paths.py     # cited paths exist, lines in range
+./.venv/Scripts/python.exe scripts/check_agent_assets.py  # skill frontmatter and references resolve
+```
+
+`check_doc_paths.py` covers living documentation — `README.md`, this file,
+`docs/`, `conductor/*.md` and active tracks. `CHANGELOG.md`, the scan reports
+and `conductor/archive/` are history: a citation to a file deleted after the
+entry was written was true when written, so they are exempt by design. The
+checker verifies the floor (the path exists, the line is inside the file), not
+that the cited line says what the sentence claims — see rule 5 of
+[`conductor/tool_use_rules.md`](conductor/tool_use_rules.md).
+
+`.agents/` is gitignored, so `check_agent_assets.py` has nothing to check in a
+clean checkout; it is a local guard for machine-local skills, not a CI gate.
+
 ## Checking the declared Python floor (`requires-python = ">=3.12"`)
 
 The venv above is 3.14, so it cannot settle the floor claim, and GUI thread
