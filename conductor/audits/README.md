@@ -27,7 +27,7 @@ new ones; five are fixed, and the dead `timeout_s` is the one still open:
 
 | Fingerprint | Finding | Status |
 |---|---|---|
-| `e0fbe802` | `dfs forensics sqlite` opened its evidence database read-write, so SQLite checkpointed the WAL into the file and its hash changed | fixed in `ba20e17` — every reader in the evidence packages opens through `read_only_uri`, pinned by a hash-around-the-read test and a source walk |
+| `e0fbe802` | `dfs forensics sqlite` opened its evidence database read-write, so SQLite checkpointed the WAL into the file and its hash changed | fixed in `ba20e17` and `a9c314f` — every reader in the evidence packages opens through `open_evidence_db`, which reads a private copy when the log has to be consulted, so neither the bytes nor the directory change; pinned by hash-and-listing tests and a source walk |
 | `d6369bff` | `deauth_capture` still recorded the constant `"Target Network"`; the previous pass changed three of four sites | fixed in `f779e83` — the parameter is read, and a test asserts both the name and `None` |
 | `a5b7a46d` | Every `dfs exploit` subcommand except `handshake-capture` ignored the case named at group level and wrote no record; the authorization trail is in-memory only | fixed in `f779e83` — `ScopeCaseCommand` fills `case_dir` from the scope on all 30 commands, and a test walks the tree for one added later |
 | `1511e36f` | A rogue-AP SSID containing `/` or `:` crashed the record write after the AP was deployed | fixed in `f779e83` — `safe_record_name` reduces every interpolated value to one filename component |
