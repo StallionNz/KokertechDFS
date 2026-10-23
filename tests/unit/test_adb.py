@@ -1,4 +1,5 @@
 import os
+import pathlib
 import subprocess
 
 import pytest
@@ -86,11 +87,20 @@ def test_run_raises_on_nonzero_returncode(monkeypatch: pytest.MonkeyPatch) -> No
         adb.run(["devices"])
 
 
+def _adb_that_writes(cmd: list[str], content: bytes, *, returncode: int = 0) -> None:
+    """Model adb writing its payload into the destination it was handed."""
+    destination = pathlib.Path(cmd[-1])
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(content)
+
+
 def test_pull_and_push_call_adb(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     calls = []
 
     def fake_run(cmd, **kwargs):
         calls.append(cmd)
+        if "pull" in cmd:
+            _adb_that_writes(cmd, b"pulled")
         return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
@@ -102,6 +112,85 @@ def test_pull_and_push_call_adb(monkeypatch: pytest.MonkeyPatch, tmp_path) -> No
 
     assert any("push" in c for c in calls[0])
     assert any("pull" in c for c in calls[1])
+
+
+def test_a_completed_pull_publishes_the_file_and_no_partial(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """The destination appears only once the transfer finished."""
+    destination = tmp_path / "evidence" / "app.db"
+
+    def fake_run(cmd, **kwargs):
+        _adb_that_writes(cmd, b"SQLite format 3\x00complete")
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    AdbClient(adb_path="adb").pull("serial1", "/data/app.db", destination)
+
+    assert destination.read_bytes() == b"SQLite format 3\x00complete"
+    assert sorted(path.name for path in destination.parent.iterdir()) == ["app.db"]
+
+
+def test_a_failed_pull_leaves_no_truncated_file_behind(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """adb writes straight into its destination, so a failed transfer used to
+    leave half a database at the artifact path; a caller that checks exists()
+    and a non-zero size cannot tell that from a complete acquisition."""
+    destination = tmp_path / "evidence" / "app.db"
+
+    def fake_run(cmd, **kwargs):
+        _adb_that_writes(cmd, b"SQLite format 3\x00" + b"\x00" * 8)
+        return subprocess.CompletedProcess(
+            args=cmd,
+            returncode=1,
+            stdout="",
+            stderr="adb: error: failed to copy '/data/app.db' to '...': closed",
+        )
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    with pytest.raises(ExternalToolError):
+        AdbClient(adb_path="adb").pull("serial1", "/data/app.db", destination)
+
+    assert not destination.exists()
+    assert list(destination.parent.iterdir()) == []
+
+
+def test_a_timed_out_pull_leaves_no_truncated_file_behind(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A timeout kills adb mid-copy, which is the truncation case."""
+    destination = tmp_path / "evidence" / "app.db"
+
+    def fake_run(cmd, **kwargs):
+        _adb_that_writes(cmd, b"SQLite format 3\x00" + b"\x00" * 8)
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    with pytest.raises(ExternalToolError):
+        AdbClient(adb_path="adb").pull("serial1", "/data/app.db", destination)
+
+    assert not destination.exists()
+    assert list(destination.parent.iterdir()) == []
+
+
+def test_a_pull_that_reports_success_without_a_file_is_a_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A zero exit code is not a file: it must not pass for an acquisition."""
+    destination = tmp_path / "evidence" / "app.db"
+
+    def fake_run(cmd, **kwargs):
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+
+    with pytest.raises(ExternalToolError):
+        AdbClient(adb_path="adb").pull("serial1", "/data/app.db", destination)
+
+    assert not destination.exists()
 
 
 def test_has_su_parses_exit_code(monkeypatch: pytest.MonkeyPatch) -> None:

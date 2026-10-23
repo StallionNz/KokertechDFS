@@ -285,6 +285,15 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **An interrupted `adb pull` leaves no file for an extraction to read.** adb
+  writes into the destination it is handed, so a timeout, an unplug or a killed
+  adb left a truncated database or partition image at the artifact path, and
+  callers that check `exists()` and a non-zero size cannot tell that from a
+  complete acquisition. `AdbClient.pull` and the ADB-TCP extractor's `pull_file`
+  now pull to a `.part` beside the destination and rename it into place only
+  when adb reports success, deleting the partial on failure; a success with no
+  file is an error rather than an empty artifact. Physical extraction counts a
+  partition by the pull's result, not by a file sitting at the expected path.
 - **`deauth_capture` uses the window it is given.** It slept 5 s, sent the
   deauthentication, slept 10 s and looked at the capture once, so `timeout_s`
   changed the argument and not the wait: a caller asking for 120 s got 15 s and

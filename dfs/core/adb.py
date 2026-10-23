@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 import pathlib
+import shutil
 import subprocess  # nosec B404 - subprocess is essential for ADB CLI interaction; all calls use controlled arguments
 import time
 from collections.abc import Sequence
@@ -17,6 +19,14 @@ from dfs.core.rate_limiter import RateLimiter
 #: `adb connect`). Such calls still pass through the limiter, on one shared
 #: bucket, rather than bypassing it.
 _NO_DEVICE_KEY = "<no-device>"
+
+
+def discard_partial_transfer(path: pathlib.Path) -> None:
+    """Remove a half-written transfer, whether adb left a file or a directory."""
+    if path.is_dir():
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        path.unlink(missing_ok=True)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -273,25 +283,48 @@ class AdbClient(_RateLimitedMixin, AdbDeviceQueryMixin):
     def pull(
         self, serial: str, remote_path: str, local_path: pathlib.Path, timeout_s: float = 120.0
     ) -> None:
-        """Pull a file from the device.
+        """Pull a file from the device, publishing it only when the transfer ends.
+
+        ``adb pull`` writes into the destination it is handed, so a transfer cut
+        off by a timeout, an unplug or a killed adb leaves a truncated file at
+        the artifact path. Callers check ``exists()`` and a non-zero size, which
+        cannot tell that from a complete acquisition, so the pull happens beside
+        the destination and is renamed into place only after adb reports success.
+        A failed pull leaves nothing at ``local_path``.
 
         Args:
             serial: Device serial.
             remote_path: Path on the device.
             local_path: Destination path.
             timeout_s: Maximum runtime.
+
+        Raises:
+            DeviceError: If serial is missing.
+            ExternalToolError: If adb fails, times out, or reports success
+                without producing a file.
         """
         if not serial:
             raise DeviceError("Missing device serial")
         local_path.parent.mkdir(parents=True, exist_ok=True)
+        partial = local_path.with_name(f".{local_path.name}.part")
+        discard_partial_transfer(partial)
         self._log.debug(
             "adb_pull",
             serial=serial,
             remote_path=remote_path,
             local_path=str(local_path),
+            partial_path=str(partial),
             timeout_s=timeout_s,
         )
-        self.run(["-s", serial, "pull", remote_path, str(local_path)], timeout_s=timeout_s)
+        try:
+            self.run(["-s", serial, "pull", remote_path, str(partial)], timeout_s=timeout_s)
+        except BaseException:
+            # Whatever adb managed to write is not the evidence anyone asked for.
+            discard_partial_transfer(partial)
+            raise
+        if not partial.exists():
+            raise ExternalToolError(f"adb reported success pulling {remote_path} but wrote no file")
+        os.replace(partial, local_path)
 
     def push(
         self, serial: str, local_path: pathlib.Path, remote_path: str, timeout_s: float = 120.0

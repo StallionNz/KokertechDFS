@@ -178,6 +178,9 @@ def test_adb_connect_disconnect_pull_success(monkeypatch, tmp_path) -> None:
         if args[1] == "connect":
             return _P("connected\n")
         if args[1] == "-s" and args[3] == "pull":
+            # adb writes the payload into the destination it was given, which is
+            # the partial path the client publishes only on success.
+            pathlib.Path(args[-1]).write_bytes(b"payload")
             return _P("ok\n")
         return _P("")
 

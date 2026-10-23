@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 from dfs.core.process_runner import ProcessResult
@@ -43,6 +44,80 @@ def test_logical_and_filesystem_extraction_accumulate_totals(tmp_path: Path) -> 
     assert logical.total_bytes == 8
     assert filesystem.total_files == 1
     assert filesystem.total_bytes == 4
+
+
+def _adb_pull_writing(content: bytes, returncode: int) -> Any:
+    """Model an adb invocation: write the payload into its destination argument."""
+
+    def run(cmd: list[str], **_kwargs: Any) -> ProcessResult:
+        if "pull" in cmd:
+            destination = Path(cmd[-1])
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(content)
+        return ProcessResult(tuple(cmd), returncode, "", "adb: error: failed to copy")
+
+    return run
+
+
+def test_a_failed_pull_file_leaves_no_truncated_image(tmp_path: Path) -> None:
+    """A pulled image used to stay at its destination even when adb failed.
+
+    The physical path counted whatever sat at ``<partition>.img`` by existence,
+    so a transfer that died halfway became a partition in the result.
+    """
+    extractor = DataExtractor(output_dir=tmp_path)
+    destination = tmp_path / "images" / "data.img"
+
+    with patch(
+        "dfs.modules.exploitation.adb_tcp.extractor.run_process",
+        side_effect=_adb_pull_writing(b"half an image", returncode=1),
+    ):
+        success, local_path = extractor.pull_file("device", "/sdcard/data.img", destination)
+
+    assert success is False
+    assert local_path is None
+    assert not destination.exists()
+    assert list(destination.parent.iterdir()) == []
+
+
+def test_a_completed_pull_file_publishes_the_image(tmp_path: Path) -> None:
+    """The destination appears only after a finished transfer."""
+    extractor = DataExtractor(output_dir=tmp_path)
+    destination = tmp_path / "images" / "data.img"
+
+    with patch(
+        "dfs.modules.exploitation.adb_tcp.extractor.run_process",
+        side_effect=_adb_pull_writing(b"a whole image", returncode=0),
+    ):
+        success, local_path = extractor.pull_file("device", "/sdcard/data.img", destination)
+
+    assert success is True
+    assert local_path == destination
+    assert destination.read_bytes() == b"a whole image"
+    assert sorted(path.name for path in destination.parent.iterdir()) == ["data.img"]
+
+
+def test_a_failed_partition_pull_is_not_counted(tmp_path: Path) -> None:
+    """The result counts what the pull reported, not what is on disk."""
+    extractor = DataExtractor(output_dir=tmp_path)
+
+    def stale_file(_target: str, _remote: str, local: Path) -> tuple[bool, None]:
+        # A file from an earlier attempt, which this pull did not produce.
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.write_bytes(b"stale")
+        return False, None
+
+    with (
+        patch(
+            "dfs.modules.exploitation.adb_tcp.extractor.run_process",
+            return_value=ProcessResult(("adb",), 0, "uid=0(root)", ""),
+        ),
+        patch.object(extractor, "pull_file", side_effect=stale_file),
+    ):
+        result = extractor.extract("device", ExtractionType.PHYSICAL)
+
+    assert result.total_files == 0
+    assert result.total_bytes == 0
 
 
 def test_physical_extraction_requires_root(tmp_path: Path) -> None:
