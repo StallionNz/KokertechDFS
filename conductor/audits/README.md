@@ -16,11 +16,27 @@ file), one for `repo` and one for `security`.
 |---|---|---|
 | `AUDIT_Dfs_REPO_20261023.md` · `AUDIT_Dfs_SECURITY_20261023.md` | `1245cfd` plus the in-flight "failure is not an empty result" worktree | 9 repo findings (4 medium, 5 low) and 3 security (2 medium, 1 low); superseded by the 2026-10-24 pass |
 | `AUDIT_Dfs_REPO_20261024.md` · `AUDIT_Dfs_SECURITY_20261024.md` · `AUDIT_Dfs_ALLMODES_20261024.md` | the worktree implementing the 2026-10-23 pass (46 files, +1,326 / −328) | 12 repo findings (4 medium, 8 low), 4 security (3 medium, 1 low), one needs-validation; this is the spec commits `9c5fddc` and `3a7bad2` implemented |
-| `AUDIT_Dfs_REPO_20261024-2.md` · `AUDIT_Dfs_SECURITY_20261024-2.md` · `AUDIT_Dfs_ALLMODES_20261024-2.md` | `3a7bad2` | **current**: 6 repo findings (3 medium, 3 low) and 2 security (1 medium, 1 low) — 4 distinct defects — release gate `BLOCK` |
+| `AUDIT_Dfs_REPO_20261024-2.md` · `AUDIT_Dfs_SECURITY_20261024-2.md` · `AUDIT_Dfs_ALLMODES_20261024-2.md` | `3a7bad2` | 6 repo findings (3 medium, 3 low) and 2 security (1 medium, 1 low) — 4 distinct defects — release gate `BLOCK`; all six fixed, see below |
+| `AUDIT_Dfs_REPO_20261024-3.md` · `AUDIT_Dfs_SECURITY_20261024-3.md` · `AUDIT_Dfs_ALLMODES_20261024-3.md` | `0d1e7d1` | **current**: 5 repo findings (1 high, 2 medium, 2 low) and 2 security, which are the same two root causes seen from the integrity and audit-trail sides — release gate `BLOCK` |
 
 ## State of the current pass
 
-The current pass was a verification run over the two commits that implemented
+The current pass is a fresh read of `0d1e7d1`, written after the previous pass's
+six fixes landed. It confirms one defect that only half-landed and finds four
+new ones. All six are open:
+
+| Fingerprint | Finding | Status |
+|---|---|---|
+| `e0fbe802` | `dfs forensics sqlite` opens its evidence database read-write, so SQLite checkpoints the WAL into the file and its hash changes | open — release blocker |
+| `d6369bff` | `deauth_capture` still records the constant `"Target Network"`; the previous pass changed three of four sites | open — the same defect `c71eaf9` claimed to close |
+| `a5b7a46d` | Every `dfs exploit` subcommand except `handshake-capture` ignores the case named at group level and writes no record; the authorization trail is in-memory only | open |
+| `1511e36f` | A rogue-AP SSID containing `/` or `:` crashes the record write after the AP is deployed | open |
+| `f6b80839` | `deauth_capture` accepts `timeout_s` and never reads it | open |
+| `7edbcc3c` | `HandshakeCheck.FOUND` is decided by the substring `"handshake"` in tshark's packet summary, which real tshark does not print | needs validation — no tshark on the auditing machine |
+
+## State of the 2026-10-24 second pass (closed)
+
+The second pass was a verification run over the two commits that implemented
 the previous one. Its release gate blocked on four defects and it also reported
 two lows; all six have since been fixed, and each one is recorded in
 `CHANGELOG.md` under `[Unreleased]`:
@@ -29,7 +45,7 @@ two lows; all six have since been fixed, and each one is recorded in
 |---|---|---|
 | `4a17c0d9` | Footprint gate enumerated every build tree before filtering; its own test timed out | fixed in `7cd5c55` — the walk prunes before descending (54 s → 0.09 s) |
 | `c4f0a7b2` | Handshake capture written to the system temp directory, outside the case | fixed in `7cd5c55` — `output_dir` is required and the command takes it from the case |
-| `9d3be614` | Captured handshake recorded the constant `"Target Network"` as the ESSID | fixed in `c71eaf9` — the name comes from the caller and is `null` when absent |
+| `9d3be614` | Captured handshake recorded the constant `"Target Network"` as the ESSID | **partly** fixed in `c71eaf9` — three of the four construction sites take the caller's name; the deauthentication path still writes the constant, reopened as `d6369bff` |
 | `0b5c7f31` | `.ab` payload copied without the extraction byte budget | fixed in `c71eaf9` — streamed through `copy_entry_bounded` |
 | `e83a5b47` | A device with no Keystore 2.0 database is reported as a failed read | fixed in `2b0a16b` — absence is no longer recorded as a failure |
 | `7c1de9a0` | `dfs --help` still imports every command group | fixed in `2b0a16b` — help renders from the registration table |
