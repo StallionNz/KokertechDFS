@@ -123,6 +123,40 @@ def test_deauth_capture_success_and_no_handshake(tmp_path: pathlib.Path) -> None
     assert missing.error == "Handshake not captured after deauth"
 
 
+def test_deauth_capture_records_the_essid_it_was_given(tmp_path: pathlib.Path) -> None:
+    """The deauth path records the caller's name, and ``None`` when there is none.
+
+    It accepted ``essid`` and then wrote the constant "Target Network" into the
+    case record: the same misattribution fixed on the other capture path, left in
+    place here.
+    """
+    capture = HandshakeCapture()
+    found = (HandshakeCheck.FOUND, pathlib.Path("capture_aabbccddeeff-01.cap"))
+
+    with (
+        # A fresh result per call: the method mutates what ``_start_capture``
+        # returns, so one shared instance would make both calls one object.
+        patch.object(
+            capture,
+            "_start_capture",
+            side_effect=lambda *_a, **_k: HandshakeResult(success=True),
+        ),
+        patch.object(capture, "_send_deauth", return_value=True),
+        patch.object(capture, "_check_capture_prefix", return_value=found),
+        patch.object(capture, "_stop_capture"),
+        patch("dfs.modules.exploitation.wifi.handshake.time.sleep"),
+    ):
+        named = capture.deauth_capture(
+            "aa:bb:cc:dd:ee:ff", output_dir=str(tmp_path), essid="CorpWiFi"
+        )
+        unnamed = capture.deauth_capture("aa:bb:cc:dd:ee:ff", output_dir=str(tmp_path))
+
+    assert named.handshake is not None
+    assert named.handshake.essid == "CorpWiFi"
+    assert unnamed.handshake is not None
+    assert unnamed.handshake.essid is None
+
+
 def test_capture_helpers_and_process_cleanup() -> None:
     """Capture helpers cover command outcomes and cleanup fallbacks."""
     capture = HandshakeCapture()

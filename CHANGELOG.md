@@ -907,6 +907,31 @@ completes (see `conductor/workflow.md`).
     callers that report a status. Callers branch on the flag, not on the
     message (`tests/unit/test_process_runner.py`).
 
+### Fixed (2026-10-24 third audit)
+
+- **The deauthentication capture records the ESSID it was given.**
+  `deauth_capture` accepted `essid` and then built the real result with
+  `HandshakeInfo(..., essid="Target Network")` — the constant the other three
+  construction sites had already shed — so `--deauth --essid CorpWiFi` recorded a
+  capture under a name that belongs to no network, and every later correlation by
+  ESSID attributed the handshake to it. Only the dry-run branch read the
+  parameter, which is why the CLI test asserting that a known ESSID is passed
+  through still passed: it exercised `capture`, never `deauth_capture`.
+- **`dfs exploit --case-dir` now reaches every subcommand, and a record filename
+  is a safe component.** The case named once at the group was bound to the
+  authorization scope, but each subcommand read its own `--case-dir`, so all but
+  `handshake-capture` ran, printed success and wrote nothing into the case — and
+  the authorization trail is an in-process list, so nothing survived the run.
+  The fallback is a property of the command class now (`ScopeCaseCommand`),
+  applied to all 30 commands that accept `--case-dir`, and a test walks the
+  command tree so one added later without it fails the suite. Writing the record
+  exposed the next defect along the same line: filenames interpolated the SSID,
+  target or package name raw, so a separator in one raised *after* the action had
+  already run (`rogue_ap_Corp/WiFi.json` was a `ValueError`, `Corp:WiFi` a
+  `WinError 87`). `safe_record_name` reduces each value to one component
+  (`rogue_ap_Corp_WiFi.json`), and a group-level run of a command with no case
+  still writes nothing, as before.
+
 ### Fixed (2026-10-24 audit)
 
 - **The fuzz corpus no longer depends on the machine that generated it.**
