@@ -34,6 +34,13 @@ new ones; all six are fixed, so none of this pass's findings is open:
 | `f6b80839` | `deauth_capture` accepts `timeout_s` and never reads it | fixed in `c861ee9` — the deauthentication path checks every 5 s until the window closes and the CLI exposes `--timeout`; measured on a real clock, a 12 s window ran 12.0 s and made 3 checks |
 | `7edbcc3c` | `HandshakeCheck.FOUND` is decided by the substring `"handshake"` in tshark's packet summary, which real tshark does not print | fixed in `2d8ec5b` — the check asks for `wlan_rsna_eapol.keydes.msgnr` and requires messages 2 and 3; a committed capture, the output real TShark 4.4.19 produces for it and a test that runs tshark when present pin the decision |
 
+Both needs-validation items from this pass are settled. The tshark one is the
+row above; the other — whether an interrupted `adb pull` leaves a parseable
+partial file — was confirmed with a fake adb that writes half the payload and
+exits 1, and fixed in `c3c04bd`: a pull transfers to a `.part` beside the destination
+and is published only when adb reports success, and physical extraction counts a
+partition by the pull's result rather than by a file existing at the path.
+
 ## State of the 2026-10-24 second pass (closed)
 
 The second pass was a verification run over the two commits that implemented
