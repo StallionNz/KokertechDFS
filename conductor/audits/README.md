@@ -21,8 +21,9 @@ file), one for `repo` and one for `security`.
 ## State of the current pass
 
 The current pass was a verification run over the two commits that implemented
-the previous one. Its release gate blocked on four defects; each has since been
-fixed and is recorded in `CHANGELOG.md` under `[Unreleased]`:
+the previous one. Its release gate blocked on four defects and it also reported
+two lows; all six have since been fixed, and each one is recorded in
+`CHANGELOG.md` under `[Unreleased]`:
 
 | Fingerprint | Finding | Status |
 |---|---|---|
@@ -30,8 +31,8 @@ fixed and is recorded in `CHANGELOG.md` under `[Unreleased]`:
 | `c4f0a7b2` | Handshake capture written to the system temp directory, outside the case | fixed in `7cd5c55` — `output_dir` is required and the command takes it from the case |
 | `9d3be614` | Captured handshake recorded the constant `"Target Network"` as the ESSID | fixed in `c71eaf9` — the name comes from the caller and is `null` when absent |
 | `0b5c7f31` | `.ab` payload copied without the extraction byte budget | fixed in `c71eaf9` — streamed through `copy_entry_bounded` |
-| `e83a5b47` | A device with no Keystore 2.0 database is reported as a failed read | **open** |
-| `7c1de9a0` | `dfs --help` still imports every command group | **open** |
+| `e83a5b47` | A device with no Keystore 2.0 database is reported as a failed read | fixed in `2b0a16b` — absence is no longer recorded as a failure |
+| `7c1de9a0` | `dfs --help` still imports every command group | fixed in `2b0a16b` — help renders from the registration table |
 
 The pass's one needs-validation item — whether a file `airodump-ng` writes into
 `/tmp` is world-readable — is no longer reachable: captures are written inside
