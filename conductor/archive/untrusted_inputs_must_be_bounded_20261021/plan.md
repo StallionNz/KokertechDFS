@@ -44,3 +44,20 @@ track is that one stated number exists. The value is asserted by
 Manual verification still required: scan a real APK (a large game, whose `assets/` exceed 8 MiB
 per entry) and confirm the report says the entry was skipped rather than producing a clean
 result.
+
+## Closure record (2026-10-24) — archived
+
+Re-checked at the shipped ceiling with no constant monkeypatched, on an archive built outside the
+repository:
+
+- an `assets/big.txt` entry declaring 9,437,209 bytes → `matches=[]`, `status=failed`, one
+  acquisition entry `scan archive entry size cap` naming the entry, the 8,388,608-byte ceiling and
+  the declared size;
+- the control entry under the ceiling → `['aws']`, `status=ok`, no acquisition errors.
+
+The cited tests (`test_apk_secrets_bytes.py`, `test_apk_secrets.py`,
+`test_apk_secrets_truncation.py`) are green, so the 500-file cap and its truncation record are
+unchanged.
+
+The manual checkpoint stays open: it asks for a real large APK, and the archive above is synthetic.
+Recorded as an open limitation in `conductor/tracks.md`.

@@ -137,3 +137,22 @@ one's.
 
 Merging `custody_chain_status` and `case_record_status`; a new verification command; any change to
 how the event chain is computed or how an artifact hash is taken.
+
+## Closure record (2026-10-24) — archived
+
+Re-checked end to end through the installed `dfs` entry point, on a case created outside the
+repository (`C:/tmp/trackcheck`):
+
+- no artifacts → `case record: empty`, the "nothing to verify" advisory on stderr, exit `1`;
+- one registered in-case artifact → `case record: verified`, exit `0`;
+- the same artifact overwritten after registration → `case record: invalid`, exit `2`;
+- `report integrity --format text` writes `- Custody chain: invalid` beside `- Case record: invalid`.
+
+`kokertechdfs/exports.py` still defaults a missing verification to `{"status": "unknown"}`;
+`pytest tests/unit/test_record_verdict_surfaces.py tests/unit/test_case_event_chain.py
+tests/unit/test_report_cli.py` → exit 0; `pytest tests/gui/test_case_record_surface.py` → 9 passed
+offscreen, including the `checking` state and the previous-case guard.
+
+The manual checkpoint stays open: no human opened the desktop app, so the status-bar verdict and the
+evidence-chain badge are proven by the offscreen suite and by the CLI runs above rather than by eye.
+That is recorded as an open limitation in `conductor/tracks.md`.

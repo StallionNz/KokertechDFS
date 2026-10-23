@@ -1,9 +1,9 @@
 {
   "track_id": "passkey_pull_cleanup_leaves_device_copies_20261021",
   "type": "bugfix",
-  "status": "in_progress",
+  "status": "completed",
   "created_at": "2026-10-21T20:27:44Z",
-  "updated_at": "2026-10-21T20:27:44Z",
+  "updated_at": "2026-10-23T22:55:33Z",
   "description": "A failed pull must not leave a copy of the passkey store on the examined device",
   "notes": "Initialized via conductor-new-track skill."
 }

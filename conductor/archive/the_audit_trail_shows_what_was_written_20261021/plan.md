@@ -78,3 +78,16 @@ Checks run on 2026-10-22, all green:
   three-event session reports `ok` with 3 events; the same log with invalid UTF-8 appended reports
   `unreadable` with `UnicodeDecodeError: ... invalid start byte`, 0 events and an empty tail, and
   nothing is raised.
+
+## Closure record (2026-10-24) — archived
+
+Re-checked against the tree: `_read_runtime_session_log` returns `(verdict, lines)` from one read,
+the status is `unreadable` for a directory and for a decode failure, `unparsed` events carry
+`timestamp_utc: None` and a 1-based `line_number`, and `unavailable`/`empty` keep their meanings.
+`pytest tests/unit/test_runtime_event_reader.py` → 9 passed, exit 0, and the paging suite
+(`tests/unit/test_tui_callback_case_flows.py`) is green, so cursors and
+`returned_count`/`has_more` are unaffected.
+
+The manual checkpoint stays open: no human has opened a session whose log has a half-written line.
+The read and verdict behaviour it asks about is exercised end to end by the tests above; recorded
+as an open limitation in `conductor/tracks.md`.

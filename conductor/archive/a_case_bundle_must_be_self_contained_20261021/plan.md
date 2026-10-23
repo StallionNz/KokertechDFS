@@ -113,3 +113,22 @@ hashed. Restoring the guard turned both green.
 
 **Remaining:** the manual checkpoint above (a human opening the GUI/TUI) and the archived-track
 decision. No CI ran: the repository still has no remote, so every result here is a hand-run.
+
+## Closure record (2026-10-24) — archived
+
+Re-checked end to end through the installed `dfs` entry point, on a case created outside the
+repository:
+
+- `dfs case register --case-dir C:/tmp/trackcheck --path C:/tmp/dfs_outside/other.csv` → exit `1`,
+  `Artifact path C:\tmp\dfs_outside\other.csv is outside the case root C:\tmp\trackcheck: a case
+  bundle must carry the bytes its manifest claims. Copy the file into the case and register it
+  there.`;
+- the manifest held the same three artifacts before and after the refusal;
+- an in-case registration still stores a relative path (`evidence\note.txt`).
+
+`pytest tests/unit/test_artifact_registration_scope.py tests/unit/test_external_artifact_verification.py`
+→ exit 0.
+
+The manual checkpoint stays open: it asks a human to open the GUI/TUI. The CLI runs above prove the
+guard and the "written but not registered" note the checkpoint is about; recorded as an open
+limitation in `conductor/tracks.md`.

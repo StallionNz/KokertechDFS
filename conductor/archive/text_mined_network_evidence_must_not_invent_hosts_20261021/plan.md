@@ -74,3 +74,22 @@ Fill this in as phases close, citing the command and its outcome. At minimum:
 - `pytest tests/unit/test_network_parser.py tests/unit/test_network_parser_phase4.py
   tests/unit/test_network_parser_status.py` exits 0;
 - any updated expectation from the old behaviour is named here with its reason.
+
+## Closure record (2026-10-24) — archived
+
+Re-checked against the tree with the spec's own probe, run on 2026-10-24:
+
+| Input | Result |
+|---|---|
+| `qname=a.example`, `qname=b.example`, `answer=10.0.0.1` | both queries, `answer: None`, emitted once each |
+| `config.json main.py libfoo.so AndroidManifest.xml` | `[]` |
+| `example.test www.example.com` | both emitted |
+| 200 distinct `qname=` lines | `truncated=True`, `dropped_count=50`, 150 records |
+| `summarize_dns_records` on the above | `query_count=200`, `returned_count=150`, `truncated=True`, `dropped_count=50` |
+
+The adjacency rule — "an answer is attributed only to a query on the **same line**" — is stated in
+the module docstring and in `extract_dns_records_with_status`. The cited parser files are green.
+
+The manual checkpoint stays open: the run above feeds the miner text directly rather than a capture
+file, so no busy capture has been read end to end by a human. Recorded as an open limitation in
+`conductor/tracks.md`.

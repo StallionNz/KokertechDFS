@@ -3,33 +3,20 @@
 This file tracks all major development tracks for the project. Each track has its own detailed plan and specification in its respective folder under `conductor/tracks/` (active) or `conductor/archive/` (archived).
 
 Three scan sets are recorded here. The eight tracks from the first Project X-Ray
-scan (`SCAN_REPORT_Dfs_20261016.md`, §8.4) were archived on 2026-10-17, and all
-seven from the second scan (`SCAN_REPORT_Dfs_20261020.md`, §8.4) were completed
-and archived on 2026-10-21. The six tracks from the third scan
-(`SCAN_REPORT_Dfs_20261021.md`, §9) are active. **The rank order is the
-execution order** — the ranking is impact ÷ (effort × risk), and the ordering
-rationale is in report §8.4.
+scan (`SCAN_REPORT_Dfs_20261016.md`, §8.4) were archived on 2026-10-17, the seven
+from the second scan (`SCAN_REPORT_Dfs_20261020.md`, §8.4) on 2026-10-21, and the
+six from the third scan (`SCAN_REPORT_Dfs_20261021.md`, §9) on 2026-10-24. **No
+track is active.** The rank order was the execution order — the ranking is
+impact ÷ (effort × risk), and the ordering rationale is in report §8.4.
 
 ---
 
 ## Active Tracks
 
-From the third scan (`SCAN_REPORT_Dfs_20261021.md`, §9). Execution order: the
-three one-line verdict fixes come first because they are the cheapest way to
-stop the tool overstating; the input-bounding work follows; the bundle-scope
-change is last because it is the only one that changes what a caller may do.
-
-| # | Track | Type | Findings | Phases | Goal |
-|---|-------|------|----------|--------|------|
-| 1 | [Passkey pull cleanup leaves device copies](./tracks/passkey_pull_cleanup_leaves_device_copies_20261021/) | bugfix | F-1 | 1 | A failed pull leaves no copy of the passkey store on the examined device. |
-| 2 | [The record verdict must reach every surface](./tracks/the_record_verdict_must_reach_every_surface_20261021/) | bugfix | F-2, F-5, F-8, F-9, F-11 | 2 | Every surface that shows a case's integrity shows the record verdict too, and `report integrity --check` can fail on it. |
-| 3 | [Text-mined network evidence must not invent hosts](./tracks/text_mined_network_evidence_must_not_invent_hosts_20261021/) | bugfix | F-4, F-6 | 2 | A text-mined answer is attributed only where it was seen, and a capped result says it was capped. |
-| 4 | [Untrusted inputs must be bounded](./tracks/untrusted_inputs_must_be_bounded_20261021/) | bugfix | F-3 | 1 | No archive entry is decompressed beyond a stated byte ceiling, and a skipped entry is recorded. |
-| 5 | [The audit trail shows what was written](./tracks/the_audit_trail_shows_what_was_written_20261021/) | bugfix | F-7 | 1 | An unparsed line and an unreadable log are reported as states, never as events. |
-| 6 | [A case bundle must be self-contained](./tracks/a_case_bundle_must_be_self_contained_20261021/) | refactor | F-10 | 1 | A registered artifact lives inside the case or is refused by name. |
-
-No track carries a recorded limitation yet; limitations are added here when a
-track is archived.
+None. The six third-scan tracks were archived on 2026-10-24 after every
+acceptance criterion was re-checked against the live tree and, where a criterion
+is about a surface, against that surface. Each track's re-check is its
+`## Closure record (2026-10-24)` in the plan.
 
 ---
 
@@ -37,6 +24,51 @@ track is archived.
 
 The spec, phase log, and `metadata.json` (including any limitation the track
 recorded) travel with the directory.
+
+### Archived 2026-10-24 (third scan)
+
+Archived after re-checking each acceptance criterion against the live tree, and
+against the interface a user drives where the criterion names one (the `dfs`
+entry point for the CLI tracks, the offscreen GUI suite for the record verdict).
+Execution order was 1 → 2 → 3 → 4 → 5 → 6: the three one-line verdict fixes
+first because they are the cheapest way to stop the tool overstating, then the
+input-bounding work, then the bundle-scope change that alters what a caller may
+do.
+
+| Rank | Track | Type | Findings | Phases | Verification record |
+|------|-------|------|----------|--------|---------------------|
+| 1 | [Passkey pull cleanup leaves device copies](./archive/passkey_pull_cleanup_leaves_device_copies_20261021/) | bugfix | F-1 | 1 | The removal runs in a `finally` around `devices.pull` and records `remove device temp copy` on the artifact's acquisition log, so a failed cleanup survives into `acquisition_errors`; a raising pull still removes the staged copy and still reports the pull failure, not the cleanup outcome; 7 tests. Device-side confirmation outstanding (see below). |
+| 2 | [The record verdict must reach every surface](./archive/the_record_verdict_must_reach_every_surface_20261021/) | bugfix | F-2, F-5, F-8, F-9, F-11 | 2 | `report integrity --check` exits 0 / 1 / 2 for verified / empty / invalid with the advisory on stderr, writing and registering nothing; the text report prints `- Case record:` beside `- Custody chain:`; an empty inventory is `empty`, never `verified`; an export with no verification defaults to `unknown`; the GUI gains a `checking` state and reads the trail off the UI thread (switch measured 106 ms → 1.4 ms on a 5,000-record case); 9 GUI tests. |
+| 3 | [Text-mined network evidence must not invent hosts](./archive/text_mined_network_evidence_must_not_invent_hosts_20261021/) | bugfix | F-4, F-6 | 2 | Two `qname=` lines with one `answer=` on a third yield no answer; `config.json`/`main.py`/`libfoo.so`/`AndroidManifest.xml` yield nothing while `example.test`/`www.example.com` still do; each `(query, answer)` pair is emitted once; 200 queries report `truncated` with `dropped_count: 50`, `query_count: 200` beside `returned_count: 150`. |
+| 4 | [Untrusted inputs must be bounded](./archive/untrusted_inputs_must_be_bounded_20261021/) | bugfix | F-3 | 1 | `MAX_ENTRY_BYTES = 8 MiB` is enforced from the declared size before the read and bounded during it; a 9,437,209-byte entry is skipped with a `scan archive entry size cap` record naming entry, ceiling and size and status `failed` (was `empty`), while the control archive returns its match with status `ok`; the 500-file cap and its truncation record are unchanged. |
+| 5 | [The audit trail shows what was written](./archive/the_audit_trail_shows_what_was_written_20261021/) | bugfix | F-7 | 1 | A bad line is an `unparsed` event with `timestamp_utc: None` and its 1-based line number; a directory or an undecodable log is `unreadable` with the error, not `ok` with `[]`; `unavailable` and `empty` are unchanged; one read serves the verdict, the events and the tail; 9 tests, paging unchanged. |
+| 6 | [A case bundle must be self-contained](./archive/a_case_bundle_must_be_self_contained_20261021/) | refactor | F-10 | 1 | Registering a path outside the case root raises `ArtifactOutsideCaseError` naming both paths, before anything is hashed or written, and the manifest is unchanged; an outside path in a legacy manifest verifies as `external` and falls the custody and record verdicts to `unverified`; report outputs outside the case are written but not registered, and the CLI and TUI say so; 6 + 3 tests. |
+
+#### Open limitations carried by the 2026-10-24 tracks
+
+Each item is a manual checkpoint the track's own plan asked for that this
+environment could not perform. The automated half of every phase was re-run on
+2026-10-24 and is green; what is missing is stated per track.
+
+- **Rank 1** — the checkpoint needs a rooted device and a physical cable pull
+  during `adb pull`, and neither exists here. The pull-raises and cleanup-raises
+  cases are pinned by a fake device in `tests/unit/test_credentials_fido2.py`;
+  no device has yet confirmed that `/sdcard/dfs-*` is empty after a real
+  interrupted pull.
+- **Rank 2** — no human opened the desktop app. The status-bar verdict and the
+  evidence-chain badge are proven by the offscreen GUI suite and by
+  `report integrity --check` through the entry point (empty → 1, verified → 0,
+  overwritten artifact → 2).
+- **Rank 3** — the probe ran against mined text, not a capture file, so no busy
+  capture has been read end to end.
+- **Rank 4** — the ceiling was proven on a synthetic 9,437,209-byte entry, not on
+  a real APK whose `assets/` exceed 8 MiB per entry.
+- **Rank 5** — no human opened a session whose log has a half-written line; the
+  verdicts are pinned by the 9 tests.
+- **Rank 6** — no human opened the GUI/TUI; the guard and the "written but not
+  registered" note are proven through the `dfs` entry point.
+- **All six** — CI has still never run: the repository has no remote, so every
+  result above is a hand-run of the command the workflow names.
 
 ### Archived 2026-10-21 (second scan)
 

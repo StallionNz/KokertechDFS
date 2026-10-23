@@ -1,9 +1,9 @@
 {
   "track_id": "text_mined_network_evidence_must_not_invent_hosts_20261021",
   "type": "bugfix",
-  "status": "in_progress",
+  "status": "completed",
   "created_at": "2026-10-21T20:27:45Z",
-  "updated_at": "2026-10-21T20:27:45Z",
+  "updated_at": "2026-10-23T22:55:33Z",
   "description": "Text-mined DNS attributes answers only where observed and reports its cap",
   "notes": "Initialized via conductor-new-track skill."
 }

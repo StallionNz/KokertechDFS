@@ -53,3 +53,16 @@ rooted device, unplug the USB cable during an `adb pull` after the copy has succ
 
 `sh_quote`'s double-quote gap, the discovery depth, the 200-artifact cap, and the SQLite
 extraction step are recorded in the spec's Scope section and are not part of this track.
+
+## Closure record (2026-10-24) — archived
+
+Re-checked against the live tree before archiving: `dfs/modules/credentials/fido2.py` removes the
+device staging copy in a `finally` around `devices.pull`, and `_remove_device_staging_copy` records
+`remove device temp copy` on the artifact's acquisition log instead of only logging a warning.
+`pytest tests/unit/test_credentials_fido2.py` → 7 passed, exit 0.
+
+The phase's manual checkpoint stays open, and it is the only open item: it asks for a rooted device
+and a physical cable pull during `adb pull`, neither of which exists in this environment. The
+pull-raises and cleanup-raises cases are pinned by the fake device in the suite, and the device-side
+confirmation is recorded as an open limitation in `conductor/tracks.md`. The engineering work is
+complete; that confirmation is what would close the checkpoint.
