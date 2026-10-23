@@ -5,7 +5,7 @@ import pathlib
 import sqlite3
 from typing import Any
 
-from dfs.core.sqlite_io import quote_identifier
+from dfs.core.sqlite_io import quote_identifier, read_only_uri
 
 
 @dataclasses.dataclass(frozen=True)
@@ -52,7 +52,7 @@ class SqliteAnalysis:
 def analyze_sqlite(
     path: pathlib.Path, *, max_tables: int = 200, sample_rows: int = 3
 ) -> SqliteAnalysis:
-    con = sqlite3.connect(str(path))
+    con = sqlite3.connect(read_only_uri(path), uri=True)
     con.row_factory = sqlite3.Row
     try:
         rows = con.execute(

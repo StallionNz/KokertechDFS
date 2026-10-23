@@ -1,6 +1,8 @@
 import pathlib
+import shutil
 import sqlite3
 
+from dfs.core.hashing import sha256_file
 from dfs.modules.forensics.sqlite_analyzer import analyze_sqlite
 
 
@@ -19,3 +21,44 @@ def test_analyze_sqlite_tables(tmp_path: pathlib.Path) -> None:
     assert table.columns[0].name == "id"
     assert analysis.summary["table_count"] == 1
     assert analysis.wal["exists"] is False
+
+
+def _wal_evidence(tmp_path: pathlib.Path) -> pathlib.Path:
+    """A WAL-mode database copied with the sidecars an acquisition takes.
+
+    Android has run SQLite in WAL mode by default for years, so a messaging or
+    browser database arrives with ``-wal`` and ``-shm`` beside it. Reading the
+    copy read-write lets SQLite checkpoint the log into the main file and then
+    delete the sidecars, which changes the bytes the case recorded.
+    """
+    live = tmp_path / "live"
+    live.mkdir()
+    db = live / "app.db"
+    con = sqlite3.connect(db)
+    try:
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("CREATE TABLE messages (body TEXT)")
+        con.executemany("INSERT INTO messages VALUES (?)", [(f"m{i}",) for i in range(50)])
+        con.commit()
+        evidence_dir = tmp_path / "case" / "evidence"
+        evidence_dir.mkdir(parents=True)
+        for suffix in ("", "-wal", "-shm"):
+            sidecar = pathlib.Path(str(db) + suffix)
+            if sidecar.exists():
+                shutil.copy2(sidecar, evidence_dir / (db.name + suffix))
+    finally:
+        con.close()
+    return tmp_path / "case" / "evidence" / "app.db"
+
+
+def test_analyzing_evidence_leaves_its_bytes_and_sidecars_alone(tmp_path: pathlib.Path) -> None:
+    """The analysis command must not modify the evidence it was pointed at."""
+    evidence = _wal_evidence(tmp_path)
+    before = sha256_file(evidence)
+    sidecars = sorted(path.name for path in evidence.parent.iterdir())
+
+    analysis = analyze_sqlite(evidence)
+
+    assert [table.name for table in analysis.tables] == ["messages"]
+    assert sha256_file(evidence) == before
+    assert sorted(path.name for path in evidence.parent.iterdir()) == sidecars

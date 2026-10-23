@@ -4,6 +4,7 @@ import json
 import pathlib
 import sqlite3
 
+from dfs.core.sqlite_io import read_only_uri
 from dfs.modules.extraction._browser_models import (
     BrowserBookmarkEntry,
     BrowserHistoryEntry,
@@ -12,7 +13,7 @@ from dfs.modules.extraction._browser_models import (
 
 
 def _parse_firefox_places_history(db_path: pathlib.Path, limit: int) -> list[BrowserHistoryEntry]:
-    con = sqlite3.connect(str(db_path))
+    con = sqlite3.connect(read_only_uri(db_path), uri=True)
     try:
         cur = con.cursor()
         cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='moz_places'")
@@ -50,7 +51,7 @@ def _parse_firefox_places_history(db_path: pathlib.Path, limit: int) -> list[Bro
 def _parse_firefox_places_bookmarks(
     db_path: pathlib.Path, limit: int
 ) -> list[BrowserBookmarkEntry]:
-    con = sqlite3.connect(str(db_path))
+    con = sqlite3.connect(read_only_uri(db_path), uri=True)
     try:
         cur = con.cursor()
         cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='moz_bookmarks'")

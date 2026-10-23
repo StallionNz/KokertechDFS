@@ -909,6 +909,22 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed (2026-10-24 third audit)
 
+- **Reading an evidence database no longer rewrites it.** `dfs forensics sqlite`
+  and the extraction parsers opened every database with
+  `sqlite3.connect(str(path))` — read-write. SQLite uses that permission: it
+  checkpoints a `-wal` into the main file when the last connection closes and
+  rolls a hot journal forward, so a WAL-mode database (the default on Android
+  for years) changed bytes and lost its sidecars when an examiner merely looked
+  at it. The next custody check then reported the artifact as modified, against
+  the manual's "Raw, unmodified extracted artifacts". Every reader in
+  `dfs/modules/{extraction,forensics,credentials}` now opens through
+  `dfs/core/sqlite_io.py:read_only_uri`; the IOC cache and the case store stay
+  read-write because the tool owns those. On the audit's reproduction the file
+  now hashes `5c9dec18…` before and after the command, with `-wal`/`-shm` still
+  present (previously `3e060bfe…` and both deleted). The analyzer and a Chrome
+  history read each hash a WAL copy and its directory listing around the read,
+  and `tests/unit/test_sqlite_evidence_reads.py` walks the packages so a parser
+  added later cannot open read-write.
 - **The deauthentication capture records the ESSID it was given.**
   `deauth_capture` accepted `essid` and then built the real result with
   `HandshakeInfo(..., essid="Target Network")` — the constant the other three

@@ -25,6 +25,43 @@ from dfs.modules.extraction.browser import (
 )
 
 
+def test_reading_chrome_history_does_not_change_the_database(tmp_path: pathlib.Path) -> None:
+    """A history read must not checkpoint the WAL or touch the sidecars."""
+    import shutil
+
+    from dfs.core.hashing import sha256_file
+
+    live = tmp_path / "live"
+    live.mkdir()
+    db = live / "History"
+    con = sqlite3.connect(db)
+    try:
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute(
+            "CREATE TABLE urls (url TEXT, title TEXT, last_visit_time INTEGER, visit_count INTEGER)"
+        )
+        con.execute("INSERT INTO urls VALUES ('https://a', 'A', 2, 1)")
+        con.commit()
+        evidence_dir = tmp_path / "evidence"
+        evidence_dir.mkdir()
+        for suffix in ("", "-wal", "-shm"):
+            sidecar = pathlib.Path(str(db) + suffix)
+            if sidecar.exists():
+                shutil.copy2(sidecar, evidence_dir / (db.name + suffix))
+    finally:
+        con.close()
+
+    evidence = tmp_path / "evidence" / "History"
+    before = sha256_file(evidence)
+    sidecars = sorted(path.name for path in evidence.parent.iterdir())
+
+    rows = _parse_chrome_history(evidence, 10)
+
+    assert [row.url for row in rows] == ["https://a"]
+    assert sha256_file(evidence) == before
+    assert sorted(path.name for path in evidence.parent.iterdir()) == sidecars
+
+
 def test_parse_chrome_history(tmp_path: pathlib.Path) -> None:
     db = tmp_path / "History"
     con = sqlite3.connect(str(db))
