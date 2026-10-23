@@ -23,7 +23,7 @@ file), one for `repo` and one for `security`.
 
 The current pass is a fresh read of `0d1e7d1`, written after the previous pass's
 six fixes landed. It confirmed one defect that only half-landed and found four
-new ones; five are fixed, and the dead `timeout_s` is the one still open:
+new ones; all six are fixed, so none of this pass's findings is open:
 
 | Fingerprint | Finding | Status |
 |---|---|---|
@@ -31,7 +31,7 @@ new ones; five are fixed, and the dead `timeout_s` is the one still open:
 | `d6369bff` | `deauth_capture` still recorded the constant `"Target Network"`; the previous pass changed three of four sites | fixed in `f779e83` — the parameter is read, and a test asserts both the name and `None` |
 | `a5b7a46d` | Every `dfs exploit` subcommand except `handshake-capture` ignored the case named at group level and wrote no record; the authorization trail is in-memory only | fixed in `f779e83` and `acb1889` — `ScopeCaseCommand` fills `case_dir` from the scope on all 30 commands (a test walks the tree for one added later), and scope and operation records now append to the case store's hash-chained event log |
 | `1511e36f` | A rogue-AP SSID containing `/` or `:` crashed the record write after the AP was deployed | fixed in `f779e83` — `safe_record_name` reduces every interpolated value to one filename component |
-| `f6b80839` | `deauth_capture` accepts `timeout_s` and never reads it | open |
+| `f6b80839` | `deauth_capture` accepts `timeout_s` and never reads it | fixed in `c861ee9` — the deauthentication path checks every 5 s until the window closes and the CLI exposes `--timeout`; measured on a real clock, a 12 s window ran 12.0 s and made 3 checks |
 | `7edbcc3c` | `HandshakeCheck.FOUND` is decided by the substring `"handshake"` in tshark's packet summary, which real tshark does not print | fixed in `2d8ec5b` — the check asks for `wlan_rsna_eapol.keydes.msgnr` and requires messages 2 and 3; a committed capture, the output real TShark 4.4.19 produces for it and a test that runs tshark when present pin the decision |
 
 ## State of the 2026-10-24 second pass (closed)
