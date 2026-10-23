@@ -1,0 +1,49 @@
+# Audit reports
+
+Point-in-time records from the `universal-audit-review` skill, tracked so a
+later run can tell which pass is current instead of finding a pile of untracked
+files in the repository root. They are history, not living documentation: each
+file describes the tree as it stood when it ran, and every "worktree" note in a
+report is as-of that moment, not now. A moved line number or a fixed finding is
+expected, and the citation guard does not check this directory for the same
+reason `conductor/archive/` is exempt.
+
+A "review everything" pass writes three files: one for the modes whose artifact
+is normally inline (`diff`, `spec`, `perf`, `ui`, `release`, in the `ALLMODES`
+file), one for `repo` and one for `security`.
+
+| Report | Ran against | Outcome |
+|---|---|---|
+| `AUDIT_Dfs_REPO_20261023.md` · `AUDIT_Dfs_SECURITY_20261023.md` | `1245cfd` plus the in-flight "failure is not an empty result" worktree | 9 repo findings (4 medium, 5 low) and 3 security (2 medium, 1 low); superseded by the 2026-10-24 pass |
+| `AUDIT_Dfs_REPO_20261024.md` · `AUDIT_Dfs_SECURITY_20261024.md` · `AUDIT_Dfs_ALLMODES_20261024.md` | the worktree implementing the 2026-10-23 pass (46 files, +1,326 / −328) | 12 repo findings (4 medium, 8 low), 4 security (3 medium, 1 low), one needs-validation; this is the spec commits `9c5fddc` and `3a7bad2` implemented |
+| `AUDIT_Dfs_REPO_20261024-2.md` · `AUDIT_Dfs_SECURITY_20261024-2.md` · `AUDIT_Dfs_ALLMODES_20261024-2.md` | `3a7bad2` | **current**: 6 repo findings (3 medium, 3 low) and 2 security (1 medium, 1 low) — 4 distinct defects — release gate `BLOCK` |
+
+## State of the current pass
+
+The current pass was a verification run over the two commits that implemented
+the previous one. Its release gate blocked on four defects; each has since been
+fixed and is recorded in `CHANGELOG.md` under `[Unreleased]`:
+
+| Fingerprint | Finding | Status |
+|---|---|---|
+| `4a17c0d9` | Footprint gate enumerated every build tree before filtering; its own test timed out | fixed in `7cd5c55` — the walk prunes before descending (54 s → 0.09 s) |
+| `c4f0a7b2` | Handshake capture written to the system temp directory, outside the case | fixed in `7cd5c55` — `output_dir` is required and the command takes it from the case |
+| `9d3be614` | Captured handshake recorded the constant `"Target Network"` as the ESSID | fixed in `c71eaf9` — the name comes from the caller and is `null` when absent |
+| `0b5c7f31` | `.ab` payload copied without the extraction byte budget | fixed in `c71eaf9` — streamed through `copy_entry_bounded` |
+| `e83a5b47` | A device with no Keystore 2.0 database is reported as a failed read | **open** |
+| `7c1de9a0` | `dfs --help` still imports every command group | **open** |
+
+The pass's one needs-validation item — whether a file `airodump-ng` writes into
+`/tmp` is world-readable — is no longer reachable: captures are written inside
+the case, so the shared-directory exposure is gone. The `.cap` mode inside a
+case directory is still unverified, but it is no longer a disclosure vector.
+
+## Running a pass
+
+The skill lives in `.agents/skills/universal-audit-review/`, which is local to a
+machine and not tracked; a clean checkout has the reports but not the tool that
+produced them. Each report's `Method` section names what ran, and the verification
+script it names is `check_citations.py`, run as
+`--report <file> --root .`. Name a new report
+`AUDIT_Dfs_<MODE>_<YYYYMMDD>[-n].md` and add it to the table above, so the
+newest pass stays findable.
