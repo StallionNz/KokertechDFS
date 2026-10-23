@@ -62,6 +62,11 @@ def test_build_output_is_excluded_and_source_is_not() -> None:
         ".coverage",
         ".coverage.JDK.1234.XyZ9",
         "coverage.xml",
+        # Audit-run scratch: the sweep writes `_audit`/`_audit2` and leaves its
+        # logs beside the tables. The reports are tracked under conductor/audits/.
+        "_audit/sweep.json",
+        "_audit2/digest.md",
+        "_audit2/suite.log",
     )
     for relative in excluded:
         assert policy.is_local_only(pathlib.PurePath(relative)), relative

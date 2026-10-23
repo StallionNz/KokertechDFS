@@ -108,6 +108,13 @@ LOCAL_ONLY_DIRS = frozenset(
     }
 )
 
+#: Directory-name prefixes that are machine output whatever number follows them.
+#: ``.venv`` covers the side-by-side interpreter environments, so a second one
+#: (``.venv-312`` for a matrix leg) is not measured as 700 MiB of source; ``_audit``
+#: covers the audit sweep's per-run output (``_audit``, ``_audit2``), which
+#: ``.gitignore`` declares under the same prefix.
+LOCAL_ONLY_DIR_PREFIXES = (".venv", "_audit")
+
 #: Suffixes that are build output, logs, packaging or editor debris. Never source.
 LOCAL_ONLY_SUFFIXES = frozenset(
     {
@@ -156,6 +163,7 @@ GITIGNORE_MUST_COVER = (
     "*.pdb",
     "*.pyd",
     "__pycache__/",
+    "_audit*/",
 )
 
 #: Shipped source that must **never** be declared local-only. ``AGENTS.md`` is the
@@ -184,10 +192,9 @@ ARTIFACT_FORBIDDEN = (
 
 def is_local_only(path: pathlib.Path) -> bool:
     """Return True when *path* (relative to the repository) is not shipped source."""
-    # Any virtualenv counts, not just `.venv`: a second one (`.venv-312` for a
-    # matrix leg) is the same 700+ MiB of machine output and would otherwise be
-    # measured as source and blow the budget.
-    if any(part in LOCAL_ONLY_DIRS or part.startswith(".venv") for part in path.parts):
+    if any(
+        part in LOCAL_ONLY_DIRS or part.startswith(LOCAL_ONLY_DIR_PREFIXES) for part in path.parts
+    ):
         return True
     if path.name in LOCAL_ONLY_FILES or path.name.startswith(LOCAL_ONLY_FILE_PREFIXES):
         return True
@@ -196,7 +203,7 @@ def is_local_only(path: pathlib.Path) -> bool:
 
 def _is_local_only_dir(name: str) -> bool:
     """Return True when a directory is machine output and must not be walked."""
-    return name in LOCAL_ONLY_DIRS or name.startswith(".venv")
+    return name in LOCAL_ONLY_DIRS or name.startswith(LOCAL_ONLY_DIR_PREFIXES)
 
 
 def source_files() -> Iterator[pathlib.Path]:

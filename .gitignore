@@ -375,3 +375,9 @@ c*:*tmp*.ps1
 # Local scan artifacts (project-xray sweep output). The report itself is
 # committed at the repo root; these are the raw re-derivable intermediates.
 _xray_scan/
+
+# Local audit-run scratch: `audit_sweep.py --out _audit` and the suite logs left
+# beside its tables, with the run number as the only difference (`_audit2` is the
+# second pass of a session). The reports those runs produce are committed under
+# conductor/audits/; everything here is re-derivable from the tree.
+_audit*/
