@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import pathlib
 import sys
 import zipfile
@@ -132,3 +133,45 @@ def test_the_cli_fails_closed_when_it_inspects_nothing(tmp_path: pathlib.Path, c
 
     assert policy.main(["--check", "--check-artifacts", str(clean)]) == 0
     assert "No local-only content" in capsys.readouterr().out
+
+
+def test_the_measurement_does_not_walk_local_only_trees(
+    tmp_path: pathlib.Path, monkeypatch
+) -> None:
+    """The walk must prune before descending, not filter after enumerating.
+
+    ``source_files()`` used to ``rglob`` the whole repository and drop local-only
+    paths afterwards, so every measurement paid for the 700 MiB of ``.venv``,
+    ``.venv-312``, ``target`` and ``build`` that sat beside the source: 54 s per
+    walk, and the four walks in this module crossed the configured 120 s per-test
+    timeout and failed the suite.
+    """
+    (tmp_path / "dfs").mkdir()
+    (tmp_path / "dfs" / "engine.py").write_text("", encoding="utf-8")
+    for tree_name in (".venv", "target", ".git", "build"):
+        tree = tmp_path / tree_name
+        tree.mkdir()
+        (tree / "generated.py").write_text("", encoding="utf-8")
+        (tree / "deps").mkdir()
+        (tree / "deps" / "deep.rlib").write_text("", encoding="utf-8")
+
+    listed: list[pathlib.Path] = []
+    real_scandir = os.scandir
+
+    def recording_scandir(path=""):
+        listed.append(pathlib.Path(str(path)))
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", recording_scandir)
+    monkeypatch.setattr(policy, "REPO_ROOT", tmp_path)
+    found = sorted(path.relative_to(tmp_path).as_posix() for path in policy.source_files())
+
+    assert found == ["dfs/engine.py"]
+    # A vacuous pass here would mean the walk never listed anything at all.
+    assert listed, "the walk listed no directory, so this proves nothing"
+    descended = [
+        path
+        for path in listed
+        if any(part in {".venv", "target", ".git", "build"} for part in path.parts)
+    ]
+    assert descended == [], f"walked into local-only trees: {descended}"

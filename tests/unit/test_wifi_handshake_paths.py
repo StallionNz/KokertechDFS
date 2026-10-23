@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import pathlib
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from dfs.modules.exploitation.wifi.handshake import (
     HandshakeCapture,
@@ -23,16 +26,18 @@ def test_handshake_models_serialize() -> None:
     assert result.to_dict()["state"] == "handshake_captured"
 
 
-def test_capture_dry_run() -> None:
+def test_capture_dry_run(tmp_path: pathlib.Path) -> None:
     """Dry-run capture returns a complete simulated handshake."""
-    result = HandshakeCapture().capture("aa:bb:cc:dd:ee:ff", "wlan0mon", dry_run=True)
+    result = HandshakeCapture().capture(
+        "aa:bb:cc:dd:ee:ff", "wlan0mon", output_dir=str(tmp_path), dry_run=True
+    )
     assert result.success is True
     assert result.state == HandshakeState.HANDSHAKE_CAPTURED
     assert result.handshake is not None
     assert result.metadata["dry_run"] is True
 
 
-def test_capture_success_stops_process() -> None:
+def test_capture_success_stops_process(tmp_path: pathlib.Path) -> None:
     """Capture detects a handshake and always stops its process."""
     capture = HandshakeCapture()
     process = MagicMock()
@@ -43,7 +48,9 @@ def test_capture_success_stops_process() -> None:
         patch.object(capture, "_stop_capture") as stop,
         patch("dfs.modules.exploitation.wifi.handshake.time.sleep"),
     ):
-        result = capture.capture("aa:bb:cc:dd:ee:ff", "wlan0mon", timeout_s=1)
+        result = capture.capture(
+            "aa:bb:cc:dd:ee:ff", "wlan0mon", output_dir=str(tmp_path), timeout_s=1
+        )
     assert result.success is True
     assert result.state == HandshakeState.HANDSHAKE_CAPTURED
     assert result.handshake is not None
@@ -51,7 +58,7 @@ def test_capture_success_stops_process() -> None:
     assert process is not None
 
 
-def test_capture_timeout_and_start_failure() -> None:
+def test_capture_timeout_and_start_failure(tmp_path: pathlib.Path) -> None:
     """Capture reports timeout and returns early when startup fails."""
     capture = HandshakeCapture()
     with (
@@ -67,19 +74,21 @@ def test_capture_timeout_and_start_failure() -> None:
             ),
         ),
     ):
-        result = capture.capture("aa:bb:cc:dd:ee:ff", "wlan0mon", timeout_s=1)
+        result = capture.capture(
+            "aa:bb:cc:dd:ee:ff", "wlan0mon", output_dir=str(tmp_path), timeout_s=1
+        )
     assert result.state == HandshakeState.TIMEOUT
     assert result.error == "Handshake capture timeout"
 
     with patch.object(
         capture, "_start_capture", return_value=HandshakeResult(error="cannot start")
     ):
-        failed = capture.capture("aa:bb:cc:dd:ee:ff", "wlan0mon")
+        failed = capture.capture("aa:bb:cc:dd:ee:ff", "wlan0mon", output_dir=str(tmp_path))
     assert failed.success is False
     assert failed.error == "cannot start"
 
 
-def test_deauth_capture_success_and_no_handshake() -> None:
+def test_deauth_capture_success_and_no_handshake(tmp_path: pathlib.Path) -> None:
     """Deauthentication capture covers success and missing-handshake paths."""
     capture = HandshakeCapture()
     started = HandshakeResult(success=True)
@@ -91,7 +100,9 @@ def test_deauth_capture_success_and_no_handshake() -> None:
         patch.object(capture, "_stop_capture"),
         patch("dfs.modules.exploitation.wifi.handshake.time.sleep"),
     ):
-        success = capture.deauth_capture("aa:bb:cc:dd:ee:ff", target_mac="11:22:33:44:55:66")
+        success = capture.deauth_capture(
+            "aa:bb:cc:dd:ee:ff", target_mac="11:22:33:44:55:66", output_dir=str(tmp_path)
+        )
     assert success.success is True
     assert success.state == HandshakeState.HANDSHAKE_CAPTURED
 
@@ -106,7 +117,7 @@ def test_deauth_capture_success_and_no_handshake() -> None:
         patch.object(capture, "_stop_capture"),
         patch("dfs.modules.exploitation.wifi.handshake.time.sleep"),
     ):
-        missing = capture.deauth_capture("aa:bb:cc:dd:ee:ff")
+        missing = capture.deauth_capture("aa:bb:cc:dd:ee:ff", output_dir=str(tmp_path))
     assert missing.success is False
     assert missing.state == HandshakeState.FAILED
     assert missing.error == "Handshake not captured after deauth"
@@ -222,7 +233,7 @@ def test_no_capture_file_yet_is_not_a_failed_check() -> None:
     check.assert_not_called()
 
 
-def test_a_missing_tshark_is_not_reported_as_a_capture_timeout() -> None:
+def test_a_missing_tshark_is_not_reported_as_a_capture_timeout(tmp_path: pathlib.Path) -> None:
     """A check that never ran must not read as "no handshake in the capture".
 
     With no tshark on the box, the old code slept the full 120 s timeout (twice
@@ -248,10 +259,49 @@ def test_a_missing_tshark_is_not_reported_as_a_capture_timeout() -> None:
             side_effect=lambda seconds: sleeps.append(seconds),
         ),
     ):
-        result = capture.capture("aa:bb:cc:dd:ee:ff", "wlan0mon", timeout_s=120.0)
+        result = capture.capture(
+            "aa:bb:cc:dd:ee:ff", "wlan0mon", output_dir=str(tmp_path), timeout_s=120.0
+        )
         assert capture._check_handshake("capture.cap") is HandshakeCheck.CANNOT_CHECK
 
     assert result.error is not None and "tshark" in result.error
     assert result.state == HandshakeState.FAILED
     assert result.state != HandshakeState.TIMEOUT
     assert len(sleeps) <= 1, f"waited {len(sleeps)} times for a check that never ran"
+
+
+def test_capture_refuses_to_run_without_a_destination() -> None:
+    """A capture is evidence, so the API cannot pick a destination for itself.
+
+    ``output_dir`` defaulted to ``tempfile.gettempdir()``, which put the ``.cap``
+    worth cracking — the artifact the whole command exists to produce — outside
+    the case, outside its hashes and outside the bundle a second examiner gets.
+    """
+    capture = HandshakeCapture()
+    untyped_capture: Any = capture.capture
+    untyped_deauth: Any = capture.deauth_capture
+
+    with pytest.raises(TypeError):
+        untyped_capture("aa:bb:cc:dd:ee:ff", "wlan0mon", dry_run=True)
+    with pytest.raises(TypeError):
+        untyped_deauth("aa:bb:cc:dd:ee:ff", dry_run=True)
+
+
+def test_a_simulated_capture_reports_the_destination_it_was_given(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A dry run must not invent a path in the system temp directory either.
+
+    The simulation used to answer ``<temp>/capture.cap`` — a file nothing writes.
+    """
+    capture = HandshakeCapture()
+
+    result = capture.capture(
+        "aa:bb:cc:dd:ee:ff", "wlan0mon", output_dir=str(tmp_path), dry_run=True
+    )
+    simulated = capture.deauth_capture("aa:bb:cc:dd:ee:ff", output_dir=str(tmp_path), dry_run=True)
+
+    assert result.handshake is not None
+    assert result.handshake.handshake_file.startswith(str(tmp_path))
+    assert simulated.handshake is not None
+    assert simulated.handshake.handshake_file.startswith(str(tmp_path))

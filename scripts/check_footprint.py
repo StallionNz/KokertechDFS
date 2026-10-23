@@ -32,6 +32,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import os
 import pathlib
 import sys
 import tarfile
@@ -193,14 +194,29 @@ def is_local_only(path: pathlib.Path) -> bool:
     return path.suffix.lower() in LOCAL_ONLY_SUFFIXES
 
 
+def _is_local_only_dir(name: str) -> bool:
+    """Return True when a directory is machine output and must not be walked."""
+    return name in LOCAL_ONLY_DIRS or name.startswith(".venv")
+
+
 def source_files() -> Iterator[pathlib.Path]:
-    """Yield every file that would ship, walking the repository once."""
-    for path in sorted(REPO_ROOT.rglob("*")):
-        if not path.is_file():
-            continue
-        if is_local_only(path.relative_to(REPO_ROOT)):
-            continue
-        yield path
+    """Yield every file that would ship, pruning local-only trees before descending.
+
+    This used to ``rglob`` the whole repository and only then apply
+    ``is_local_only``, so each measurement paid for every entry in ``.venv``,
+    ``.venv-312``, ``target`` and ``build``: 54 s per walk on a workstation, and
+    the four walks in the gate's own test crossed the configured per-test
+    timeout. Pruning the directory list costs nothing and cannot change the
+    answer — a path under a local-only directory was excluded anyway.
+    """
+    for directory, subdirs, filenames in os.walk(REPO_ROOT):
+        subdirs[:] = sorted(name for name in subdirs if not _is_local_only_dir(name))
+        base = pathlib.Path(directory)
+        for name in sorted(filenames):
+            path = base / name
+            if is_local_only(path.relative_to(REPO_ROOT)):
+                continue
+            yield path
 
 
 def _gitignore_lines() -> set[str]:

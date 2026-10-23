@@ -1010,6 +1010,25 @@ completes (see `conductor/workflow.md`).
   read-only attribute), instead of inheriting the process umask while it holds
   action ids, redacted serials and operator names. An existing file keeps the
   mode it was given.
+- **The footprint gate walks the source, not the build trees beside it.**
+  `source_files()` filtered local-only paths *after* `rglob` had enumerated
+  them, so every measurement in a working tree with `.venv`, `.venv-312`,
+  `target` and `build` present cost 54 s — and the four measurements in
+  `tests/unit/test_footprint_policy.py` crossed the configured 120 s per-test
+  timeout, which failed the suite. The walk now prunes local-only directories
+  before descending: 0.09 s for the same 939 files, and the gate's own test
+  passes under the configured timeout again.
+- **A captured handshake is written inside the case, not the system temp
+  directory.** `capture()` and `deauth_capture()` defaulted `output_dir` to
+  `tempfile.gettempdir()`, and `dfs exploit wifi handshake-capture` passed none,
+  so the `.cap` worth cracking landed in `%TEMP%` (or `/tmp`) — outside the
+  case's hashes, its custody log and the bundle a second examiner receives —
+  while the case held only a JSON path to it. `output_dir` is now a required
+  keyword argument, the command takes the destination from `--case-dir` (its
+  `derived/` directory, where the JSON record already went) or from `--output`'s
+  parent, and refuses with a usage error when neither is given. A dry run now
+  reports the file airodump-ng would write under that directory instead of a
+  `<temp>` path nothing creates.
 
 ### Removed
 
