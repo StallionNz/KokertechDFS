@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from dfs.core.acquisition import AcquisitionLog
+from dfs.core.sqlite_io import quote_identifier, read_only_uri
 
 TARGETED_PASSKEY_PATHS: tuple[str, ...] = (
     "/data/data/com.google.android.gms/databases/fido_credential.db",
@@ -105,13 +106,14 @@ def parse_passkeys_from_sqlite(
 
     records: list[PasskeyRecord] = []
     try:
-        conn = sqlite3.connect(f"file:{p.resolve().as_posix()}?mode=ro", uri=True)
-    except Exception:
-        try:
-            conn = sqlite3.connect(str(p))
-        except Exception as exc:
-            record("open database", exc)
-            return []
+        conn = sqlite3.connect(read_only_uri(p), uri=True)
+    except Exception as exc:
+        # A database that will not open read-only is an acquisition failure, not
+        # a reason to open evidence for writing: the fallback that used to be
+        # here let SQLite journal-recover the export into a different file than
+        # the one that was hashed.
+        record("open database", exc)
+        return []
 
     try:
         cur = conn.cursor()
@@ -120,7 +122,9 @@ def parse_passkeys_from_sqlite(
 
         for tbl in tables:
             try:
-                cur.execute(f'PRAGMA table_info("{tbl}")')
+                # Table and column names come from the evidence database, so
+                # they are quoted rather than trusted.
+                cur.execute(f"PRAGMA table_info({quote_identifier(tbl)})")
                 col_rows = cur.fetchall()
             except Exception as exc:
                 # A table that cannot be inspected is a source that was not read;
@@ -139,26 +143,26 @@ def parse_passkeys_from_sqlite(
             sign_col = next((cols[c] for c in cols if _RE_SIGN.match(c)), None)
             date_col = next((cols[c] for c in cols if _RE_DATE.match(c)), None)
 
-            select_cols = [f'"{rp_col}"']
+            select_cols = [quote_identifier(rp_col)]
             col_map: dict[str, str] = {"rp": rp_col}
             if user_name_col and user_name_col != rp_col:
-                select_cols.append(f'"{user_name_col}"')
+                select_cols.append(quote_identifier(user_name_col))
                 col_map["user_name"] = user_name_col
             if user_disp_col and user_disp_col != rp_col:
-                select_cols.append(f'"{user_disp_col}"')
+                select_cols.append(quote_identifier(user_disp_col))
                 col_map["user_disp"] = user_disp_col
             if cred_id_col and cred_id_col != rp_col:
-                select_cols.append(f'"{cred_id_col}"')
+                select_cols.append(quote_identifier(cred_id_col))
                 col_map["cred_id"] = cred_id_col
             if sign_col and sign_col != rp_col:
-                select_cols.append(f'"{sign_col}"')
+                select_cols.append(quote_identifier(sign_col))
                 col_map["sign"] = sign_col
             if date_col and date_col != rp_col:
-                select_cols.append(f'"{date_col}"')
+                select_cols.append(quote_identifier(date_col))
                 col_map["date"] = date_col
 
             try:
-                cur.execute(f'SELECT {", ".join(select_cols)} FROM "{tbl}"')
+                cur.execute(f"SELECT {', '.join(select_cols)} FROM {quote_identifier(tbl)}")
                 rows = cur.fetchall()
             except Exception:
                 continue

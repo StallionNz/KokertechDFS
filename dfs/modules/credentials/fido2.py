@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import pathlib
+import shutil
 
 from dfs.core.acquisition import AcquisitionLog, AcquisitionStatus, resolve_status
 from dfs.core.device import DeviceManager
@@ -163,7 +164,9 @@ def pull_passkey_artifacts(
 
             try:
                 final = output_dir / local_tmp.name
-                final.write_bytes(local_tmp.read_bytes())
+                # Streamed: read_bytes() held the whole credential database in
+                # memory for a copy that does not need it.
+                shutil.copyfile(local_tmp, final)
 
                 # Attempt SQLite extraction for WebAuthn / Passkey tables
                 acquisitions = AcquisitionLog(subject="passkey_parse")

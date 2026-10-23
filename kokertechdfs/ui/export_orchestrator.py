@@ -145,17 +145,26 @@ class ExportOrchestrator(QObject):
         try:
             from kokertechdfs.ui.export_dialog import BundleExportDialog
 
-            categories, devices, commands = self._discover_bundle_filters()
+            categories, devices, commands, filters_error = self._discover_bundle_filters()
             dlg = BundleExportDialog(
                 case_dir=self._case_dir,
                 available_categories=categories,
                 available_devices=devices,
                 available_commands=commands,
+                filters_error=filters_error,
                 parent=self._dialog_parent(),
             )
             if dlg.exec() != dlg.DialogCode.Accepted:
                 return
             filters = dlg.selection()
+            if filters_error:
+                # The dialog made the operator acknowledge it; the export still
+                # deserves a line saying the bundle is unfiltered and why.
+                self._log(
+                    "warning",
+                    "Bundle exported without filters: the case manifest could not be read "
+                    f"({filters_error})",
+                )
 
             from kokertechdfs.exports import export_case_bundle
 
@@ -176,11 +185,19 @@ class ExportOrchestrator(QObject):
 
     # -- Helpers -------------------------------------------------------------
 
-    def _discover_bundle_filters(self) -> tuple[list[str], list[str], list[str]]:
-        """Return (categories, devices, source_commands) from the case manifest."""
+    def _discover_bundle_filters(
+        self,
+    ) -> tuple[list[str], list[str], list[str], str | None]:
+        """Return (categories, devices, source_commands, error) from the manifest.
+
+        An unreadable manifest used to yield three empty lists, which every
+        consumer reads as "all" — the failure widened the export instead of
+        blocking it. The fourth element carries the reason so the dialog can
+        warn and make the operator acknowledge an unfiltered bundle.
+        """
         case_dir = self._case_dir
         if not case_dir:
-            return [], [], []
+            return [], [], [], None
         try:
             from pathlib import Path
 
@@ -190,9 +207,9 @@ class ExportOrchestrator(QObject):
             categories = sorted({a.category for a in manifest.artifacts})
             devices = sorted({a.device_serial for a in manifest.artifacts if a.device_serial})
             commands = sorted({a.source_command for a in manifest.artifacts if a.source_command})
-            return categories, devices, commands
-        except Exception:
-            return [], [], []
+            return categories, devices, commands, None
+        except Exception as exc:
+            return [], [], [], f"{type(exc).__name__}: {exc}"
 
     def _open_exported_file(self, path: str) -> None:
         """Open an export in a desktop browser."""

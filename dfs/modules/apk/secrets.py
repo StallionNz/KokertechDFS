@@ -9,6 +9,13 @@ from collections import Counter
 from typing import Any
 
 from dfs.core.acquisition import AcquisitionLog, AcquisitionStatus
+from dfs.modules.apk._archive_reads import (
+    MAX_ENTRY_BYTES as _SHARED_MAX_ENTRY_BYTES,
+)
+from dfs.modules.apk._archive_reads import (
+    ArchiveEntryTooLarge,
+    read_entry_capped,
+)
 
 __all__ = [
     "SecretMatch",
@@ -151,8 +158,10 @@ _SECRET_RULES = (
 #: definition, so one deflated entry that expands to gigabytes is the classic
 #: zip-bomb shape; the scan used to read every candidate entry whole (scan F-3).
 #: The file-count cap in :func:`scan_archive_with_status` bounds how many entries
-#: are read, not how large one of them is.
-MAX_ENTRY_BYTES = 8 * 1024 * 1024
+#: are read, not how large one of them is. Derived from the shared ceiling rather
+#: than copied: this name stays here because callers and tests bound the scan
+#: through it, and two literals had to be kept equal by hand.
+MAX_ENTRY_BYTES = _SHARED_MAX_ENTRY_BYTES
 
 _TEXT_EXTENSIONS = {
     ".xml",
@@ -242,37 +251,13 @@ def scan_archive_with_status(apk_path: pathlib.Path, max_files: int = 500) -> Se
                     )
                     break
 
-                declared_size = int(z.getinfo(name).file_size or 0)
-                if declared_size > MAX_ENTRY_BYTES:
-                    # Declared size is enough to refuse the read: the point is not to
-                    # allocate the bytes and then complain about them.
-                    acquisitions.record(
-                        source=f"{apk_path}::{name}",
-                        operation="scan archive entry size cap",
-                        error=SecretScanTruncated(
-                            f"entry declares {declared_size} bytes, over the "
-                            f"{MAX_ENTRY_BYTES}-byte ceiling; it was not scanned"
-                        ),
-                    )
-                    continue
-
                 try:
-                    # Bounded even when the central directory understates the size,
-                    # so a lying header cannot turn into an unbounded allocation. An
+                    # One bounded read, in the shared helper: the declared size is
+                    # refused without allocating it, and the read is bounded even
+                    # when the central directory understates the real size. An
                     # entry that trips the bound is skipped rather than scanned in
                     # part: half a file is not evidence about the whole.
-                    with z.open(name) as handle:
-                        data = handle.read(MAX_ENTRY_BYTES + 1)
-                    if len(data) > MAX_ENTRY_BYTES:
-                        acquisitions.record(
-                            source=f"{apk_path}::{name}",
-                            operation="scan archive entry size cap",
-                            error=SecretScanTruncated(
-                                f"entry exceeds the {MAX_ENTRY_BYTES}-byte ceiling when read; "
-                                "it was not scanned"
-                            ),
-                        )
-                        continue
+                    data = read_entry_capped(z, name, max_bytes=MAX_ENTRY_BYTES)
                     text = data.decode("utf-8", errors="ignore")
                     file_matches = scan_text_for_secrets(text, filename=name)
                     for fm in file_matches:
@@ -280,6 +265,15 @@ def scan_archive_with_status(apk_path: pathlib.Path, max_files: int = 500) -> Se
                         if key not in seen:
                             seen.add(key)
                             matches.append(fm)
+                except ArchiveEntryTooLarge as exc:
+                    # The ceiling refused this entry: recorded as a skip, never as
+                    # "this file held no secrets".
+                    acquisitions.record(
+                        source=f"{apk_path}::{name}",
+                        operation="scan archive entry size cap",
+                        error=SecretScanTruncated(f"{exc}; it was not scanned"),
+                    )
+                    continue
                 except Exception as exc:
                     # An unreadable entry used to be skipped silently, so the
                     # findings list simply had one fewer source behind it.

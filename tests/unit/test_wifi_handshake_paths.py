@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 from dfs.modules.exploitation.wifi.handshake import (
     HandshakeCapture,
+    HandshakeCheck,
     HandshakeInfo,
     HandshakeResult,
     HandshakeState,
@@ -36,7 +37,7 @@ def test_capture_success_stops_process() -> None:
     process = MagicMock()
     with (
         patch.object(capture, "_start_capture", return_value=HandshakeResult(success=True)),
-        patch.object(capture, "_check_handshake", return_value=True),
+        patch.object(capture, "_check_handshake", return_value=HandshakeCheck.FOUND),
         patch.object(capture, "_stop_capture") as stop,
         patch("dfs.modules.exploitation.wifi.handshake.time.sleep"),
     ):
@@ -53,7 +54,9 @@ def test_capture_timeout_and_start_failure() -> None:
     capture = HandshakeCapture()
     with (
         patch.object(capture, "_start_capture", return_value=HandshakeResult(success=True)),
-        patch.object(capture, "_check_handshake", side_effect=lambda _path: False),
+        patch.object(
+            capture, "_check_handshake", side_effect=lambda _path: HandshakeCheck.NOT_FOUND
+        ),
         patch(
             "dfs.modules.exploitation.wifi.handshake.time",
             SimpleNamespace(
@@ -81,7 +84,7 @@ def test_deauth_capture_success_and_no_handshake() -> None:
     with (
         patch.object(capture, "_start_capture", return_value=started),
         patch.object(capture, "_send_deauth", return_value=True),
-        patch.object(capture, "_check_handshake", return_value=True),
+        patch.object(capture, "_check_handshake", return_value=HandshakeCheck.FOUND),
         patch.object(capture, "_stop_capture"),
         patch("dfs.modules.exploitation.wifi.handshake.time.sleep"),
     ):
@@ -92,7 +95,7 @@ def test_deauth_capture_success_and_no_handshake() -> None:
     with (
         patch.object(capture, "_start_capture", return_value=HandshakeResult(success=True)),
         patch.object(capture, "_send_deauth", return_value=False),
-        patch.object(capture, "_check_handshake", return_value=False),
+        patch.object(capture, "_check_handshake", return_value=HandshakeCheck.NOT_FOUND),
         patch.object(capture, "_stop_capture"),
         patch("dfs.modules.exploitation.wifi.handshake.time.sleep"),
     ):
@@ -122,13 +125,44 @@ def test_capture_helpers_and_process_cleanup() -> None:
         "dfs.modules.exploitation.wifi.handshake.subprocess.run",
         return_value=MagicMock(returncode=0, stdout="handshake detected"),
     ):
-        assert capture._check_handshake("capture.cap") is True
+        assert capture._check_handshake("capture.cap") is HandshakeCheck.FOUND
 
     with patch(
         "dfs.modules.exploitation.wifi.handshake.subprocess.run",
         return_value=MagicMock(returncode=1),
     ):
         assert capture._send_deauth("aa:bb:cc:dd:ee:ff", None, "wlan0mon") is False
-        assert capture._check_handshake("capture.cap") is False
+        assert capture._check_handshake("capture.cap") is HandshakeCheck.NOT_FOUND
 
     assert capture._send_deauth("aa:bb:cc:dd:ee:ff", "11:22:33:44:55:66", "wlan0mon") is False
+
+
+def test_a_missing_tshark_is_not_reported_as_a_capture_timeout() -> None:
+    """A check that never ran must not read as "no handshake in the capture".
+
+    With no tshark on the box, the old code slept the full 120 s timeout (twice
+    per deauth run) and then said the handshake was not captured — asserting the
+    evidence was absent when the ability to look for it was.
+    """
+    capture = HandshakeCapture()
+    sleeps: list[float] = []
+
+    with (
+        patch.object(capture, "_start_capture", return_value=HandshakeResult(success=True)),
+        patch.object(capture, "_stop_capture"),
+        patch(
+            "dfs.modules.exploitation.wifi.handshake.subprocess.run",
+            side_effect=FileNotFoundError("tshark"),
+        ),
+        patch(
+            "dfs.modules.exploitation.wifi.handshake.time.sleep",
+            side_effect=lambda seconds: sleeps.append(seconds),
+        ),
+    ):
+        result = capture.capture("aa:bb:cc:dd:ee:ff", "wlan0mon", timeout_s=120.0)
+        assert capture._check_handshake("capture.cap") is HandshakeCheck.CANNOT_CHECK
+
+    assert result.error is not None and "tshark" in result.error
+    assert result.state == HandshakeState.FAILED
+    assert result.state != HandshakeState.TIMEOUT
+    assert len(sleeps) <= 1, f"waited {len(sleeps)} times for a check that never ran"

@@ -186,6 +186,30 @@ def correlate_seeds() -> dict[str, bytes]:
     }
 
 
+#: Fixed link-layer addresses for every generated frame.
+#:
+#: ``Ether()`` with no arguments fills both fields from the host's active
+#: adapter, so the committed corpus depended on the machine and network state
+#: that generated it — and it committed a hardware MAC address to the tree. The
+#: generator and its ``--check`` guard cannot agree across machines unless the
+#: link layer is stated here.
+_ETHER_SRC = "02:00:00:00:00:01"
+_ETHER_DST = "02:00:00:00:00:02"
+
+
+def _assert_fixed_link_layer(frames: dict[str, bytes]) -> None:
+    """Refuse to emit a frame that carries anything but the pinned addresses."""
+    src = bytes.fromhex(_ETHER_SRC.replace(":", ""))
+    dst = bytes.fromhex(_ETHER_DST.replace(":", ""))
+    for name, frame in frames.items():
+        if frame[0:6] != dst or frame[6:12] != src:
+            raise RuntimeError(
+                f"frame {name!r} does not carry the fixed link-layer addresses "
+                f"(dst {_ETHER_DST}, src {_ETHER_SRC}); a host address would make "
+                "the committed corpus unreproducible"
+            )
+
+
 def _packets() -> dict[str, bytes]:
     """Real protocol frames, built with scapy's encoders.
 
@@ -193,6 +217,9 @@ def _packets() -> dict[str, bytes]:
     corpus. The ``*_vlan`` variants carry a VLAN tag so the pcap readers' VLAN
     branch is reachable from a seed; they are deliberately absent from the
     bare-IP corpus, where a tag would not be an IP packet.
+
+    Every frame states both Ethernet addresses: left to scapy they come from
+    the host adapter, which is what made this corpus unreproducible elsewhere.
     """
     import logging
 
@@ -206,26 +233,30 @@ def _packets() -> dict[str, bytes]:
     # are never sent, so the warnings are noise in a generator's output.
     conf.logLevel = logging.ERROR
 
+    def ether() -> Ether:
+        """A link-layer header with the pinned addresses, not the host's."""
+        return Ether(src=_ETHER_SRC, dst=_ETHER_DST)
+
     frames: dict[str, bytes] = {
         "tcp_syn_443": bytes(
-            Ether()
+            ether()
             / IP(src="192.0.2.10", dst="198.51.100.20")
             / TCP(sport=49412, dport=443, flags="S")
         ),
         "tcp_http_get": bytes(
-            Ether()
+            ether()
             / IP(src="192.0.2.10", dst="198.51.100.20")
             / TCP(sport=49413, dport=80, flags="PA")
             / b"GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"
         ),
         "udp_dns_query": bytes(
-            Ether()
+            ether()
             / IP(src="192.0.2.10", dst="198.51.100.53")
             / UDP(sport=53000, dport=53)
             / DNS(rd=1, qd=DNSQR(qname="ads.example.com"))
         ),
         "udp_dns_answer": bytes(
-            Ether()
+            ether()
             / IP(src="198.51.100.53", dst="192.0.2.10")
             / UDP(sport=53, dport=53000)
             / DNS(
@@ -239,16 +270,17 @@ def _packets() -> dict[str, bytes]:
             )
         ),
         "icmp_echo": bytes(
-            Ether() / IP(src="192.0.2.10", dst="198.51.100.20") / ICMP(type=8) / b"probe"
+            ether() / IP(src="192.0.2.10", dst="198.51.100.20") / ICMP(type=8) / b"probe"
         ),
         "ipv6_tcp": bytes(
-            Ether()
+            ether()
             / IPv6(src="2001:db8::10", dst="2001:db8::20")
             / TCP(sport=49414, dport=443, flags="S")
         ),
     }
     for name, frame in list(frames.items()):
         frames[f"{name}_vlan"] = frame[:12] + b"\x81\x00\x00\x0a" + frame[12:]
+    _assert_fixed_link_layer(frames)
     return frames
 
 

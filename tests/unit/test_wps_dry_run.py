@@ -36,6 +36,19 @@ def test_dry_run_is_labelled_and_makes_no_subprocess_call() -> None:
     assert result.to_dict()["dry_run"] is True
 
 
+def test_dry_run_invents_no_pin_or_password() -> None:
+    """A simulation recovers nothing, so it must report no credential."""
+    attacker = WpsAttacker()
+
+    with patch(MODULE, side_effect=AssertionError("dry run must stay offline")):
+        result = attacker.attack(TARGET, dry_run=True)
+
+    assert result.pin is None
+    assert result.password is None
+    assert result.to_dict()["pin"] is None
+    assert result.to_dict()["password"] is None
+
+
 def test_dry_run_does_not_map_to_a_live_access_level() -> None:
     attacker = WpsAttacker()
     with patch(MODULE, side_effect=AssertionError("dry run must stay offline")):

@@ -564,17 +564,50 @@ class ModuleWindow(FadeInDialogMixin, QDialog):
                 candidate = pathlib.Path(self._case_dir)
                 if candidate.is_dir():
                     case_dir = candidate
+            intended_path: pathlib.Path | None = None
             try:
-                from kokertechdfs.auth_log import append_auth_record
+                from kokertechdfs.auth_log import (
+                    CASE_LOG_RELATIVE_PATH,
+                    _default_log_path,
+                    append_auth_record,
+                )
 
-                append_auth_record(
+                intended_path = (
+                    case_dir / CASE_LOG_RELATIVE_PATH
+                    if case_dir is not None
+                    else _default_log_path()
+                )
+                written_path = append_auth_record(
                     action_id=action_id,
                     device_serial=self._device_serial,
                     result=result,
                     case_dir=case_dir,
                 )
-            except Exception:
-                pass  # best-effort; never block the UI
+            except Exception as exc:
+                # The authorization record is the evidence that a high-risk
+                # action was authorized; a missing line is indistinguishable
+                # from an action that never happened. Never block the UI, but
+                # never lose the failure either: report it and carry it in the
+                # result, which is what the export writes.
+                error = f"{type(exc).__name__}: {exc}"
+                where = f"{intended_path}" if intended_path is not None else "the auth log"
+                failure = {
+                    "ok": False,
+                    "error": error,
+                    "path": str(intended_path) if intended_path is not None else None,
+                }
+                result["authorization_record"] = failure
+                self._result_view.append_log(
+                    "error", f"AUTHORIZATION RECORD NOT WRITTEN: {where} ({error})"
+                )
+                self._result_view.show_banner(
+                    f"Authorization record not written: {where}", COLORS["error"]
+                )
+            else:
+                result["authorization_record"] = {
+                    "ok": True,
+                    "path": str(written_path),
+                }
         self.action_finished.emit(action_id, result)
 
     def closeEvent(self, event) -> None:  # noqa: N802 — Qt naming

@@ -102,11 +102,6 @@ def list_entries() -> list[CustodyEntry]:
         return list(_entries)
 
 
-def save_log(path: pathlib.Path) -> None:
-    """Write the custody log to *path* as JSON."""
-    path.write_text(dump_log(), encoding="utf-8")
-
-
 def clear_log() -> None:
     """Reset the in-memory custody log (useful in tests)."""
     with _lock:

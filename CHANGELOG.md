@@ -285,6 +285,105 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **`dfs --version` reports the version the package declares.**
+  `dfs/branding.py` held literal `APP_VERSION = "1.0.0"` and
+  `ENGINE_VERSION = "1.1.0"`, and `version_string()` — what `--version` prints —
+  used the first, so a 1.1.0 release announced itself as `v1.0.0`. Neither
+  `dfs/core/version.py check_versions()` nor its test looked at that file. Both
+  names now derive from `dfs.__version__`, which `version.py sync` maintains.
+- **Evidence databases are opened read-only.** `pin.py`, `_keystore_inventory.py`
+  and `_passkey_exports.py` opened the pulled database read-write; SQLite's
+  journal recovery can then rewrite the export, so it stops matching the hash
+  logged for it. All three now open `mode=ro` through `dfs/core/sqlite_io.py`,
+  and the passkey reader's read-write *fallback* is gone: a database that will
+  not open read-only is a recorded acquisition failure. `immutable=1` is
+  deliberately not used — it would make SQLite ignore a `-wal`, which holds
+  committed data.
+- **An APK unpack writes within a bound.** `safe_extract_zip` validated member
+  names but not size, so a crafted APK could fill the volume the case lives on.
+  It now refuses a member declaring more than 512 MB and stops at a 4 GB total
+  budget, counting as it copies so an understated header is bounded too.
+- **A backup is listed only for the device it belongs to.** `list_backups`
+  searched the system temp directory and returned every `.ab`/`.tar` there as
+  `device_serial`'s backup. It now searches only `./backups` and
+  `./backups/<serial>`.
+- **SQL identifiers taken from a device database are quoted.**
+  `_passkey_exports.py` interpolated table and column names from `sqlite_master`
+  between double quotes, so a table named `x" …` escaped them. The quoter now
+  lives in `dfs/core/sqlite_io.py` and `sqlite_analyzer` uses the same one.
+- **A WPS dry run reports no PIN and no password.** It returned
+  `pin="12345678"`, `password="testpassword"`; anything that serialized the
+  result without reading `dry_run` recorded a credential no attack recovered.
+- **CI actions are pinned to commit SHAs.** Both workflows referenced mutable
+  tags (`actions/checkout@v4`, `dtolnay/rust-toolchain@stable`,
+  `astral-sh/setup-uv@v5`, …), so a moved tag ran new code in the job that
+  builds the shipped wheel.
+- **A backup extraction no longer writes evidence files the device never had.**
+  `extract_backup(decrypt=True)` did not decrypt anything: it created four fixed
+  entries (`apps/com.example.app/base.apk`, `.../data.db`,
+  `shared/Pictures/DCIM/photo.jpg`, `shared/Download/file.pdf`) holding the text
+  `Simulated content for <path>` and returned them as the extracted files. The
+  CLI called it with a hard-coded `decrypt=True`, so an ordinary run of
+  `dfs exploit usb backup-extract` on a real `.ab` produced four fabricated
+  artifacts in the examiner's output. It now validates the file and raises a
+  named `NotImplementedError`; `--raw` extracts the payload after the header
+  unmodified, which is the one honest capability the module has.
+  `analyze_backup` also stopped reading encryption off bytes 24-25 and parses the
+  AB header's four text lines (`is_encrypted`/`app_count` are `None` when the
+  header cannot say), and a `.tar` is read with `tarfile` through
+  `validate_archive_member`/`ensure_child_path` instead of
+  `zipfile.extractall` — the tree's only remaining path-traversal write.
+- **An extraction that failed is part of the command's outcome.**
+  `dfs_headless_cli/exploit/usb.py` assigned `extract_result` and never read it,
+  so a failed extraction printed a green "Backup created successfully", left the
+  case JSON holding only the creation result, and recorded the operation as a
+  success. The command now prints the extraction error, records the combined
+  outcome, and writes the extraction result under `extraction` in
+  `backup_extract_<serial>.json`.
+- **A simulation is no longer filed as a real, successful operation.**
+  `OperationRecord.dry_run` defaulted to `False`, and 24 of the 25
+  `record_operation` calls in `dfs_headless_cli/exploit/` never passed it — so a
+  dry run of a CRITICAL or HIGH-risk vector wrote `success: true`,
+  `dry_run: false` into the audit trail an examiner hands over. The default is
+  now `None` ("not stated", which the record and export keep as `null` rather
+  than reading as a live run), and every one of the 25 call sites passes
+  `dry_run=scope.dry_run`.
+- **Zero-click chain and CVE surfaces refuse instead of claiming a compromise.**
+  `ChainExecutor._execute_step` fell through to `_simulate_step`, which returned
+  `{"dry_run": False, "success": True}` after a 0.1 s sleep, so a live chain went
+  `COMPLETED` and its audit record said a CRITICAL operation succeeded. The
+  simulation is deleted and a live step raises `NotImplementedError`, which the
+  existing required-step path turns into a `FAILED` chain. `_get_device_info`
+  returned a hard-coded Pixel 7 on Android 13, so `zeroclick validate` reported
+  every target as vulnerable; it now reports `vulnerable: None,
+  confidence: "unknown"`, and the live trigger/exploit/post-exploit stages raise
+  rather than claiming code execution and two evidence paths.
+- **The APK entry ceiling applies to every reader, not one of four.**
+  `dfs/modules/apk/_archive_reads.py` is now the single bounded read
+  (`read_entry_capped` / `read_entry_prefix`); `secrets.py`, `_code_signals.py`,
+  `_decompile_inspection.py` and `_decompile_dex.py` all go through it.
+- **A large native library is sampled, not dropped from the APK scan.**
+  `_code_signals.py` reads the head of an entry (8 MB) instead of refusing an
+  entry over a ceiling, so a 10–30 MB `libmonochrome.so` — the normal size for
+  WebView-, Flutter-, Unity- and React-Native-based apps — keeps its
+  `native_libraries` entry, its JNI entry points and its URLs. A partial read is
+  reported as `truncated_entries` / `truncated_entry_count`, and each native
+  library now carries `size_bytes` (what the file is) alongside `scanned_bytes`
+  (how much of it was read).
+- **A GATT operation's audit record carries its result.**
+  `dfs exploit bluetooth gatt` recorded `success: true` unconditionally, because
+  the result was local to the coroutine: a read with no BLE client printed
+  "Read failed" and then filed a successful operation, and a failed connection
+  was filed the same way. The outcome is now captured from the operation and
+  recorded with its error.
+- **The wallet artifact is read once, and the passkey store is copied by
+  streaming.** `wallet.py` read the same file twice with `read_bytes()` and no
+  ceiling; one `_read_text_capped` now reads it once at a 256 MB bound and
+  returns the reason when it cannot. `fido2.py` copied a credential database with
+  `write_bytes(read_bytes())` and now uses `shutil.copyfile`. A dry run of the
+  TCP extractor no longer reports 100 files and 10 MB, a simulated BLE read or
+  write reports `success=False` instead of returning four invented bytes, and the
+  unused `custody.save_log` is gone.
 - **One arrow press moves one row in the TUI.** crossterm's Windows event source
   reports both halves of every keystroke — a `Press` and, when the key comes back
   up, a `Release` — and the dispatcher fed both into the same keymap, so every
@@ -807,6 +906,83 @@ completes (see `conductor/workflow.md`).
     stream in memory before truncating or raising `TimeoutExpired` through
     callers that report a status. Callers branch on the flag, not on the
     message (`tests/unit/test_process_runner.py`).
+
+### Fixed (2026-10-24 audit)
+
+- **The fuzz corpus no longer depends on the machine that generated it.**
+  `scripts/gen_fuzz_corpus.py` built every frame as `Ether()`, so scapy filled
+  both Ethernet addresses from the host adapter: the committed pcap seeds carried
+  this workstation's MAC address, and `--check` (plus its two drift tests) could
+  never pass anywhere else. Both addresses are now pinned to fixed documentation
+  values, the generator refuses to emit a frame that carries anything else, and
+  the six affected seeds were regenerated. `python
+  scripts/gen_fuzz_corpus.py --check` exits 0, so the corpus guard is green on a
+  second machine.
+- **A keystore database that cannot be read is no longer "a device with no
+  keys".** `parse_keystore2_sqlite` ended in `except Exception: return []`, so a
+  truncated or half-written `keystore2.sqlite` produced the same inventory as an
+  empty one. It now accepts the `AcquisitionLog` the passkey reader already uses
+  and records every failed read; `KeystoreInventory` carries `status`
+  (`ok`/`empty`/`failed`) and `acquisition_errors`, so the report and the GUI can
+  tell "no keys" from "not read".
+- **An integrity report that could not be computed no longer renders as a clean
+  case.** The manifest viewer wrapped `case_integrity_report` in
+  `except Exception: self._integrity = {}`, and the Integrity tab rendered that
+  as Verified 0 / Modified 0 / Missing 0 in success colours. The tab now has
+  three states — computed, unavailable (a warning naming the error, with the
+  numeric table suppressed) and case not loaded.
+- **A failed authorization-record write is reported.** A confirm-gated action
+  wrote its audit record inside `except Exception: pass`, then reported success;
+  on a read-only case directory the bundle shipped without the record and nobody
+  was told. The failure now raises an error banner and a log line naming the log
+  path, and travels in the action result as
+  `authorization_record: {ok: false, error, path}`.
+- **A missing `tshark` is no longer a handshake capture timeout.** The check
+  returned `False` for both "no handshake in this file" and "tshark could not
+  run", so `capture()` slept out its timeout and reported the evidence absent.
+  `_check_handshake` now returns `HandshakeCheck.FOUND` / `NOT_FOUND` /
+  `CANNOT_CHECK`; an unverifiable capture stops at once as `FAILED` with
+  "tshark unavailable: the handshake capture was not verified".
+- **Unpacking no longer refuses a filename that merely contains `..`.** The
+  traversal control tested for the substring, so an APK shipping
+  `assets/a..b.js` failed the whole unpack. `..` is rejected as a path
+  component, which the component check and the resolved-path containment check
+  already enforce.
+- **A `.tar` backup is extracted within a byte budget.** Members were written
+  whole, so a crafted backup could fill the volume the case lives on. Both
+  formats now share `copy_entry_bounded` in `dfs/core/path_safety.py`: the
+  declared size is refused before a file is created and the running total is
+  bounded per member and per archive.
+- **Raw `.ab` extraction skips the whole header, and refuses ciphertext.** The
+  header is four text lines, not 24 bytes; a fixed skip started the payload four
+  bytes into an `AES-256` header. The four lines are parsed (and reused by
+  `analyze_backup`'s validator), and an encrypted backup is refused with a
+  message saying the bytes after the header are ciphertext, not a tar payload —
+  previously they were copied out and called a payload.
+- **`dfs --version` no longer imports the whole command tree.** Every command
+  group was imported at module scope, and importing `cli_instrumentation` pulled
+  in the logging stack, so printing a version cost 1.6 s. Command groups are now
+  registered lazily and resolved on first use (the action catalogue walks them
+  through `list_commands`/`get_command`), and the instrumentation imports its
+  logger inside the call. Measured: import of `dfs_headless_cli.main` 1,597 ms →
+  **198 ms**, and `dfs --version` **353–361 ms** wall, with no `dfs.core.adb`
+  import on that path.
+- **The auth log appends in constant time.** `append_auth_record` read and
+  parsed the entire log to find the previous hash, so the write grew with the
+  case (11.9 ms per append at 100 records, 16.0 ms at 800). `_last_entry_hash`
+  reads a 64 KiB tail window instead, growing it only when a single record is
+  larger; the chain format and its verification are unchanged.
+- **A bundle export cannot silently widen to everything.** A manifest that
+  failed to load produced empty filter lists, which both the dialog and
+  `export_case_bundle` read as "all", so an operator scoping an export got the
+  whole case. `_discover_bundle_filters` now returns the error; the dialog warns
+  that no filters can be offered, states that Export will include every
+  artifact, and keeps the Export button disabled until that is acknowledged.
+- **The 8 MB archive-scan ceiling has one source again.** `_code_signals`
+  declared a fresh `8 * 1024 * 1024` literal in the same change that aliased
+  `secrets.MAX_ENTRY_BYTES` to `_archive_reads.MAX_ENTRY_BYTES`; it now aliases
+  the same constant, so raising the ceiling cannot silently leave one reader
+  behind.
 
 ### Removed
 

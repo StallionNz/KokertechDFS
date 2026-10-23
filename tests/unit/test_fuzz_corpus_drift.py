@@ -19,6 +19,8 @@ import importlib.util
 import pathlib
 import shutil
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 GENERATOR = ROOT / "scripts" / "gen_fuzz_corpus.py"
 CORPUS = ROOT / "dfs-core" / "fuzz" / "corpus"
@@ -54,6 +56,35 @@ class TestCommittedCorpus:
     def test_check_mode_exits_zero_on_the_committed_corpus(self) -> None:
         generator = _load_generator()
         assert generator.main(["--check"]) == 0
+
+
+class TestTheCorpusIsHostIndependent:
+    """The seed bytes must not depend on the machine that generated them.
+
+    ``Ether()`` with no arguments fills both addresses from the active adapter,
+    so the committed corpus carried this workstation's MAC address and could not
+    reproduce anywhere else — the guard above was permanently red off-host.
+    """
+
+    def test_every_frame_carries_the_pinned_link_layer_addresses(self) -> None:
+        generator = _load_generator()
+        src = bytes.fromhex(generator._ETHER_SRC.replace(":", ""))
+        dst = bytes.fromhex(generator._ETHER_DST.replace(":", ""))
+
+        for name, frame in generator._packets().items():
+            assert frame[0:6] == dst, name
+            assert frame[6:12] == src, name
+
+    def test_a_frame_with_any_other_link_layer_is_refused(self) -> None:
+        generator = _load_generator()
+        host = bytes.fromhex("9cda3e9bfaff")
+
+        with pytest.raises(RuntimeError, match="fixed link-layer addresses"):
+            generator._assert_fixed_link_layer({"host_address": host + b"\x00" * 20})
+
+    def test_the_two_pinned_addresses_are_distinct(self) -> None:
+        generator = _load_generator()
+        assert generator._ETHER_SRC != generator._ETHER_DST
 
 
 class TestTheGuardIsNotVacuous:

@@ -16,8 +16,15 @@ async def test_simulated_gatt_lifecycle_and_operations() -> None:
     services = await client.discover_services()
     assert len(services) == 2
     assert services[0].characteristics[0].properties == [GATTProperty.READ]
-    assert (await client.read_characteristic(UUID)).value == b"\x00\x00\x00\x00"
-    assert (await client.write_characteristic(UUID, b"value")).value == b"value"
+    # With no BLE backend the read and the write never happened, so they must not
+    # report invented bytes: simulated is a label, not a result.
+    read = await client.read_characteristic(UUID)
+    assert read.success is False
+    assert "nothing was read" in str(read.error)
+    assert read.value is None
+    write = await client.write_characteristic(UUID, b"value")
+    assert write.success is False
+    assert "nothing was written" in str(write.error)
 
     callback = MagicMock()
     assert (await client.start_notification(UUID, callback)).success is True

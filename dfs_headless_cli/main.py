@@ -1,46 +1,82 @@
 from __future__ import annotations
 
+import importlib
 import pathlib
 import signal
 from types import FrameType
+from typing import TYPE_CHECKING
 
 import click
-from rich.panel import Panel
 
 from dfs import branding
-from dfs.core.adb import AdbClient
 from dfs.core.cli_instrumentation import DfsGroup
-from dfs.core.config import LoadedConfig, load_config
-from dfs.core.device import DeviceManager
-from dfs.core.logging import configure_logging, get_logger, trace_context
-from dfs.core.output import console
-from dfs.core.plugin import import_submodules
-from dfs.core.rate_limiter import RateLimiter
-from dfs.modules.base import load_registered_modules
-from dfs_headless_cli.ai import ai
-from dfs_headless_cli.analyze import analyze
-from dfs_headless_cli.apk import apk
-from dfs_headless_cli.case import case_group
-from dfs_headless_cli.completion import completion
-from dfs_headless_cli.crack import crack
-from dfs_headless_cli.crypto_wallet import crypto_wallet
-from dfs_headless_cli.device import device
-from dfs_headless_cli.exploit import exploit
-from dfs_headless_cli.extract import extract
-from dfs_headless_cli.features import features_cmd
-from dfs_headless_cli.forensics import forensics
-from dfs_headless_cli.health import doctor_cmd, health_cmd
-from dfs_headless_cli.intel import intel
-from dfs_headless_cli.interactive import interactive
-from dfs_headless_cli.network import network
-from dfs_headless_cli.plugins import plugins_group
-from dfs_headless_cli.report import report
-from dfs_headless_cli.runtime import runtime
-from dfs_headless_cli.security import security
+
+if TYPE_CHECKING:
+    from dfs.core.config import LoadedConfig
+
+#: Command groups, imported on first use rather than at module import.
+#:
+#: Importing every group here cost 1.6 s before Click could answer ``--version``:
+#: each one pulls in the ADB client and the case store, which no command needs
+#: to print a version string. Keep this mapping as the single registration point
+#: so a new group cannot be loaded eagerly by accident.
+_LAZY_COMMANDS: dict[str, tuple[str, str]] = {
+    "device": ("dfs_headless_cli.device", "device"),
+    "case": ("dfs_headless_cli.case", "case_group"),
+    "crack": ("dfs_headless_cli.crack", "crack"),
+    "extract": ("dfs_headless_cli.extract", "extract"),
+    "apk": ("dfs_headless_cli.apk", "apk"),
+    "analyze": ("dfs_headless_cli.analyze", "analyze"),
+    "forensics": ("dfs_headless_cli.forensics", "forensics"),
+    "runtime": ("dfs_headless_cli.runtime", "runtime"),
+    "report": ("dfs_headless_cli.report", "report"),
+    "security": ("dfs_headless_cli.security", "security"),
+    "intel": ("dfs_headless_cli.intel", "intel"),
+    "ai": ("dfs_headless_cli.ai", "ai"),
+    "network": ("dfs_headless_cli.network", "network"),
+    "crypto-wallet": ("dfs_headless_cli.crypto_wallet", "crypto_wallet"),
+    "interactive": ("dfs_headless_cli.interactive", "interactive"),
+    "completion": ("dfs_headless_cli.completion", "completion"),
+    "health": ("dfs_headless_cli.health", "health_cmd"),
+    "doctor": ("dfs_headless_cli.health", "doctor_cmd"),
+    "features": ("dfs_headless_cli.features", "features_cmd"),
+    "plugins": ("dfs_headless_cli.plugins", "plugins_group"),
+    "exploit": ("dfs_headless_cli.exploit", "exploit"),
+}
+
+
+class _LazyGroup(DfsGroup):
+    """A command group that imports its subcommands only when they are used.
+
+    ``--version`` and ``--help`` on the root never resolve a subcommand, so they
+    no longer pay for every command module in the tree.
+    """
+
+    def list_commands(self, ctx: click.Context) -> list[str]:
+        names = list(super().list_commands(ctx))
+        names.extend(name for name in _LAZY_COMMANDS if name not in names)
+        return names
+
+    def get_command(self, ctx: click.Context, cmd_name: str) -> click.Command | None:
+        command = super().get_command(ctx, cmd_name)
+        if command is not None:
+            return command
+        target = _LAZY_COMMANDS.get(cmd_name)
+        if target is None:
+            return None
+        module_name, attribute = target
+        return getattr(importlib.import_module(module_name), attribute)
 
 
 class AppContext:
     def __init__(self, loaded: LoadedConfig) -> None:
+        # Imported here, not at module scope: ``--version`` must not pay for the
+        # ADB client, the rate limiter or the case store.
+        from dfs.core.adb import AdbClient
+        from dfs.core.device import DeviceManager
+        from dfs.core.logging import get_logger
+        from dfs.core.rate_limiter import RateLimiter
+
         self.loaded = loaded
         self.log = get_logger()
         # Built from the loaded config rather than `get_rate_limiter()`, which caches
@@ -60,7 +96,7 @@ class AppContext:
 @click.group(
     context_settings={"help_option_names": ["-h", "--help"]},
     invoke_without_command=True,
-    cls=DfsGroup,
+    cls=_LazyGroup,
 )
 @click.option("--config", "config_path", type=click.Path(dir_okay=False, path_type=pathlib.Path))
 @click.option(
@@ -70,6 +106,11 @@ class AppContext:
 @click.version_option(branding.version_string(), "--version", "-V", message="%(version)s")
 @click.pass_context
 def cli(ctx: click.Context, config_path: pathlib.Path | None, headless: bool) -> None:
+    from dfs.core.config import LoadedConfig, load_config
+    from dfs.core.logging import configure_logging, trace_context
+    from dfs.core.plugin import import_submodules
+    from dfs.modules.base import load_registered_modules
+
     if config_path:
         from dfs.core.config import _load_from_path
 
@@ -127,6 +168,10 @@ def cli(ctx: click.Context, config_path: pathlib.Path | None, headless: bool) ->
             dfs_core.run_tui(callback, getattr(callback, "action_catalog_json", None))
 
         if ctx.invoked_subcommand is None:
+            from rich.panel import Panel
+
+            from dfs.core.output import console
+
             banner = "\n".join(
                 [
                     branding.BANNER,
@@ -151,6 +196,7 @@ def cli(ctx: click.Context, config_path: pathlib.Path | None, headless: bool) ->
 @click.option("--cli-only", is_flag=True, default=False, help="Show only Click-backed actions.")
 @click.option("--include-hidden", is_flag=True, default=False, help="Include internal actions.")
 def actions_cmd(out_format: str, cli_only: bool, include_hidden: bool) -> None:
+    from dfs.core.output import console
     from dfs_headless_cli.actions import bind_click_commands
     from dfs_headless_cli.tui_callback import build_action_registry
 
@@ -176,25 +222,6 @@ def actions_cmd(out_format: str, cli_only: bool, include_hidden: bool) -> None:
         console.print(f"{action.id} -> {' '.join(action.cli.command_path)}")
 
 
-cli.add_command(device)
-cli.add_command(case_group)
-cli.add_command(crack)
-cli.add_command(extract)
-cli.add_command(apk)
-cli.add_command(analyze)
-cli.add_command(forensics)
-cli.add_command(runtime)
-cli.add_command(report)
-cli.add_command(security)
-cli.add_command(intel)
-cli.add_command(ai)
-cli.add_command(network)
-cli.add_command(crypto_wallet)
-cli.add_command(interactive)
-cli.add_command(completion)
-cli.add_command(health_cmd)
-cli.add_command(doctor_cmd)
-cli.add_command(features_cmd)
-cli.add_command(plugins_group)
-cli.add_command(exploit)
+# Every other group is registered through ``_LAZY_COMMANDS`` and imported on
+# first use; ``actions`` is defined here and costs nothing.
 cli.add_command(actions_cmd)

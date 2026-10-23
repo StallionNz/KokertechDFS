@@ -157,7 +157,9 @@ def test_tui_callback_catalog_comes_from_same_registry() -> None:
 def test_actions_click_command_uses_shared_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
     from dfs_headless_cli import main
 
-    monkeypatch.setattr(main, "console", _Console())
+    # ``actions_cmd`` imports the console inside the function so ``--version``
+    # stays fast, so the patch target is the output module, not ``main``.
+    monkeypatch.setattr("dfs.core.output.console", _Console())
 
     text_result = CliRunner().invoke(main.actions_cmd, ["--cli-only"])
     assert text_result.exit_code == 0, text_result.output
@@ -184,9 +186,13 @@ def test_click_catalog_covers_every_public_leaf_command() -> None:
 
     def collect(command: click.Command, prefix: tuple[str, ...] = ()) -> None:
         if isinstance(command, click.Group):
-            for name, child in command.commands.items():
-                if not child.hidden:
-                    collect(child, (*prefix, name))
+            # Lazy subcommands are only in the tree once resolved.
+            ctx = click.Context(command)
+            for name in command.list_commands(ctx):
+                child = command.get_command(ctx, name)
+                if child is None or child.hidden:
+                    continue
+                collect(child, (*prefix, name))
             return
         if prefix:
             command_paths.add(prefix)

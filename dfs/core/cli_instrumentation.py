@@ -6,9 +6,10 @@ from typing import Any
 
 import click
 
-from dfs.core.error_report import capture
-from dfs.core.exceptions import DfsError
-from dfs.core.logging import get_logger
+# The logging stack (structlog + config, ~650 ms on this workstation) is imported
+# inside the callers: ``dfs --version`` only builds the Click tree and must not
+# pay for instrumentation that never runs. ``DfsCommand.invoke`` imports what it
+# needs before it logs anything.
 
 
 def _safe_value(value: Any) -> Any:
@@ -35,6 +36,9 @@ def _device_hint(params: dict[str, Any]) -> str | None:
 
 class DfsCommand(click.Command):
     def invoke(self, ctx: click.Context) -> Any:
+        from dfs.core.exceptions import DfsError
+        from dfs.core.logging import get_logger
+
         log = get_logger()
         start = time.perf_counter()
         params = {k: _safe_value(v) for k, v in (ctx.params or {}).items()}
@@ -59,6 +63,8 @@ class DfsCommand(click.Command):
             )
             raise click.ClickException(str(exc)) from exc
         except Exception:
+            from dfs.core.error_report import capture
+
             report = capture(
                 ctx.command_path,
                 device_serial=_device_hint(ctx.params or {}),

@@ -77,6 +77,11 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
         self._case_dir = case_dir
         self._manifest: dict[str, Any] = {}
         self._integrity: dict[str, Any] = {}
+        # ``ok`` (a report was computed), ``unavailable`` (the check raised) or
+        # ``not_loaded`` (no manifest to check). A failed report used to be an
+        # empty dict, which the tab rendered as every count being zero.
+        self._integrity_state = "not_loaded"
+        self._integrity_error = ""
         self.setWindowTitle("Case Manifest Viewer")
         self.setModal(True)
         self.setMinimumSize(900, 600)
@@ -94,12 +99,23 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
             except (json.JSONDecodeError, OSError):
                 self._manifest = {}
 
+        if not manifest_path.is_file():
+            self._integrity_state = "not_loaded"
+            self._integrity_error = f"no case manifest at {manifest_path}"
+            return
+
         try:
             from dfs.core.case import case_integrity_report
 
             self._integrity = case_integrity_report(self._case_dir)
-        except Exception:
+        except Exception as exc:
+            # The check knows nothing about this case: keep that fact, and the
+            # reason, instead of collapsing it into the shape of a clean case.
             self._integrity = {}
+            self._integrity_state = "unavailable"
+            self._integrity_error = f"{type(exc).__name__}: {exc}"
+        else:
+            self._integrity_state = "ok"
 
     # -- UI ----------------------------------------------------------------
 
@@ -459,6 +475,10 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
         layout = QVBoxLayout(widget)
         layout.setSpacing(6)
 
+        if self._integrity_state != "ok":
+            self._build_integrity_state_notice(layout)
+            return widget
+
         summary = self._integrity.get("summary", {})
 
         # Summary section
@@ -517,6 +537,10 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
             summary_table.setItem(i, 1, val_item)
 
         layout.addWidget(QLabel("Summary"))
+        summary_table.setAccessibleDescription(
+            "Counts from the integrity check. A zero means this artifact count was "
+            "computed to be zero, not that the check was skipped."
+        )
         layout.addWidget(summary_table)
 
         # Advisory
@@ -584,6 +608,55 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
             layout.addWidget(detail_table)
 
         return widget
+
+    def _build_integrity_state_notice(self, layout: QVBoxLayout) -> None:
+        """Render "no verdict" instead of a table of zeros.
+
+        An unavailable report is a warning, not an empty result: the numeric
+        table is suppressed entirely so nothing can be read as "0 modified"
+        when the check never ran. A missing manifest is the plain not-loaded
+        state.
+        """
+        if self._integrity_state == "unavailable":
+            title = QLabel("Integrity report unavailable")
+            title.setStyleSheet(
+                f"color: {COLORS['error']}; font-size: {FONT_SIZE_SM}px; font-weight: bold;"
+            )
+            body = QLabel(
+                "The integrity check could not be computed, so this case has no "
+                "integrity verdict. This is not a clean result.\n\n"
+                f"{self._integrity_error}"
+            )
+            body.setWordWrap(True)
+            body.setStyleSheet(
+                f"color: {COLORS['text_primary']}; font-size: {FONT_SIZE_SM}px; "
+                f"padding: 8px; background: {COLORS['bg_elevated']}; "
+                f"border: 1px solid {COLORS['error']};"
+            )
+            body.setAccessibleName("Integrity check did not run")
+            body.setAccessibleDescription(
+                "The case integrity report was not computed. Do not treat the "
+                "evidence as verified: neither the artifact counts nor the custody "
+                "chain were checked."
+            )
+            layout.addWidget(title)
+            layout.addWidget(body)
+        else:
+            notice = QLabel(
+                "Case not loaded: no case_manifest.json was found in this case "
+                "directory, so integrity was not computed."
+            )
+            notice.setWordWrap(True)
+            notice.setStyleSheet(
+                f"color: {COLORS['text_dim']}; font-size: {FONT_SIZE_SM}px; padding: 24px;"
+            )
+            notice.setAccessibleName("Case not loaded")
+            notice.setAccessibleDescription(
+                "No case manifest was found. The integrity of the evidence was not checked."
+            )
+            layout.addWidget(notice)
+
+        layout.addStretch(1)
 
     # -- Export ------------------------------------------------------------
 

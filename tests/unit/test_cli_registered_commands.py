@@ -12,10 +12,15 @@ def _public_leaf_paths(
     command: click.Command, prefix: tuple[str, ...] = ()
 ) -> list[tuple[str, ...]]:
     if isinstance(command, click.Group):
+        # Resolve through the group API: the root registers its groups lazily,
+        # so ``command.commands`` is empty until each one is asked for.
+        ctx = click.Context(command)
         paths: list[tuple[str, ...]] = []
-        for name, child in command.commands.items():
-            if not child.hidden:
-                paths.extend(_public_leaf_paths(child, (*prefix, name)))
+        for name in command.list_commands(ctx):
+            child = command.get_command(ctx, name)
+            if child is None or child.hidden:
+                continue
+            paths.extend(_public_leaf_paths(child, (*prefix, name)))
         return paths
     return [prefix] if prefix else []
 

@@ -509,8 +509,18 @@ def bind_click_commands(registry: ActionRegistry, root: click.Group) -> ActionRe
 def _iter_click_commands(
     command: click.Command, prefix: tuple[str, ...] = ()
 ) -> Iterable[tuple[tuple[str, ...], click.Command]]:
+    """Walk the Click tree, resolving subcommands through the group API.
+
+    ``command.commands`` is not enough: the root group registers its command
+    groups lazily (so ``--version`` does not import the whole tree), so a child
+    only exists in the dict after ``get_command`` has imported it.
+    """
     if isinstance(command, click.Group):
-        for name, child in command.commands.items():
+        ctx = click.Context(command)
+        for name in command.list_commands(ctx):
+            child = command.get_command(ctx, name)
+            if child is None:
+                continue
             yield from _iter_click_commands(child, (*prefix, name))
         return
     if prefix:

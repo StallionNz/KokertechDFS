@@ -1,9 +1,12 @@
 """Deterministic coverage for USB backup and content-provider paths."""
 
+import io
 import subprocess
-import zipfile
+import tarfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from dfs.modules.exploitation.usb.backup import BackupExtractor
 from dfs.modules.exploitation.usb.content import ContentProviderAccess
@@ -43,10 +46,17 @@ def test_create_backup_command_options_and_failures(tmp_path: Path) -> None:
 def test_backup_extract_decrypt_raw_and_invalid(tmp_path: Path) -> None:
     extractor = BackupExtractor()
     backup = tmp_path / "backup.ab"
-    backup.write_bytes(b"ANDROID BACKUP\n1\n\n\n\n\n\n\n\nPAYLOAD")
+    # Four header lines: magic, version, compression, encryption.
+    backup.write_bytes(b"ANDROID BACKUP\n1\n0\nnone\nPAYLOAD")
+
+    # Decryption is not implemented. It must say so, and it must not put files
+    # on disk: this path used to write four invented entries as extracted
+    # evidence.
     decrypted = extractor.extract_backup(str(backup), str(tmp_path / "decrypted"), decrypt=True)
-    assert decrypted.success is True
-    assert len(decrypted.extracted_files) == 4
+    assert decrypted.success is False
+    assert "not implemented" in (decrypted.error or "")
+    assert decrypted.extracted_files == []
+    assert list((tmp_path / "decrypted").iterdir()) == []
 
     raw_dir = tmp_path / "raw"
     raw = extractor.extract_backup(str(backup), str(raw_dir), decrypt=False)
@@ -62,22 +72,142 @@ def test_backup_extract_decrypt_raw_and_invalid(tmp_path: Path) -> None:
     )
 
 
+def _write_tar(path: Path, members: dict[str, bytes]) -> None:
+    with tarfile.open(path, "w") as output:
+        for name, payload in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(payload)
+            output.addfile(info, io.BytesIO(payload))
+
+
 def test_backup_extract_tar_and_analysis(tmp_path: Path) -> None:
     extractor = BackupExtractor()
     archive = tmp_path / "backup.tar"
-    with zipfile.ZipFile(archive, "w") as output:
-        output.writestr("apps/one/data", "x")
-        output.writestr("apps/one/base", "x")
-        output.writestr("apps/two/data", "x")
+    _write_tar(
+        archive,
+        {
+            "apps/one/data": b"x",
+            "apps/one/base": b"x",
+            "apps/two/data": b"x",
+        },
+    )
     files = extractor._extract_raw_backup(str(archive), str(tmp_path / "tar-out"))
     assert len(files) == 3
+    assert (tmp_path / "tar-out" / "apps" / "one" / "data").read_bytes() == b"x"
+
+    tar_analysis = extractor.analyze_backup(str(archive))
+    assert tar_analysis["compression"] == "tar"
+    assert tar_analysis["app_count"] == 2
+    assert tar_analysis["is_encrypted"] is None
 
     ab = tmp_path / "plain.ab"
-    ab.write_bytes(b"ANDROID BACKUP\n2\n\n\n\n\n\n\n\nPKpayload")
+    ab.write_bytes(b"ANDROID BACKUP\n2\n1\nnone\n" + b"\x00" * 8 + b"PKpayload")
     analysis = extractor.analyze_backup(str(ab))
     assert analysis["version"] == "2"
     assert analysis["is_encrypted"] is False
-    assert analysis["compression"] == "tar"
+    assert analysis["compression"] == "deflate"
+    # Counting apps in an AB file needs extraction, so it is not 0.
+    assert analysis["app_count"] is None
+    assert analysis["app_count_note"] == "requires extraction"
+
+    encrypted = tmp_path / "encrypted.ab"
+    encrypted.write_bytes(b"ANDROID BACKUP\n5\n1\nAES-256\n" + b"\x00" * 8)
+    assert extractor.analyze_backup(str(encrypted))["is_encrypted"] is True
+
+    short = tmp_path / "short.ab"
+    short.write_bytes(b"ANDROID BACKUP\n2\n")
+    # A header that stops before the encryption line cannot say, so it must not
+    # answer either way.
+    assert extractor.analyze_backup(str(short))["is_encrypted"] is None
+
+
+def test_raw_ab_extraction_skips_the_whole_variable_length_header(tmp_path: Path) -> None:
+    """The header ends at the fourth newline, whatever length that is.
+
+    A fixed 24-byte skip is correct only when the encryption line is ``none``;
+    with a two-digit version the header is 25 bytes, so the old offset started
+    the ".bin" one byte into the payload.
+    """
+    extractor = BackupExtractor()
+    payload = b"PK\x03\x04 a tar payload"
+    ab = tmp_path / "backup.ab"
+    ab.write_bytes(b"ANDROID BACKUP\n10\n0\nnone\n" + payload)
+    out = tmp_path / "out"
+    out.mkdir()
+
+    files = extractor._extract_raw_backup(str(ab), str(out))
+
+    assert len(files) == 1
+    assert Path(files[0]).read_bytes() == payload
+
+
+def test_raw_ab_extraction_refuses_an_encrypted_payload(tmp_path: Path) -> None:
+    """Ciphertext is not a tar payload, and must not be written as one."""
+    extractor = BackupExtractor()
+    ab = tmp_path / "encrypted.ab"
+    ab.write_bytes(b"ANDROID BACKUP\n5\n1\nAES-256\n" + b"\x00" * 16)
+
+    result = extractor.extract_backup(str(ab), str(tmp_path / "out"), decrypt=False)
+
+    assert result.success is False
+    assert "ciphertext" in (result.error or "")
+    assert list((tmp_path / "out").iterdir()) == []
+
+
+def test_raw_ab_extraction_names_a_truncated_header(tmp_path: Path) -> None:
+    """A header that stops early says so instead of copying what follows."""
+    extractor = BackupExtractor()
+    ab = tmp_path / "short.ab"
+    ab.write_bytes(b"ANDROID BACKUP\n2\n")
+
+    result = extractor.extract_backup(str(ab), str(tmp_path / "out"), decrypt=False)
+
+    assert result.success is False
+    assert "header ended after" in (result.error or "")
+    assert list((tmp_path / "out").iterdir()) == []
+
+
+def test_tar_extraction_refuses_a_member_over_the_byte_ceiling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A crafted backup archive is extracted within a bound, not until the disk fills."""
+    from dfs.modules.exploitation.usb import backup as backup_module
+
+    monkeypatch.setattr(backup_module, "MAX_BACKUP_ENTRY_BYTES", 16)
+    archive = tmp_path / "big.tar"
+    _write_tar(archive, {"apps/big/data": b"x" * 100})
+
+    with pytest.raises(ValueError, match="ceiling"):
+        BackupExtractor()._extract_raw_backup(str(archive), str(tmp_path / "out"))
+
+    assert not (tmp_path / "out" / "apps" / "big" / "data").exists()
+
+
+def test_backup_extract_tar_refuses_a_member_that_escapes(tmp_path: Path) -> None:
+    extractor = BackupExtractor()
+    archive = tmp_path / "evil.tar"
+    _write_tar(archive, {"../escape": b"x"})
+
+    result = extractor.extract_backup(str(archive), str(tmp_path / "out"), decrypt=False)
+
+    assert result.success is False
+    assert "Unsafe archive member" in (result.error or "")
+    assert not (tmp_path / "escape").exists()
+
+
+def test_list_backups_does_not_claim_archives_from_the_system_temp_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A backup in the OS temp dir belongs to nobody, so it is not listed."""
+    import tempfile
+
+    sys_temp = tmp_path / "sys-temp"
+    sys_temp.mkdir()
+    (sys_temp / "other-case.ab").write_bytes(b"ANDROID BACKUP\n5\n1\nnone\nPAYLOAD")
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(sys_temp))
+    monkeypatch.chdir(tmp_path)
+
+    assert BackupExtractor().list_backups("DEVICE123") == []
 
 
 def test_content_query_commands_and_parsing() -> None:

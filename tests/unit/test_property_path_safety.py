@@ -1,4 +1,4 @@
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 from hypothesis import Phase, given, settings
@@ -131,15 +131,15 @@ def test_validate_archive_member_traversal_rejected(member_name):
         # Empty strings (including ".") raise "cannot be empty" error before traversal check
         with pytest.raises(ValueError, match="cannot be empty"):
             validate_archive_member(member_name)
-    elif ".." in member_name:
+    elif ".." in PurePosixPath(member_name.strip().replace("\\", "/")).parts:
         with pytest.raises(ValueError, match="Unsafe archive member path"):
             validate_archive_member(member_name)
     elif member_name:
         # May raise for other reasons
         try:
             result = validate_archive_member(member_name)
-            # If it succeeds, should not contain traversal
-            assert ".." not in str(result)
+            # If it succeeds, no path component may be traversal
+            assert ".." not in result.parts
             assert "" not in result.parts
         except ValueError:
             pass  # Expected for other invalid inputs

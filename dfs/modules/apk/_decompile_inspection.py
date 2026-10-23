@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 from defusedxml.ElementTree import ParseError, fromstring
 
+from dfs.modules.apk._archive_reads import read_entry_prefix
 from dfs.modules.apk._decompile_shared import (
     ANDROID_ATTR,
     ASCII_STRING_RE,
@@ -17,6 +18,10 @@ from dfs.modules.apk._decompile_shared import (
     TEXT_FILE_SUFFIXES,
     URL_RE,
 )
+
+#: How much of one entry this inspection reads. It analyses strings and URLs in
+#: the head of a file, never the tail, so the ceiling is also the sample.
+_SAMPLE_BYTES = 1_000_000
 
 
 def _android_attr(node: Any | None, name: str) -> str | None:
@@ -305,13 +310,15 @@ def _scan_archive_strings(apk_path: pathlib.Path) -> dict[str, Any]:
     with zipfile.ZipFile(apk_path, "r") as archive:
         for name in candidate_names(archive.namelist()):
             try:
-                data = archive.read(name)
+                # This function only ever reads the first megabyte, so it reads
+                # only that much: truncating a whole entry after decompressing it
+                # bounded nothing (scan finding 8).
+                sample = read_entry_prefix(archive, name, _SAMPLE_BYTES)
             except (KeyError, OSError, RuntimeError, ValueError, zipfile.BadZipFile):
                 continue
-            if not data:
+            if not sample:
                 continue
             scanned_files.append(name)
-            sample = data[:1_000_000]
             suffix = pathlib.PurePosixPath(name).suffix.lower()
             if suffix in TEXT_FILE_SUFFIXES or name.endswith((".xml", ".json", ".properties")):
                 text = sample.decode("utf-8", errors="ignore")

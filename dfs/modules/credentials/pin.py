@@ -8,6 +8,7 @@ from dfs.core.acquisition import AcquisitionLog, AcquisitionStatus
 from dfs.core.device import DeviceManager
 from dfs.core.exceptions import DeviceError
 from dfs.core.security import secure_temp_dir
+from dfs.core.sqlite_io import read_only_uri
 
 
 class PinDataNotFound(DeviceError):
@@ -49,7 +50,8 @@ class LockscreenSecurityAudit:
 def _extract_salt_from_locksettings_db(db_path: pathlib.Path) -> int | None:
     if not db_path.exists() or db_path.stat().st_size == 0:
         return None
-    con = sqlite3.connect(str(db_path))
+    # Read-only: journal recovery on a read-write open would rewrite the export.
+    con = sqlite3.connect(read_only_uri(db_path), uri=True)
     try:
         cur = con.cursor()
         cur.execute("SELECT value FROM locksettings WHERE name = ?", ("lockscreen.password_salt",))
@@ -94,7 +96,7 @@ def audit_lockscreen_security(devices: DeviceManager, serial: str) -> Lockscreen
         try:
             devices.pull(serial, "/data/system/locksettings.db", db_path, timeout_s=30.0)
             if db_path.exists() and db_path.stat().st_size > 0:
-                con = sqlite3.connect(str(db_path))
+                con = sqlite3.connect(read_only_uri(db_path), uri=True)
                 try:
                     cur = con.cursor()
                     cur.execute("SELECT name, value FROM locksettings")

@@ -4,6 +4,8 @@ import pathlib
 import zipfile
 from typing import Any
 
+from dfs.modules.apk._archive_reads import MAX_ENTRY_BYTES as _ENTRY_SCAN_BYTES
+from dfs.modules.apk._archive_reads import read_entry_prefix
 from dfs.modules.apk._decompile_inspection import _redact_secret, _string_preview
 from dfs.modules.apk._decompile_shared import (
     ASCII_STRING_RE,
@@ -13,6 +15,11 @@ from dfs.modules.apk._decompile_shared import (
     TEXT_FILE_SUFFIXES,
     URL_RE,
 )
+
+# The scan reads at most the shared archive ceiling from one entry, so the
+# strings and native-library metadata at its head are still seen and a larger
+# entry is sampled rather than dropped. A partial read is reported in
+# ``truncated_entries``.
 
 _LIBRARY_PATTERNS = (
     ("okhttp", "OkHttp", "network", ("okhttp3", "okhttp/", "okhttpclient")),
@@ -113,19 +120,38 @@ def scan_archive_code_signals(apk_path: pathlib.Path) -> dict[str, Any]:
     seen_secrets: set[tuple[str, str]] = set()
     seen_pins: set[tuple[str, str]] = set()
     native_libraries: list[dict[str, Any]] = []
+    truncated_entries: list[dict[str, Any]] = []
 
     with zipfile.ZipFile(apk_path, "r") as archive:
         for name in _candidate_names(archive.namelist()):
             try:
-                raw = archive.read(name)
+                declared_bytes = int(archive.getinfo(name).file_size or 0)
+                # One bounded read, in the shared helper: a hostile header cannot
+                # size this allocation, and a large entry is still scanned at its
+                # head instead of disappearing from the result.
+                raw = read_entry_prefix(archive, name, _ENTRY_SCAN_BYTES)
             except (KeyError, OSError, RuntimeError, ValueError, zipfile.BadZipFile):
                 continue
+            if not raw:
+                continue
+            if declared_bytes > len(raw):
+                # A partial read is an outcome: reported, never treated as "this
+                # file held no strings".
+                truncated_entries.append(
+                    {
+                        "file": name,
+                        "scanned_bytes": len(raw),
+                        "declared_bytes": declared_bytes,
+                    }
+                )
             candidates = _string_candidates(name, raw)
             if not candidates:
                 continue
             scanned_files.append(name)
             if name.endswith(".so"):
-                native_libraries.append(_native_library_summary(name, raw, candidates))
+                native_libraries.append(
+                    _native_library_summary(name, raw, candidates, declared_bytes)
+                )
             for candidate in candidates:
                 text = candidate.strip()
                 if not text:
@@ -176,8 +202,10 @@ def scan_archive_code_signals(apk_path: pathlib.Path) -> dict[str, Any]:
             "code_signal_count": len(signal_items),
             "native_library_count": len(native_libraries),
             "jni_entry_point_count": jni_entry_point_count,
+            "truncated_entry_count": len(truncated_entries),
         },
         "scanned_files": scanned_files,
+        "truncated_entries": truncated_entries,
         "urls": urls[:25],
         "hosts": direct_hosts[:25],
         "hardcoded_secret_indicators": secrets[:25],
@@ -308,7 +336,9 @@ def _finalize_signal_matches(registry: dict[str, dict[str, Any]]) -> list[dict[s
     return sorted(items, key=lambda item: item["label"])[:20]
 
 
-def _native_library_summary(name: str, raw: bytes, candidates: list[str]) -> dict[str, Any]:
+def _native_library_summary(
+    name: str, raw: bytes, candidates: list[str], declared_bytes: int | None = None
+) -> dict[str, Any]:
     parts = pathlib.PurePosixPath(name).parts
     abi = parts[1] if len(parts) >= 3 and parts[0] == "lib" else None
     jni_matches = sorted(
@@ -322,7 +352,9 @@ def _native_library_summary(name: str, raw: bytes, candidates: list[str]) -> dic
         "file": name,
         "abi": abi,
         "name": pathlib.PurePosixPath(name).name,
-        "size_bytes": len(raw),
+        # size_bytes is what the library is; scanned_bytes is how much was read.
+        "size_bytes": declared_bytes if declared_bytes is not None else len(raw),
+        "scanned_bytes": len(raw),
         "jni_entry_point_count": len(jni_matches),
         "jni_entry_points": jni_matches[:12],
     }

@@ -202,14 +202,21 @@ def test_no_unlabelled_swallow_remains_in_the_converted_modules() -> None:
 
 
 def test_the_justified_best_effort_sites_still_swallow_by_design() -> None:
-    """Scoping proof (R4): the three labelled sites are deliberately untouched."""
+    """Scoping proof (R4): the one labelled site is deliberately untouched.
+
+    The GUI authorization write used to be the second site. The 2026-10-24 audit
+    converted it: its silence hid a missing audit record, which is the failure
+    this module exists to make expressible.
+    """
     repo_root = pathlib.Path(__file__).resolve().parents[2]
-    labelled = {
-        "dfs/core/http.py": "best-effort cache cleanup",
-        "kokertechdfs/ui/module_window.py": "best-effort; never block the UI",
-    }
+    labelled = {"dfs/core/http.py": "best-effort cache cleanup"}
     for relative, label in labelled.items():
         assert label in (repo_root / relative).read_text(encoding="utf-8"), relative
+
+    # Converted, not swallowed: a failed write is named in the result and the log.
+    module_window = (repo_root / "kokertechdfs/ui/module_window.py").read_text(encoding="utf-8")
+    assert "AUTHORIZATION RECORD NOT WRITTEN" in module_window
+    assert "pass  # best-effort; never block the UI" not in module_window
 
     # The third cited site is not a swallow at all: it raises a ClickException.
     assert "TUI unavailable" in (repo_root / "dfs_headless_cli/main.py").read_text(encoding="utf-8")

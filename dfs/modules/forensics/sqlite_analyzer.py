@@ -5,6 +5,8 @@ import pathlib
 import sqlite3
 from typing import Any
 
+from dfs.core.sqlite_io import quote_identifier
+
 
 @dataclasses.dataclass(frozen=True)
 class ColumnInfo:
@@ -161,9 +163,8 @@ def _string_scalar(con: sqlite3.Connection, sql: str) -> str | None:
 
 
 def _quote_identifier(name: str) -> str:
-    if "\x00" in name:
-        raise ValueError("SQLite identifier contains NUL byte")
-    return '"' + name.replace('"', '""') + '"'
+    """Local name for the shared quoter; callers here keep their call sites."""
+    return quote_identifier(name)
 
 
 def _columns_for_table(con: sqlite3.Connection, table_name: str) -> list[ColumnInfo]:

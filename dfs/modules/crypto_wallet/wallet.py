@@ -141,26 +141,45 @@ def verify_bip39_checksum(words: list[str]) -> bool:
     return h_bits[:cs_len] == cs_bits
 
 
-def extract_wallet_addresses_from_sqlite(
-    path: pathlib.Path, limit: int = 5000
-) -> list[WalletAddress]:
+#: Wallet artifacts are device dumps. A ``Web Data`` or wallet file read whole can
+#: be hundreds of megabytes, and this file used to be read twice in one scan.
+_WALLET_READ_MAX_MB = 256
+
+
+def _read_text_capped(
+    path: pathlib.Path, max_mb: int = _WALLET_READ_MAX_MB
+) -> tuple[str, OSError | ValueError | None]:
+    """Return *path* decoded as UTF-8, or ``""`` and why it could not be read.
+
+    The read is bounded so a multi-gigabyte artifact is not materialised just to
+    run regexes over it. The failure is returned rather than raised, so a caller
+    can record it instead of reporting an empty file.
+    """
+    max_bytes = max_mb * 1024 * 1024
     try:
-        text = path.read_bytes().decode("utf-8", errors="ignore")
-    except Exception:
-        return []
+        size = path.stat().st_size
+        if size > max_bytes:
+            raise ValueError(f"{path} is {size} bytes, over the {max_mb} MB read ceiling")
+        return path.read_bytes().decode("utf-8", errors="ignore"), None
+    except (OSError, ValueError) as exc:
+        return "", exc
+
+
+def _extract_addresses(text: str, source: str, limit: int = 5000) -> list[WalletAddress]:
+    """Return the wallet addresses in already-read *text*."""
     out: dict[str, WalletAddress] = {}
 
     # 1. Ethereum / EVM
     for m in _RE_ETH.finditer(text):
         addr = m.group(0)
-        out[addr] = WalletAddress(address=addr, kind="eth", source=str(path))
+        out[addr] = WalletAddress(address=addr, kind="eth", source=source)
         if len(out) >= limit:
             return list(out.values())
 
     # 2. Bitcoin Bech32 (SegWit / Taproot)
     for m in _RE_BTC_BECH32.finditer(text):
         addr = m.group(0)
-        out[addr] = WalletAddress(address=addr, kind="btc", source=str(path))
+        out[addr] = WalletAddress(address=addr, kind="btc", source=source)
         if len(out) >= limit:
             return list(out.values())
 
@@ -168,7 +187,7 @@ def extract_wallet_addresses_from_sqlite(
     for m in _RE_BTC_LEGACY.finditer(text):
         addr = m.group(0)
         if _verify_b58check(addr, (0x00, 0x05)):
-            out[addr] = WalletAddress(address=addr, kind="btc", source=str(path))
+            out[addr] = WalletAddress(address=addr, kind="btc", source=source)
             if len(out) >= limit:
                 return list(out.values())
 
@@ -176,7 +195,7 @@ def extract_wallet_addresses_from_sqlite(
     for m in _RE_TRON.finditer(text):
         addr = m.group(0)
         if _verify_b58check(addr, (0x41,)):
-            out[addr] = WalletAddress(address=addr, kind="trx", source=str(path))
+            out[addr] = WalletAddress(address=addr, kind="trx", source=source)
             if len(out) >= limit:
                 return list(out.values())
 
@@ -184,14 +203,14 @@ def extract_wallet_addresses_from_sqlite(
     for m in _RE_DOGE.finditer(text):
         addr = m.group(0)
         if _verify_b58check(addr, (0x1E,)):
-            out[addr] = WalletAddress(address=addr, kind="doge", source=str(path))
+            out[addr] = WalletAddress(address=addr, kind="doge", source=source)
             if len(out) >= limit:
                 return list(out.values())
 
     # 6. Litecoin Bech32
     for m in _RE_LTC_BECH32.finditer(text):
         addr = m.group(0)
-        out[addr] = WalletAddress(address=addr, kind="ltc", source=str(path))
+        out[addr] = WalletAddress(address=addr, kind="ltc", source=source)
         if len(out) >= limit:
             return list(out.values())
 
@@ -199,7 +218,7 @@ def extract_wallet_addresses_from_sqlite(
     for m in _RE_LTC_LEGACY.finditer(text):
         addr = m.group(0)
         if _verify_b58check(addr, (0x30, 0x32)):
-            out[addr] = WalletAddress(address=addr, kind="ltc", source=str(path))
+            out[addr] = WalletAddress(address=addr, kind="ltc", source=source)
             if len(out) >= limit:
                 return list(out.values())
 
@@ -210,11 +229,21 @@ def extract_wallet_addresses_from_sqlite(
             continue
         raw_b58 = _b58decode(addr)
         if raw_b58 is not None and len(raw_b58) == 32:
-            out[addr] = WalletAddress(address=addr, kind="sol", source=str(path))
+            out[addr] = WalletAddress(address=addr, kind="sol", source=source)
             if len(out) >= limit:
                 return list(out.values())
 
     return list(out.values())
+
+
+def extract_wallet_addresses_from_sqlite(
+    path: pathlib.Path, limit: int = 5000
+) -> list[WalletAddress]:
+    """Read *path* once, bounded, and return the wallet addresses it contains."""
+    text, _error = _read_text_capped(path)
+    if not text:
+        return []
+    return _extract_addresses(text, str(path), limit)
 
 
 def detect_bip39_phrases(text: str, source: str = "") -> list[Bip39MnemonicMatch]:
@@ -385,16 +414,15 @@ def detect_web3_keystores(
 
 def scan_file_for_crypto_artifacts(path: pathlib.Path) -> dict[str, Any]:
     acquisitions = AcquisitionLog(subject="crypto_wallet_scan")
-    try:
-        text = path.read_bytes().decode("utf-8", errors="ignore")
-    except Exception as exc:
+    text, read_error = _read_text_capped(path)
+    if read_error is not None:
         # Was `except Exception: text = ""`, which made an unreadable file
-        # indistinguishable from an empty one.
-        acquisitions.record(source=str(path), operation="read artifact", error=exc)
-        text = ""
+        # indistinguishable from an empty one. A file over the read ceiling is
+        # recorded here for the same reason: it was not read.
+        acquisitions.record(source=str(path), operation="read artifact", error=read_error)
 
     src = str(path)
-    addresses = extract_wallet_addresses_from_sqlite(path)
+    addresses = _extract_addresses(text, src)
     mnemonics = detect_bip39_phrases(text, source=src)
     keystores = detect_web3_keystores(text, source=src, log=acquisitions)
 

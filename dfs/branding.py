@@ -8,12 +8,18 @@ package (`kokertechdfs/branding.py`) re-exports/extends these values when it
 exists.
 """
 
+from dfs import __version__ as _PACKAGE_VERSION
+
 APP_NAME = "KokertechDFS"
 APP_EXPANSION = "Kokertech Devices Forensics and Security"
 APP_TAGLINE = "Devices. Forensics. Security."
-APP_VERSION = "1.0.0"
+# One release number, owned by `pyproject.toml` and mirrored into
+# `dfs.__version__` by `dfs/core/version.py`. These two names used to be literal
+# copies, so `--version` still answered 1.0.0 for a 1.1.0 package and nothing
+# checked it.
+APP_VERSION = _PACKAGE_VERSION
 ENGINE_NAME = "dfs"  # renamed from Dfs (Q11b)
-ENGINE_VERSION = "1.1.0"
+ENGINE_VERSION = _PACKAGE_VERSION
 
 # Command names
 CMD_GUI = "kokertechdfs"

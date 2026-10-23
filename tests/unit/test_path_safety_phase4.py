@@ -42,6 +42,21 @@ def test_path_safety_helpers_cover_error_branches(tmp_path: pathlib.Path) -> Non
         validate_archive_member("C:/windows.txt")
 
 
+def test_archive_member_with_two_dots_inside_a_filename_is_not_traversal() -> None:
+    """A legitimate asset named ``a..b.js`` must unpack.
+
+    The traversal check is about *components*: ``..`` as a substring is an
+    ordinary filename, and refusing it failed the whole unpack of an app that
+    shipped one.
+    """
+    assert validate_archive_member("assets/a..b.js") == pathlib.PurePosixPath("assets/a..b.js")
+    assert validate_archive_member("a..") == pathlib.PurePosixPath("a..")
+
+    for traversal in ("../x", "a/../../x", "..", "a/.."):
+        with pytest.raises(ValueError, match="Unsafe archive member"):
+            validate_archive_member(traversal)
+
+
 def test_safe_extract_zip_blocks_traversal_and_unpack_archive_extracts_expected_files(
     tmp_path: pathlib.Path,
 ) -> None:

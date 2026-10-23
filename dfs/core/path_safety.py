@@ -1,9 +1,19 @@
 from __future__ import annotations
 
 import pathlib
-import shutil
 import zipfile
 from pathlib import PurePosixPath
+from typing import IO
+
+#: Ceiling for one extracted member. Real APKs carry 10-30 MB native libraries,
+#: so this leaves room for them and still refuses a declared-gigabyte entry
+#: before it is written.
+MAX_EXTRACT_ENTRY_BYTES = 512 * 1024 * 1024
+#: Total bytes one extraction may write. Names were already validated; without
+#: this, a crafted archive could still fill the volume the case lives on.
+MAX_EXTRACT_TOTAL_BYTES = 4 * 1024 * 1024 * 1024
+
+_COPY_CHUNK_BYTES = 1024 * 1024
 
 
 def validate_user_path_text(raw: str, *, label: str = "path") -> str:
@@ -42,8 +52,9 @@ def validate_archive_member(member_name: str) -> PurePosixPath:
         raise ValueError(f"Unsafe archive member path: {member_name}")
     if len(stripped) >= 2 and stripped[1] == ":" and stripped[0].isalpha():
         raise ValueError(f"Unsafe archive member path: {member_name}")
-    if ".." in stripped:
-        raise ValueError(f"Unsafe archive member path: {member_name}")
+    # ``..`` is rejected as a *component* below, not as a substring: a file
+    # legitimately named ``a..b.js`` must still unpack, and the component check
+    # plus ``ensure_child_path`` are what actually stop traversal.
     normalized = validate_user_path_text(member_name, label="archive member").replace("\\", "/")
     pure = PurePosixPath(normalized)
     if pure.is_absolute():
@@ -55,10 +66,84 @@ def validate_archive_member(member_name: str) -> PurePosixPath:
     return pure
 
 
-def safe_extract_zip(archive: zipfile.ZipFile, output_dir: pathlib.Path) -> list[pathlib.Path]:
+def copy_entry_bounded(
+    source: IO[bytes],
+    destination: IO[bytes],
+    *,
+    label: str,
+    declared_bytes: int | None = None,
+    max_entry_bytes: int = MAX_EXTRACT_ENTRY_BYTES,
+    max_total_bytes: int = MAX_EXTRACT_TOTAL_BYTES,
+    total_so_far: int = 0,
+) -> int:
+    """Copy one archive member to disk within the extraction ceilings.
+
+    Shared by every extractor that writes archive members (zip for APKs, tar for
+    device backups) so a second format cannot be added without the bound. The
+    declared size is checked before anything is written, and the read is counted
+    as it goes, so a header that understates the real size is still bounded.
+
+    Args:
+        source: The member's readable stream.
+        destination: The file opened for the member.
+        label: The member name, used in the error messages.
+        declared_bytes: Size from the archive index, when the format has one.
+        max_entry_bytes: Ceiling for this member.
+        max_total_bytes: Ceiling for the whole extraction.
+        total_so_far: Bytes already written for the other members.
+
+    Returns:
+        The number of bytes written for this member.
+
+    Raises:
+        ValueError: The member declares or produces more than
+            ``max_entry_bytes``, or the extraction would pass
+            ``max_total_bytes``. No chunk over either limit is written.
+    """
+    if declared_bytes is not None and declared_bytes > max_entry_bytes:
+        raise ValueError(
+            f"archive member {label!r} declares {declared_bytes} bytes, "
+            f"over the {max_entry_bytes}-byte ceiling"
+        )
+    written = 0
+    while chunk := source.read(_COPY_CHUNK_BYTES):
+        if written + len(chunk) > max_entry_bytes:
+            raise ValueError(
+                f"archive member {label!r} exceeds the {max_entry_bytes}-byte ceiling when read"
+            )
+        if total_so_far + written + len(chunk) > max_total_bytes:
+            raise ValueError(f"archive exceeds the {max_total_bytes}-byte extraction budget")
+        written += len(chunk)
+        destination.write(chunk)
+    return written
+
+
+def safe_extract_zip(
+    archive: zipfile.ZipFile,
+    output_dir: pathlib.Path,
+    *,
+    max_entry_bytes: int = MAX_EXTRACT_ENTRY_BYTES,
+    max_total_bytes: int = MAX_EXTRACT_TOTAL_BYTES,
+) -> list[pathlib.Path]:
+    """Extract *archive* under *output_dir* within the given byte bounds.
+
+    Raises:
+        ValueError: A member escapes the output directory, or the archive asks
+            for more than ``max_entry_bytes`` in one member or
+            ``max_total_bytes`` in total. The declared size is checked before
+            the entry is written, and the read is counted as it goes, so a
+            central directory that understates the real size is still bounded.
+    """
     output_dir.mkdir(parents=True, exist_ok=True)
     extracted: list[pathlib.Path] = []
+    total = 0
     for info in archive.infolist():
+        declared = int(info.file_size or 0)
+        if declared > max_entry_bytes:
+            raise ValueError(
+                f"archive member {info.filename!r} declares {declared} bytes, "
+                f"over the {max_entry_bytes}-byte ceiling"
+            )
         member_path = validate_archive_member(info.filename)
         destination = ensure_child_path(
             output_dir, output_dir / pathlib.Path(*member_path.parts), label="archive member"
@@ -67,8 +152,18 @@ def safe_extract_zip(archive: zipfile.ZipFile, output_dir: pathlib.Path) -> list
             destination.mkdir(parents=True, exist_ok=True)
             extracted.append(destination)
             continue
+        if total >= max_total_bytes:
+            raise ValueError(f"archive exceeds the {max_total_bytes}-byte extraction budget")
         destination.parent.mkdir(parents=True, exist_ok=True)
         with archive.open(info, "r") as source, destination.open("wb") as handle:
-            shutil.copyfileobj(source, handle)
+            total += copy_entry_bounded(
+                source,
+                handle,
+                label=info.filename,
+                declared_bytes=declared,
+                max_entry_bytes=max_entry_bytes,
+                max_total_bytes=max_total_bytes,
+                total_so_far=total,
+            )
         extracted.append(destination)
     return extracted

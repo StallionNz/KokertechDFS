@@ -58,16 +58,16 @@ jobs:
           - ipv4_header
           - pcap_analyze
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
 
       # cargo-fuzz drives libFuzzer, which links a sanitizer runtime that needs
       # nightly. The stable toolchain is what builds the shipped extension.
-      - uses: dtolnay/rust-toolchain@nightly
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@2c76c034f9e32a5d6e2c104dc4df23a22476db04  # nightly
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a  # v2
         with:
           workspaces: dfs-core/fuzz -> target
 
-      - uses: taiki-e/install-action@cargo-fuzz
+      - uses: taiki-e/install-action@82fc405565b9cf90abfe700ba43b4751ce2fe422  # cargo-fuzz
 
       # Replay the committed seeds before spending the budget on mutation: a seed
       # that no longer parses fails here in seconds, and the failure names the
@@ -84,7 +84,7 @@ jobs:
 
       - name: Upload findings and new corpus entries
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
         with:
           name: fuzz-${{ matrix.target }}
           path: |

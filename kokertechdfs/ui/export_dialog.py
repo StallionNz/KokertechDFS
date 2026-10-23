@@ -192,6 +192,9 @@ class BundleExportDialog(FadeInDialogMixin, QDialog):
         available_categories: List of category names found in the case manifest.
         available_devices: List of device serials found in the case manifest.
         available_commands: List of source commands found in the case manifest.
+        filters_error: The manifest could not be read. An empty filter list would
+            otherwise read as "all", so the dialog warns and refuses to export
+            until the operator acknowledges that every artifact is included.
         parent: Parent widget.
     """
 
@@ -202,6 +205,7 @@ class BundleExportDialog(FadeInDialogMixin, QDialog):
         available_categories: list[str] | None = None,
         available_devices: list[str] | None = None,
         available_commands: list[str] | None = None,
+        filters_error: str | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -209,6 +213,9 @@ class BundleExportDialog(FadeInDialogMixin, QDialog):
         self._available_categories = available_categories or []
         self._available_devices = available_devices or []
         self._available_commands = available_commands or []
+        self._filters_error = filters_error
+        self._filters_acknowledged: QPushButton | None = None
+        self._export_button: QPushButton | None = None
         self.setWindowTitle("Export Case Bundle")
         self.setMinimumSize(520, 400)
         self.resize(560, 440)
@@ -233,6 +240,37 @@ class BundleExportDialog(FadeInDialogMixin, QDialog):
         )
         case_label.setAccessibleName("Case name")
         root.addWidget(case_label)
+
+        # A failed manifest load leaves every filter list empty, and both this
+        # dialog and ``export_case_bundle`` read an empty list as "all". Say so,
+        # and make the operator acknowledge it before Export becomes available.
+        if self._filters_error:
+            warning = QLabel(
+                "Filter source unavailable: the case manifest could not be read, so "
+                "no category, device or source-command filters can be offered.\n"
+                "Export will include EVERY artifact in the case.\n\n"
+                f"{self._filters_error}"
+            )
+            warning.setWordWrap(True)
+            warning.setStyleSheet(
+                f"color: {COLORS['warning']}; font-size: {FONT_SIZE_SM}px; {_MONO}"
+            )
+            warning.setAccessibleName("Filter source unavailable")
+            warning.setAccessibleDescription(
+                "The case manifest could not be read. A bundle exported from this dialog "
+                "includes every artifact in the case, not a filtered selection."
+            )
+            root.addWidget(warning)
+
+            self._filters_acknowledged = QPushButton("I understand: export everything: OFF")
+            self._filters_acknowledged.setCheckable(True)
+            self._filters_acknowledged.setAccessibleName("Export everything acknowledgement")
+            self._filters_acknowledged.setAccessibleDescription(
+                "Toggle to allow an unfiltered bundle export; every artifact in the case "
+                "will be included"
+            )
+            self._filters_acknowledged.toggled.connect(self._on_filters_acknowledged_toggled)
+            root.addWidget(self._filters_acknowledged)
 
         # Categories filter
         if self._available_categories:
@@ -300,6 +338,12 @@ class BundleExportDialog(FadeInDialogMixin, QDialog):
         export_btn.setText("Export Bundle")
         export_btn.setDefault(True)
         export_btn.setAccessibleName("Export bundle")
+        self._export_button = export_btn
+        if self._filters_error:
+            # The dialog cannot scope the bundle, so it refuses until the
+            # operator has said they understand the export is unfiltered.
+            export_btn.setEnabled(False)
+            export_btn.setToolTip("Blocked until the unfiltered export is acknowledged")
         cancel_btn = buttons.button(QDialogButtonBox.StandardButton.Cancel)
         cancel_btn.setAccessibleName("Cancel bundle export")
         buttons.accepted.connect(self.accept)
@@ -310,6 +354,15 @@ class BundleExportDialog(FadeInDialogMixin, QDialog):
         self._include_artifacts.setText(
             f"Include registered artifacts: {'ON' if checked else 'OFF'}"
         )
+
+    def _on_filters_acknowledged_toggled(self, checked: bool) -> None:
+        """Enable Export only after the operator accepts an unfiltered bundle."""
+        if self._filters_acknowledged is not None:
+            self._filters_acknowledged.setText(
+                f"I understand: export everything: {'ON' if checked else 'OFF'}"
+            )
+        if self._export_button is not None:
+            self._export_button.setEnabled(checked)
 
     def selection(self) -> dict[str, Any]:
         """Return filter dict for ``export_case_bundle()``.
@@ -334,9 +387,14 @@ class BundleExportDialog(FadeInDialogMixin, QDialog):
             if selected:
                 commands = selected
 
-        return {
+        selection: dict[str, Any] = {
             "categories": categories,
             "device_serials": devices,
             "source_commands": commands,
             "include_registered_artifacts": self._include_artifacts.isChecked(),
         }
+        if self._filters_error:
+            selection["filters_unavailable"] = bool(
+                self._filters_acknowledged is not None and self._filters_acknowledged.isChecked()
+            )
+        return selection
