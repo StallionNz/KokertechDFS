@@ -90,6 +90,85 @@ def test_capture_timeout_and_start_failure(tmp_path: pathlib.Path) -> None:
     assert failed.error == "cannot start"
 
 
+class _SteppingClock:
+    """A ``time`` module stand-in whose sleep advances its own clock.
+
+    The deauth path waits in intervals, so a test that only stubs ``sleep``
+    would spin until the real deadline; this makes the whole window elapse in
+    simulated time and lets a test count what happened inside it.
+    """
+
+    def __init__(self, step_s: float = 5.0) -> None:
+        self.now = 0.0
+        self.step_s = step_s
+
+    def time(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += min(seconds, self.step_s)
+
+
+def test_deauth_capture_uses_its_timeout_window(tmp_path: pathlib.Path) -> None:
+    """A caller that asks for a longer window gets one.
+
+    ``deauth_capture(timeout_s=60)`` slept 15 s, looked once and returned, so the
+    parameter only changed the argument: a caller asking for twice the window got
+    the same single look and the same \"not captured\" answer.
+    """
+    capture = HandshakeCapture()
+    clock = _SteppingClock()
+    checks = 0
+
+    def check(_path: str) -> tuple[HandshakeCheck, pathlib.Path | None]:
+        nonlocal checks
+        checks += 1
+        return HandshakeCheck.NOT_FOUND, None
+
+    with (
+        patch.object(capture, "_start_capture", return_value=HandshakeResult(success=True)),
+        patch.object(capture, "_send_deauth", return_value=True) as deauth,
+        patch.object(capture, "_check_capture_prefix", side_effect=check),
+        patch.object(capture, "_stop_capture"),
+        patch("dfs.modules.exploitation.wifi.handshake.time", clock),
+    ):
+        result = capture.deauth_capture(
+            "aa:bb:cc:dd:ee:ff", output_dir=str(tmp_path), timeout_s=60.0
+        )
+
+    assert checks > 1, f"looked at the capture {checks} time(s) in a 60 s window"
+    assert clock.now >= 60.0, f"stopped after {clock.now:.0f} s of its 60 s window"
+    assert deauth.call_count == 1, "the forced handshake is one action, not one per look"
+    assert result.success is False
+    assert result.state == HandshakeState.FAILED
+    assert result.error == "Handshake not captured after deauth"
+
+
+def test_deauth_capture_stops_waiting_when_the_check_cannot_run(
+    tmp_path: pathlib.Path,
+) -> None:
+    """No tshark is a verdict, not a reason to sit out the whole window."""
+    capture = HandshakeCapture()
+    clock = _SteppingClock()
+
+    with (
+        patch.object(capture, "_start_capture", return_value=HandshakeResult(success=True)),
+        patch.object(capture, "_send_deauth", return_value=True),
+        patch.object(
+            capture, "_check_capture_prefix", return_value=(HandshakeCheck.CANNOT_CHECK, None)
+        ),
+        patch.object(capture, "_stop_capture"),
+        patch("dfs.modules.exploitation.wifi.handshake.time", clock),
+    ):
+        result = capture.deauth_capture(
+            "aa:bb:cc:dd:ee:ff", output_dir=str(tmp_path), timeout_s=120.0
+        )
+
+    assert clock.now < 120.0, f"waited {clock.now:.0f} s for a check that could not run"
+    assert result.state == HandshakeState.FAILED
+    assert result.error is not None and "tshark" in result.error
+
+
 def test_deauth_capture_success_and_no_handshake(tmp_path: pathlib.Path) -> None:
     """Deauthentication capture covers success and missing-handshake paths."""
     capture = HandshakeCapture()
@@ -117,7 +196,7 @@ def test_deauth_capture_success_and_no_handshake(tmp_path: pathlib.Path) -> None
             return_value=(HandshakeCheck.NOT_FOUND, None),
         ),
         patch.object(capture, "_stop_capture"),
-        patch("dfs.modules.exploitation.wifi.handshake.time.sleep"),
+        patch("dfs.modules.exploitation.wifi.handshake.time", _SteppingClock()),
     ):
         missing = capture.deauth_capture("aa:bb:cc:dd:ee:ff", output_dir=str(tmp_path))
     assert missing.success is False

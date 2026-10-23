@@ -285,6 +285,14 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **`deauth_capture` uses the window it is given.** It slept 5 s, sent the
+  deauthentication, slept 10 s and looked at the capture once, so `timeout_s`
+  changed the argument and not the wait: a caller asking for 120 s got 15 s and
+  the same "Handshake not captured" answer, which named the wrong cause on a
+  quiet network. The check now runs every five seconds until the window closes —
+  or stops immediately when tshark cannot run — and `dfs exploit wifi
+  handshake-capture --timeout` exposes the window for both capture paths, each
+  keeping its own default when the option is absent.
 - **The exploit audit trail is written into the case.** `AuthorizationManager`
   kept its scopes and `OperationRecord`s in a process-local list, so the only
   durable trace of a high-risk action was the per-command JSON under `derived/` —
