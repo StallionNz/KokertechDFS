@@ -22,15 +22,16 @@ file), one for `repo` and one for `security`.
 ## State of the current pass
 
 The current pass is a fresh read of `0d1e7d1`, written after the previous pass's
-six fixes landed. It confirms one defect that only half-landed and finds four
-new ones. All six are open:
+six fixes landed. It confirmed one defect that only half-landed and found four
+new ones; three are fixed, the release blocker and the dead parameter are not,
+and the tshark question still needs a machine with tshark on it:
 
 | Fingerprint | Finding | Status |
 |---|---|---|
 | `e0fbe802` | `dfs forensics sqlite` opens its evidence database read-write, so SQLite checkpoints the WAL into the file and its hash changes | open — release blocker |
-| `d6369bff` | `deauth_capture` still records the constant `"Target Network"`; the previous pass changed three of four sites | open — the same defect `c71eaf9` claimed to close |
-| `a5b7a46d` | Every `dfs exploit` subcommand except `handshake-capture` ignores the case named at group level and writes no record; the authorization trail is in-memory only | open |
-| `1511e36f` | A rogue-AP SSID containing `/` or `:` crashes the record write after the AP is deployed | open |
+| `d6369bff` | `deauth_capture` still recorded the constant `"Target Network"`; the previous pass changed three of four sites | fixed in `f779e83` — the parameter is read, and a test asserts both the name and `None` |
+| `a5b7a46d` | Every `dfs exploit` subcommand except `handshake-capture` ignored the case named at group level and wrote no record; the authorization trail is in-memory only | fixed in `f779e83` — `ScopeCaseCommand` fills `case_dir` from the scope on all 30 commands, and a test walks the tree for one added later |
+| `1511e36f` | A rogue-AP SSID containing `/` or `:` crashed the record write after the AP was deployed | fixed in `f779e83` — `safe_record_name` reduces every interpolated value to one filename component |
 | `f6b80839` | `deauth_capture` accepts `timeout_s` and never reads it | open |
 | `7edbcc3c` | `HandshakeCheck.FOUND` is decided by the substring `"handshake"` in tshark's packet summary, which real tshark does not print | needs validation — no tshark on the auditing machine |
 
@@ -45,7 +46,7 @@ two lows; all six have since been fixed, and each one is recorded in
 |---|---|---|
 | `4a17c0d9` | Footprint gate enumerated every build tree before filtering; its own test timed out | fixed in `7cd5c55` — the walk prunes before descending (54 s → 0.09 s) |
 | `c4f0a7b2` | Handshake capture written to the system temp directory, outside the case | fixed in `7cd5c55` — `output_dir` is required and the command takes it from the case |
-| `9d3be614` | Captured handshake recorded the constant `"Target Network"` as the ESSID | **partly** fixed in `c71eaf9` — three of the four construction sites take the caller's name; the deauthentication path still writes the constant, reopened as `d6369bff` |
+| `9d3be614` | Captured handshake recorded the constant `"Target Network"` as the ESSID | **partly** fixed in `c71eaf9` (three of four sites); the deauthentication path followed in `f779e83` |
 | `0b5c7f31` | `.ab` payload copied without the extraction byte budget | fixed in `c71eaf9` — streamed through `copy_entry_bounded` |
 | `e83a5b47` | A device with no Keystore 2.0 database is reported as a failed read | fixed in `2b0a16b` — absence is no longer recorded as a failure |
 | `7c1de9a0` | `dfs --help` still imports every command group | fixed in `2b0a16b` — help renders from the registration table |
