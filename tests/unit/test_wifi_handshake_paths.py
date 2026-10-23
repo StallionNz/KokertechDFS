@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import pathlib
+import shutil
+import struct
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -157,6 +159,90 @@ def test_deauth_capture_records_the_essid_it_was_given(tmp_path: pathlib.Path) -
     assert unnamed.handshake.essid is None
 
 
+_FIXTURES = pathlib.Path(__file__).resolve().parents[1] / "fixtures" / "wifi"
+_HANDSHAKE_CAPTURE = _FIXTURES / "eapol_4way.cap"
+_RECORDED_TSHARK_OUTPUT = _FIXTURES / "eapol_4way.tshark-msgnrs.txt"
+
+
+def test_the_recorded_tshark_output_is_read_as_a_handshake() -> None:
+    """The decision comes from tshark's field output, not from its prose.
+
+    The fixture is the real stdout of ``tshark -r eapol_4way.cap -Y "eapol.type
+    == 3" -T fields -e wlan_rsna_eapol.keydes.msgnr`` (TShark 4.4.19) for the
+    committed capture: the four message numbers of a 4-way handshake. The
+    previous predicate looked for the word "handshake" in the summary column,
+    which real tshark prints as ``EAPOL 139 Key (Message 1 of 4)`` — so a
+    genuine capture was reported as none.
+    """
+    recorded = _RECORDED_TSHARK_OUTPUT.read_text(encoding="utf-8")
+    capture = HandshakeCapture()
+
+    with patch(
+        "dfs.modules.exploitation.wifi.handshake.subprocess.run",
+        return_value=MagicMock(returncode=0, stdout=recorded),
+    ) as run:
+        assert capture._check_handshake(str(_HANDSHAKE_CAPTURE)) is HandshakeCheck.FOUND
+
+    query = run.call_args.args[0]
+    assert "-T" in query and "fields" in query
+    assert "eapol.type == 3" in query
+    assert "wlan_rsna_eapol.keydes.msgnr" in query
+
+
+def test_an_empty_field_output_is_not_a_handshake() -> None:
+    """No key frames means tshark read the capture and found nothing."""
+    capture = HandshakeCapture()
+    with patch(
+        "dfs.modules.exploitation.wifi.handshake.subprocess.run",
+        return_value=MagicMock(returncode=0, stdout="\n"),
+    ):
+        assert capture._check_handshake("capture.cap") is HandshakeCheck.NOT_FOUND
+
+
+def test_messages_2_and_3_are_a_handshake_even_without_1_and_4() -> None:
+    """Airodump-ng often joins mid-handshake; the nonce pair is what matters.
+
+    Message 2 carries the station nonce and MIC, message 3 the AP nonce and MIC,
+    so those two are enough to test a passphrase offline.
+    """
+    capture = HandshakeCapture()
+    for recorded in ("2\n3\n", "3\n2\n"):
+        with patch(
+            "dfs.modules.exploitation.wifi.handshake.subprocess.run",
+            return_value=MagicMock(returncode=0, stdout=recorded),
+        ):
+            assert capture._check_handshake("capture.cap") is HandshakeCheck.FOUND
+
+
+def test_a_partial_exchange_without_message_3_is_not_a_handshake() -> None:
+    """Messages 1 and 2 hold no AP nonce, so there is nothing to crack."""
+    capture = HandshakeCapture()
+    for recorded in ("1\n", "1\n2\n", "2\n4\n"):
+        with patch(
+            "dfs.modules.exploitation.wifi.handshake.subprocess.run",
+            return_value=MagicMock(returncode=0, stdout=recorded),
+        ):
+            assert capture._check_handshake("capture.cap") is HandshakeCheck.NOT_FOUND
+
+
+@pytest.mark.skipif(shutil.which("tshark") is None, reason="needs tshark on PATH")
+def test_a_real_handshake_capture_is_found(tmp_path: pathlib.Path) -> None:
+    """The committed capture, dissected by a real tshark.
+
+    Skipped on a machine without tshark; ``test_the_recorded_tshark_output_is_read
+    _as_a_handshake`` pins the same decision on the output this test produced, so
+    the rule is covered where the tool is not installed.
+    """
+    capture = HandshakeCapture()
+    assert capture._check_handshake(str(_HANDSHAKE_CAPTURE)) is HandshakeCheck.FOUND
+
+    # airodump-ng writes the file on the first packet, so a file with no packets
+    # yet is "nothing captured so far", not a failed check.
+    empty = tmp_path / "empty.cap"
+    empty.write_bytes(struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 105))
+    assert capture._check_handshake(str(empty)) is HandshakeCheck.NOT_FOUND
+
+
 def test_capture_helpers_and_process_cleanup() -> None:
     """Capture helpers cover command outcomes and cleanup fallbacks."""
     capture = HandshakeCapture()
@@ -175,16 +261,18 @@ def test_capture_helpers_and_process_cleanup() -> None:
 
     with patch(
         "dfs.modules.exploitation.wifi.handshake.subprocess.run",
-        return_value=MagicMock(returncode=0, stdout="handshake detected"),
+        return_value=MagicMock(returncode=0, stdout="1\n2\n3\n4\n"),
     ):
         assert capture._check_handshake("capture.cap") is HandshakeCheck.FOUND
 
     with patch(
         "dfs.modules.exploitation.wifi.handshake.subprocess.run",
-        return_value=MagicMock(returncode=1),
+        return_value=MagicMock(returncode=1, stdout="", stderr="tshark: not a capture file"),
     ):
         assert capture._send_deauth("aa:bb:cc:dd:ee:ff", None, "wlan0mon") is False
-        assert capture._check_handshake("capture.cap") is HandshakeCheck.NOT_FOUND
+        # tshark ran and failed: the capture was not inspected, which is not the
+        # same answer as "read it and found no handshake".
+        assert capture._check_handshake("capture.cap") is HandshakeCheck.CANNOT_CHECK
 
     assert capture._send_deauth("aa:bb:cc:dd:ee:ff", "11:22:33:44:55:66", "wlan0mon") is False
 

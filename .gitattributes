@@ -56,3 +56,5 @@ uv.lock text eol=lf
 *.db binary
 *.sqlite binary
 *.sqlite3 binary
+*.cap binary
+*.pcap binary

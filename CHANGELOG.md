@@ -285,6 +285,16 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A captured handshake is recognised from tshark's field output.** Handshake
+  verification tested tshark's packet summary for the substring `"handshake"`,
+  which tshark never prints — a 4-way handshake's summary reads `Key (Message 1
+  of 4)` — so a genuine capture was reported as none and `dfs exploit
+  handshake-capture` could not succeed on any machine. The check now asks for
+  `wlan_rsna_eapol.keydes.msgnr` and requires messages 2 and 3, the nonce pair an
+  offline passphrase test needs, so a capture that joins mid-handshake still
+  counts while messages 1 and 2 alone do not. It is pinned by a committed 802.11
+  capture, the output real TShark 4.4.19 produces for it, and a test that runs
+  tshark when one is installed.
 - **`dfs --version` reports the version the package declares.**
   `dfs/branding.py` held literal `APP_VERSION = "1.0.0"` and
   `ENGINE_VERSION = "1.1.0"`, and `version_string()` — what `--version` prints —

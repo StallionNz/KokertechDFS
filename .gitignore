@@ -150,6 +150,10 @@ api_keys.json
 *.pcap
 *.pcapng
 *.cap
+# The Wi-Fi handshake fixture is acquisition-shaped input, not scan output:
+# the detection path is tested against it without a device or adapter, and its
+# builder regenerates it deterministically.
+!tests/fixtures/wifi/eapol_4way.cap
 *.har
 *.ab
 *.hprof
