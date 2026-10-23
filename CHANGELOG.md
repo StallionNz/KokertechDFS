@@ -1042,6 +1042,21 @@ completes (see `conductor/workflow.md`).
   filled the volume the case lives on, surfacing as a generic `OSError` instead
   of an overrun. The payload now streams through the same budget, and a refused
   copy leaves no truncated `raw_backup_data.bin` that could read as evidence.
+- **`dfs --help` no longer imports the commands it lists.** The lazy group
+  answered Click's request for each command object by importing that command's
+  module to read one line of help, so a page that only lists names cost 1.7–2.0 s
+  and pulled in the ADB client and the case store. The short help now lives
+  beside the module path in `_LAZY_COMMANDS`, and the help renders from a
+  temporary placeholder that is removed afterwards: the output is byte-identical
+  to a render through the real commands, while no command module is imported. A
+  test pins the table to the commands it names, so the two cannot drift.
+- **A device with no Keystore 2.0 database no longer reads as a failed one.**
+  Every exception from the database pull was recorded as an acquisition failure,
+  so a pre-Android-8 device — which has no `keystore2.sqlite` at all — came back
+  `failed` and marked a complete inventory as partial. adb's "No such file or
+  directory" for that path is now treated as absence, with no record; a refused
+  or timed-out pull is still a failure, and `OSError` is excluded so a missing
+  `adb` binary cannot masquerade as an absent file on the device.
 
 ### Removed
 

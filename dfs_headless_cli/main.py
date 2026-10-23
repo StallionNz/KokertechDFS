@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import pathlib
 import signal
@@ -14,42 +15,114 @@ from dfs.core.cli_instrumentation import DfsGroup
 if TYPE_CHECKING:
     from dfs.core.config import LoadedConfig
 
+
+@dataclasses.dataclass(frozen=True)
+class _LazyEntry:
+    """Where a command lives, and the one line the root help shows for it."""
+
+    module: str
+    attribute: str
+    short_help: str
+
+
 #: Command groups, imported on first use rather than at module import.
 #:
 #: Importing every group here cost 1.6 s before Click could answer ``--version``:
 #: each one pulls in the ADB client and the case store, which no command needs
-#: to print a version string. Keep this mapping as the single registration point
-#: so a new group cannot be loaded eagerly by accident.
-_LAZY_COMMANDS: dict[str, tuple[str, str]] = {
-    "device": ("dfs_headless_cli.device", "device"),
-    "case": ("dfs_headless_cli.case", "case_group"),
-    "crack": ("dfs_headless_cli.crack", "crack"),
-    "extract": ("dfs_headless_cli.extract", "extract"),
-    "apk": ("dfs_headless_cli.apk", "apk"),
-    "analyze": ("dfs_headless_cli.analyze", "analyze"),
-    "forensics": ("dfs_headless_cli.forensics", "forensics"),
-    "runtime": ("dfs_headless_cli.runtime", "runtime"),
-    "report": ("dfs_headless_cli.report", "report"),
-    "security": ("dfs_headless_cli.security", "security"),
-    "intel": ("dfs_headless_cli.intel", "intel"),
-    "ai": ("dfs_headless_cli.ai", "ai"),
-    "network": ("dfs_headless_cli.network", "network"),
-    "crypto-wallet": ("dfs_headless_cli.crypto_wallet", "crypto_wallet"),
-    "interactive": ("dfs_headless_cli.interactive", "interactive"),
-    "completion": ("dfs_headless_cli.completion", "completion"),
-    "health": ("dfs_headless_cli.health", "health_cmd"),
-    "doctor": ("dfs_headless_cli.health", "doctor_cmd"),
-    "features": ("dfs_headless_cli.features", "features_cmd"),
-    "plugins": ("dfs_headless_cli.plugins", "plugins_group"),
-    "exploit": ("dfs_headless_cli.exploit", "exploit"),
+#: to print a version string. ``short_help`` is carried here because Click renders
+#: the root help by asking the group for every command object: answering that by
+#: importing the module spent 1.7-2.0 s on a page that only lists names. Keep this
+#: mapping as the single registration point so a new group cannot be loaded eagerly
+#: by accident, and keep the text equal to the command's own (a test pins it).
+_LAZY_COMMANDS: dict[str, _LazyEntry] = {
+    "device": _LazyEntry(
+        "dfs_headless_cli.device", "device", "ADB device management: list, connect, info, shell."
+    ),
+    "case": _LazyEntry(
+        "dfs_headless_cli.case", "case_group", "Manage investigation case workspaces and manifests."
+    ),
+    "crack": _LazyEntry(
+        "dfs_headless_cli.crack",
+        "crack",
+        "Crack and recover credentials (offline or from device).",
+    ),
+    "extract": _LazyEntry(
+        "dfs_headless_cli.extract",
+        "extract",
+        "Extract high-value artifacts from a connected Android device.",
+    ),
+    "apk": _LazyEntry(
+        "dfs_headless_cli.apk",
+        "apk",
+        "APK analysis: manifest parsing, permission scoring, static checks.",
+    ),
+    "analyze": _LazyEntry(
+        "dfs_headless_cli.analyze", "analyze", "Analyze extracted artifacts and local evidence."
+    ),
+    "forensics": _LazyEntry(
+        "dfs_headless_cli.forensics",
+        "forensics",
+        "Forensic workflows: snapshotting, SQLite analysis, timeline building.",
+    ),
+    "runtime": _LazyEntry(
+        "dfs_headless_cli.runtime", "runtime", "Runtime instrumentation (Frida-based)."
+    ),
+    "report": _LazyEntry(
+        "dfs_headless_cli.report", "report", "Generate reports (HTML/PDF/CSV/JSON)"
+    ),
+    "security": _LazyEntry(
+        "dfs_headless_cli.security", "security", "Security assessment utilities."
+    ),
+    "intel": _LazyEntry(
+        "dfs_headless_cli.intel", "intel", "Threat intelligence helpers (VT, IOC, CVE)."
+    ),
+    "ai": _LazyEntry(
+        "dfs_headless_cli.ai", "ai", "AI/ML helpers for anomaly scoring and classification."
+    ),
+    "network": _LazyEntry("dfs_headless_cli.network", "network", "Network analysis helpers."),
+    "crypto-wallet": _LazyEntry(
+        "dfs_headless_cli.crypto_wallet", "crypto_wallet", "Crypto wallet forensics."
+    ),
+    "interactive": _LazyEntry("dfs_headless_cli.interactive", "interactive", ""),
+    "completion": _LazyEntry("dfs_headless_cli.completion", "completion", ""),
+    "health": _LazyEntry(
+        "dfs_headless_cli.health", "health_cmd", "Run core environment health checks."
+    ),
+    "doctor": _LazyEntry(
+        "dfs_headless_cli.health",
+        "doctor_cmd",
+        "Run extended dependency and configuration diagnostics.",
+    ),
+    "features": _LazyEntry(
+        "dfs_headless_cli.features", "features_cmd", "Show the current dfs feature maturity matrix."
+    ),
+    "plugins": _LazyEntry(
+        "dfs_headless_cli.plugins", "plugins_group", "Inspect externally discovered dfs plugins."
+    ),
+    "exploit": _LazyEntry(
+        "dfs_headless_cli.exploit", "exploit", "Wireless device exploitation framework."
+    ),
 }
+
+
+class _HelpEntry(click.Command):
+    """Stands in for a command while the root help renders.
+
+    Click asks the group for each command object so it can read the short help;
+    this answers with the text from ``_LAZY_COMMANDS`` instead of importing the
+    module that would have supplied it.
+    """
+
+    def __init__(self, name: str, short_help: str) -> None:
+        super().__init__(name=name, short_help=short_help or None)
 
 
 class _LazyGroup(DfsGroup):
     """A command group that imports its subcommands only when they are used.
 
-    ``--version`` and ``--help`` on the root never resolve a subcommand, so they
-    no longer pay for every command module in the tree.
+    ``--version`` and ``--help`` on the root never run a subcommand, so they no
+    longer pay for every command module in the tree: the help is rendered from
+    the registration table, and only an actually invoked command is imported.
     """
 
     def list_commands(self, ctx: click.Context) -> list[str]:
@@ -61,11 +134,27 @@ class _LazyGroup(DfsGroup):
         command = super().get_command(ctx, cmd_name)
         if command is not None:
             return command
-        target = _LAZY_COMMANDS.get(cmd_name)
-        if target is None:
+        entry = _LAZY_COMMANDS.get(cmd_name)
+        if entry is None:
             return None
-        module_name, attribute = target
-        return getattr(importlib.import_module(module_name), attribute)
+        return getattr(importlib.import_module(entry.module), entry.attribute)
+
+    def get_help(self, ctx: click.Context) -> str:
+        """Render the help from the table, so listing a command does not load it."""
+        placeholders = {
+            name: _HelpEntry(name, entry.short_help)
+            for name, entry in _LAZY_COMMANDS.items()
+            if name not in self.commands
+        }
+        if not placeholders:
+            return super().get_help(ctx)
+        self.commands.update(placeholders)
+        try:
+            return super().get_help(ctx)
+        finally:
+            # A placeholder left in ``commands`` would shadow the real command.
+            for name in placeholders:
+                self.commands.pop(name, None)
 
 
 class AppContext:

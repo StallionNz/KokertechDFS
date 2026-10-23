@@ -12,6 +12,7 @@ import pathlib
 import sqlite3
 
 from dfs.core.acquisition import AcquisitionLog
+from dfs.core.exceptions import DeviceError
 from dfs.modules.credentials._keystore_inventory import parse_keystore2_sqlite
 from dfs.modules.credentials.keystore import inspect_keystore
 
@@ -114,3 +115,58 @@ def test_inspect_keystore_records_a_failed_pull() -> None:
     assert any(
         "pull keystore2 database" in entry["operation"] for entry in inventory.acquisition_errors
     ), inventory.acquisition_errors
+
+
+class _AbsentDatabaseDevices:
+    """A device with no Keystore 2.0 database at all, which adb says out loud."""
+
+    def has_root(self, serial: str) -> bool:
+        return True
+
+    def pull(
+        self, serial: str, remote_path: str, local_path: pathlib.Path, timeout_s: float = 0.0
+    ) -> None:
+        raise DeviceError(
+            f"adb: error: failed to stat remote object '{remote_path}': No such file or directory"
+        )
+
+    def shell(self, serial: str, command: str, timeout_s: float = 0.0) -> str:
+        # The legacy directory is readable, so this is not the "nothing at all" case.
+        return "entry1\n"
+
+
+def test_a_device_without_a_keystore2_database_is_absent_not_failed() -> None:
+    """A device with no such file has no keys to miss.
+
+    Anything before Android 8 has no ``keystore2.sqlite``, and adb says so. That
+    is knowledge of absence, not an unread source: recording it made a complete
+    inventory read as partial — the mirror of the defect the status was added to
+    fix, in the other direction.
+    """
+    inventory = inspect_keystore(_AbsentDatabaseDevices(), "SERIAL")  # type: ignore[arg-type]
+
+    assert inventory.listings, "the legacy listing was read"
+    assert inventory.key_entries == []
+    assert inventory.status == "empty"
+    assert inventory.acquisition_errors == []
+
+
+class _DeniedDatabaseDevices(_AbsentDatabaseDevices):
+    """A rooted pull that the device refused rather than a file that is absent."""
+
+    def pull(
+        self, serial: str, remote_path: str, local_path: pathlib.Path, timeout_s: float = 0.0
+    ) -> None:
+        raise DeviceError(
+            f"adb: error: failed to stat remote object '{remote_path}': Permission denied"
+        )
+
+
+def test_a_refused_pull_is_still_a_failure() -> None:
+    """Only absence is an answer; permission is a read that did not happen."""
+    inventory = inspect_keystore(_DeniedDatabaseDevices(), "SERIAL")  # type: ignore[arg-type]
+
+    assert inventory.status == "failed"
+    assert [entry["operation"] for entry in inventory.acquisition_errors] == [
+        "pull keystore2 database"
+    ]

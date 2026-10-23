@@ -16,6 +16,27 @@ from dfs.modules.credentials._keystore_inventory import (
 
 log = get_logger()
 
+#: The wording adb uses for a remote path that is not there. A device with no
+#: Keystore 2.0 database (anything before Android 8) has no file to read, which
+#: is knowledge of absence rather than an unread source: recording it made a
+#: complete inventory read as partial. ``OSError`` is excluded on purpose — a
+#: missing ``adb`` binary also says "No such file or directory", and that is a
+#: failed read, not a fact about the device.
+_MISSING_REMOTE_MARKERS = ("no such file or directory", "does not exist")
+
+
+def _is_absent_on_device(error: BaseException) -> bool:
+    """Return True when *error* means the path does not exist on the device.
+
+    Only absence qualifies. ``failed to stat remote object`` is deliberately not
+    a marker: adb prints it for a denied path too, and a refused read is exactly
+    the case this inventory exists to report.
+    """
+    if isinstance(error, OSError):
+        return False
+    text = str(error).lower()
+    return any(marker in text for marker in _MISSING_REMOTE_MARKERS)
+
 
 @dataclasses.dataclass(frozen=True)
 class KeystoreListing:
@@ -37,9 +58,10 @@ class KeystoreInventory:
     """What the keystore inspection could read.
 
     ``status`` describes the Keystore 2.0 database read: ``ok`` (keys read),
-    ``empty`` (read, and there were genuinely no key entries) or ``failed`` (not
-    read). It exists so "0 hardware-backed keys" cannot be read as a fact about
-    the device when the file behind it was never parsed.
+    ``empty`` (read, and there were genuinely no key entries — including a device
+    that has no Keystore 2.0 database at all, which is an answer about the device)
+    or ``failed`` (not read). It exists so "0 hardware-backed keys" cannot be read
+    as a fact about the device when the file behind it was never parsed.
     """
 
     serial: str
@@ -72,10 +94,14 @@ def inspect_keystore(devices: DeviceManager, serial: str) -> KeystoreInventory:
                     error=FileNotFoundError("the pull produced no database file"),
                 )
         except Exception as exc:
-            log.debug("keystore2_sqlite_pull_failed", exc_info=True, serial=serial)
-            acquisitions.record(
-                source=KEYSTORE2_DB_PATH, operation="pull keystore2 database", error=exc
-            )
+            if _is_absent_on_device(exc):
+                # The file is not on this device: nothing was left unread.
+                log.debug("keystore2_sqlite_absent", serial=serial, error=str(exc))
+            else:
+                log.debug("keystore2_sqlite_pull_failed", exc_info=True, serial=serial)
+                acquisitions.record(
+                    source=KEYSTORE2_DB_PATH, operation="pull keystore2 database", error=exc
+                )
 
     for path in KEYSTORE_CANDIDATE_PATHS:
         try:
