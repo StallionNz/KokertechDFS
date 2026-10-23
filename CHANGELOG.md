@@ -1029,6 +1029,19 @@ completes (see `conductor/workflow.md`).
   parent, and refuses with a usage error when neither is given. A dry run now
   reports the file airodump-ng would write under that directory instead of a
   `<temp>` path nothing creates.
+- **A captured handshake no longer reports a network name it never observed.**
+  `HandshakeInfo(..., essid="Target Network")` filled the field with a constant
+  at all four construction sites, so a capture from `CorpWiFi` was recorded —
+  and written into `<case>/derived/handshake_<bssid>.json` — under a name that
+  belongs to no network. `essid` is now supplied by the caller (`--essid` on
+  `dfs exploit wifi handshake-capture`, from a scan) and is `None` when nothing
+  was read, so "not observed" is distinguishable from a real name.
+- **Raw `.ab` extraction is bounded like every other extractor.** The `.tar`
+  branch streamed through `copy_entry_bounded` while the `.ab` branch used
+  `shutil.copyfileobj`, so a payload over the ceiling was copied whole and
+  filled the volume the case lives on, surfacing as a generic `OSError` instead
+  of an overrun. The payload now streams through the same budget, and a refused
+  copy leaves no truncated `raw_backup_data.bin` that could read as evidence.
 
 ### Removed
 

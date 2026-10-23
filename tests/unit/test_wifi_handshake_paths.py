@@ -305,3 +305,51 @@ def test_a_simulated_capture_reports_the_destination_it_was_given(
     assert result.handshake.handshake_file.startswith(str(tmp_path))
     assert simulated.handshake is not None
     assert simulated.handshake.handshake_file.startswith(str(tmp_path))
+
+
+def test_a_capture_records_only_the_essid_it_was_given(tmp_path: pathlib.Path) -> None:
+    """A capture must not report a network name it never observed.
+
+    ``HandshakeInfo(..., essid="Target Network")`` filled the field with a
+    constant, so a capture from ``CorpWiFi`` was recorded as a name that belongs
+    to no network — an observation the tool never made, in the case record.
+    """
+    capture = HandshakeCapture()
+    found = (HandshakeCheck.FOUND, pathlib.Path("capture_aabbccddeeff-01.cap"))
+
+    def run(**kwargs: Any) -> HandshakeResult:
+        with (
+            patch.object(capture, "_start_capture", return_value=HandshakeResult(success=True)),
+            patch.object(capture, "_check_capture_prefix", return_value=found),
+            patch.object(capture, "_stop_capture"),
+            patch("dfs.modules.exploitation.wifi.handshake.time.sleep"),
+        ):
+            return capture.capture(
+                "aa:bb:cc:dd:ee:ff", "wlan0mon", output_dir=str(tmp_path), timeout_s=1, **kwargs
+            )
+
+    anonymous = run()
+    named = run(essid="CorpWiFi")
+
+    assert anonymous.handshake is not None
+    assert anonymous.handshake.essid is None
+    assert anonymous.to_dict()["handshake"]["essid"] is None
+    assert named.handshake is not None
+    assert named.handshake.essid == "CorpWiFi"
+
+
+def test_a_simulated_capture_does_not_invent_a_network_name(tmp_path: pathlib.Path) -> None:
+    """The dry-run paths carried the same literal, so the simulation did too."""
+    capture = HandshakeCapture()
+
+    simulated = capture.capture(
+        "aa:bb:cc:dd:ee:ff", "wlan0mon", output_dir=str(tmp_path), dry_run=True
+    )
+    deauth_simulated = capture.deauth_capture(
+        "aa:bb:cc:dd:ee:ff", output_dir=str(tmp_path), dry_run=True
+    )
+
+    assert simulated.handshake is not None
+    assert simulated.handshake.essid is None
+    assert deauth_simulated.handshake is not None
+    assert deauth_simulated.handshake.essid is None

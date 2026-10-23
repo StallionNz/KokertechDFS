@@ -183,6 +183,31 @@ def test_tar_extraction_refuses_a_member_over_the_byte_ceiling(
     assert not (tmp_path / "out" / "apps" / "big" / "data").exists()
 
 
+def test_raw_ab_payload_is_copied_within_the_byte_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ``.ab`` branch carries the payload, so it obeys the same ceiling.
+
+    The ``.tar`` branch streams through ``copy_entry_bounded`` while ``.ab`` used
+    ``shutil.copyfileobj``, so a payload over the ceiling was copied whole and
+    filled the volume the case lives on instead of failing as an overrun.
+    """
+    from dfs.modules.exploitation.usb import backup as backup_module
+
+    monkeypatch.setattr(backup_module, "MAX_BACKUP_ENTRY_BYTES", 1024)
+    monkeypatch.setattr(backup_module, "MAX_BACKUP_TOTAL_BYTES", 1024)
+    ab = tmp_path / "big.ab"
+    ab.write_bytes(b"ANDROID BACKUP\n5\n0\nnone\n" + b"x" * (2 * 1024 * 1024))
+    out = tmp_path / "out"
+
+    result = BackupExtractor().extract_backup(str(ab), str(out), decrypt=False)
+
+    assert result.success is False
+    assert "ceiling" in (result.error or ""), result.error
+    # A refused copy must not leave a truncated payload that reads as evidence.
+    assert not (out / "raw_backup_data.bin").exists()
+
+
 def test_backup_extract_tar_refuses_a_member_that_escapes(tmp_path: Path) -> None:
     extractor = BackupExtractor()
     archive = tmp_path / "evil.tar"
