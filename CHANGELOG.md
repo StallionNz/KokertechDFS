@@ -285,6 +285,17 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **The exploit audit trail is written into the case.** `AuthorizationManager`
+  kept its scopes and `OperationRecord`s in a process-local list, so the only
+  durable trace of a high-risk action was the per-command JSON under `derived/` —
+  written by the command, not by the authorization that permitted it. A run that
+  crashed after acting, or a second process opening the case, had no record of
+  who authorized it or what was attempted. Scope creation and every operation
+  now also append to the case store's hash-chained event log
+  (`exploit.scope_created`, `exploit.operation`), which ships in the bundle as
+  `events.json`, and each record carries the `case_event_id` that holds it. A
+  live record that cannot be written raises instead of leaving the case silent; a
+  dry run logs, because nothing happened that the case has to account for.
 - **Reading evidence no longer leaves files beside it.** `mode=ro` protected the
   database's bytes but not its directory: SQLite creates `-wal` and `-shm` beside
   a database whose header declares the WAL format as it opens it, so analysing a
