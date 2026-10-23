@@ -39,3 +39,10 @@ reword.
 Both files are committed: the `.cap` is exempted from the `*.cap` rule in
 `.gitignore` (that rule keeps scan output out of the tree), and `.gitattributes`
 marks it binary so Git never rewrites its bytes.
+
+The rule was also checked against a capture from the wild, Wireshark's public
+`wpa-Induction.pcap` (179 KB, from the SampleCaptures wiki; not committed, since
+it is third-party material and no test may fetch it). Real TShark 4.4.19 reports
+message numbers `1 2 3 4` for it, its summary never says "handshake", and
+`_check_handshake` answers `FOUND` — the same defect and the same fix on a
+capture nothing in this repository generated.
