@@ -9,7 +9,7 @@ from dfs.core.device import DeviceManager
 from dfs.core.exceptions import DeviceError, DfsError
 from dfs.core.logging import get_logger
 from dfs.core.security import secure_temp_dir
-from dfs.core.sqlite_io import quote_identifier, read_only_uri
+from dfs.core.sqlite_io import open_evidence_db, quote_identifier
 
 
 @dataclasses.dataclass(frozen=True)
@@ -103,7 +103,7 @@ def _table_columns(con: sqlite3.Connection, table: str) -> set[str]:
 
 
 def _parse_whatsapp_msgstore(db_path: pathlib.Path, limit: int) -> list[WhatsAppMessage]:
-    con = sqlite3.connect(read_only_uri(db_path), uri=True)
+    con = open_evidence_db(db_path)
     try:
         cur = con.cursor()
         cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='messages'")
@@ -133,7 +133,7 @@ LIMIT ?
 
 
 def _parse_telegram_cache(db_path: pathlib.Path, limit: int) -> list[TelegramMessage]:
-    con = sqlite3.connect(read_only_uri(db_path), uri=True)
+    con = open_evidence_db(db_path)
     try:
         cur = con.cursor()
         cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='messages_v2'")
@@ -184,7 +184,7 @@ def _parse_telegram_cache(db_path: pathlib.Path, limit: int) -> list[TelegramMes
 
 
 def _parse_signal_db(db_path: pathlib.Path, limit: int) -> list[SignalMessage]:
-    con = sqlite3.connect(read_only_uri(db_path), uri=True)
+    con = open_evidence_db(db_path)
     try:
         cur = con.cursor()
         cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='sms'")

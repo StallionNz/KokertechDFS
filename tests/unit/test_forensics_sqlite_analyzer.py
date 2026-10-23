@@ -62,3 +62,76 @@ def test_analyzing_evidence_leaves_its_bytes_and_sidecars_alone(tmp_path: pathli
     assert [table.name for table in analysis.tables] == ["messages"]
     assert sha256_file(evidence) == before
     assert sorted(path.name for path in evidence.parent.iterdir()) == sidecars
+
+
+def _checkpointed_wal_database(directory: pathlib.Path) -> pathlib.Path:
+    """A WAL-mode database whose log SQLite already checkpointed and removed.
+
+    This is what a cleanly paused app leaves behind, and what an acquisition
+    copies when it takes only the database file.
+    """
+    db = directory / "app.db"
+    con = sqlite3.connect(db)
+    try:
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("CREATE TABLE t (id INTEGER)")
+        con.execute("INSERT INTO t VALUES (1)")
+        con.commit()
+    finally:
+        con.close()
+    return db
+
+
+def test_reading_a_checkpointed_wal_database_creates_nothing_beside_it(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A ``mode=ro`` open still writes ``-wal`` and ``-shm`` beside the evidence.
+
+    SQLite creates both for a database whose header says WAL, because it needs
+    the log index — so the read left two files in a directory the case recorded
+    as holding one, even though the database's own bytes were untouched.
+    """
+    evidence = _checkpointed_wal_database(tmp_path)
+    before = sha256_file(evidence)
+
+    analysis = analyze_sqlite(evidence)
+
+    assert next(table for table in analysis.tables if table.name == "t").row_count == 1
+    assert sha256_file(evidence) == before
+    assert sorted(path.name for path in evidence.parent.iterdir()) == ["app.db"]
+
+
+def test_a_wal_without_its_shm_is_still_read_and_creates_nothing(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Rows that live only in the ``-wal`` must survive a read that adds no files.
+
+    An acquisition that copied the log but not the log index gives a database
+    whose committed rows are outside the main file. Reading it must report those
+    rows, and must not answer by creating the missing index on the evidence.
+    """
+    live = tmp_path / "live"
+    live.mkdir()
+    db = live / "app.db"
+    con = sqlite3.connect(db)
+    try:
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("CREATE TABLE messages (body TEXT)")
+        con.executemany("INSERT INTO messages VALUES (?)", [(f"m{i}",) for i in range(50)])
+        con.commit()
+        evidence_dir = tmp_path / "evidence"
+        evidence_dir.mkdir()
+        for suffix in ("", "-wal"):
+            shutil.copy2(pathlib.Path(str(db) + suffix), evidence_dir / (db.name + suffix))
+    finally:
+        con.close()
+
+    evidence = tmp_path / "evidence" / "app.db"
+    before = sha256_file(evidence)
+    recorded = sorted(path.name for path in evidence.parent.iterdir())
+
+    analysis = analyze_sqlite(evidence)
+
+    assert next(t for t in analysis.tables if t.name == "messages").row_count == 50
+    assert sha256_file(evidence) == before
+    assert sorted(path.name for path in evidence.parent.iterdir()) == recorded

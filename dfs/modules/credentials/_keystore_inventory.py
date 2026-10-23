@@ -1,9 +1,8 @@
 import pathlib
-import sqlite3
 from typing import Any
 
 from dfs.core.acquisition import AcquisitionLog
-from dfs.core.sqlite_io import read_only_uri
+from dfs.core.sqlite_io import open_evidence_db
 
 KEYSTORE2_DB_PATH = "/data/misc/keystore2/keystore2.sqlite"
 
@@ -67,7 +66,7 @@ def parse_keystore2_sqlite(
     out: list[dict[str, Any]] = []
     # Read-only: journal recovery on a read-write open would rewrite the export.
     try:
-        con = sqlite3.connect(read_only_uri(path), uri=True)
+        con = open_evidence_db(path)
     except Exception as exc:
         record("open database", exc)
         return []

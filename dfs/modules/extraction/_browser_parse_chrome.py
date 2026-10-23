@@ -6,7 +6,7 @@ import pathlib
 import sqlite3
 from typing import Any
 
-from dfs.core.sqlite_io import read_only_uri
+from dfs.core.sqlite_io import open_evidence_db
 from dfs.modules.extraction._browser_models import (
     BrowserBookmarkEntry,
     BrowserCookieEntry,
@@ -17,7 +17,7 @@ from dfs.modules.extraction._browser_models import (
 
 
 def _parse_chrome_history(db_path: pathlib.Path, limit: int) -> list[BrowserHistoryEntry]:
-    con = sqlite3.connect(read_only_uri(db_path), uri=True)
+    con = open_evidence_db(db_path)
     try:
         cur = con.cursor()
         cur.execute(
@@ -45,7 +45,7 @@ LIMIT ?
 
 
 def _parse_chrome_downloads(db_path: pathlib.Path, limit: int) -> list[BrowserDownloadEntry]:
-    con = sqlite3.connect(read_only_uri(db_path), uri=True)
+    con = open_evidence_db(db_path)
     try:
         cur = con.cursor()
         cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='downloads'")
@@ -82,7 +82,7 @@ def _parse_chrome_downloads(db_path: pathlib.Path, limit: int) -> list[BrowserDo
 
 
 def _parse_chrome_cookies(db_path: pathlib.Path, limit: int) -> list[BrowserCookieEntry]:
-    con = sqlite3.connect(read_only_uri(db_path), uri=True)
+    con = open_evidence_db(db_path)
     try:
         cur = con.cursor()
         cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='cookies'")
@@ -123,7 +123,7 @@ def _parse_chrome_cookies(db_path: pathlib.Path, limit: int) -> list[BrowserCook
 
 
 def _parse_chrome_logins(db_path: pathlib.Path, limit: int) -> list[BrowserLoginEntry]:
-    con = sqlite3.connect(read_only_uri(db_path), uri=True)
+    con = open_evidence_db(db_path)
     try:
         cur = con.cursor()
         cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='logins'")

@@ -62,6 +62,30 @@ def test_reading_chrome_history_does_not_change_the_database(tmp_path: pathlib.P
     assert sorted(path.name for path in evidence.parent.iterdir()) == sidecars
 
 
+def test_reading_chrome_history_creates_no_sidecars(tmp_path: pathlib.Path) -> None:
+    """A checkpointed WAL history store must gain no ``-wal`` or ``-shm``.
+
+    SQLite creates both beside a database whose header says WAL, so a browser
+    parser that opens the evidence directly adds files the case never acquired.
+    """
+    db = tmp_path / "History"
+    con = sqlite3.connect(db)
+    try:
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute(
+            "CREATE TABLE urls (url TEXT, title TEXT, last_visit_time INTEGER, visit_count INTEGER)"
+        )
+        con.execute("INSERT INTO urls VALUES ('https://a', 'A', 2, 1)")
+        con.commit()
+    finally:
+        con.close()
+
+    rows = _parse_chrome_history(db, 10)
+
+    assert [row.url for row in rows] == ["https://a"]
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["History"]
+
+
 def test_parse_chrome_history(tmp_path: pathlib.Path) -> None:
     db = tmp_path / "History"
     con = sqlite3.connect(str(db))

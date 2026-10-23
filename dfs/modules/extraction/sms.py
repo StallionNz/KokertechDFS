@@ -8,7 +8,7 @@ from dfs.core.device import DeviceManager
 from dfs.core.exceptions import DeviceError
 from dfs.core.logging import get_logger
 from dfs.core.security import secure_temp_dir
-from dfs.core.sqlite_io import read_only_uri
+from dfs.core.sqlite_io import open_evidence_db
 from dfs.modules.extraction._provider_query import provider_sms_rows
 
 log = get_logger()
@@ -25,7 +25,7 @@ class SmsMessage:
 
 
 def _parse_mmssms_db(db_path: pathlib.Path, limit: int) -> list[SmsMessage]:
-    con = sqlite3.connect(read_only_uri(db_path), uri=True)
+    con = open_evidence_db(db_path)
     try:
         cur = None
         for q in [

@@ -3,12 +3,11 @@ from __future__ import annotations
 import dataclasses
 import pathlib
 import re
-import sqlite3
 from datetime import UTC, datetime
 from typing import Any
 
 from dfs.core.acquisition import AcquisitionLog
-from dfs.core.sqlite_io import quote_identifier, read_only_uri
+from dfs.core.sqlite_io import open_evidence_db, quote_identifier
 
 TARGETED_PASSKEY_PATHS: tuple[str, ...] = (
     "/data/data/com.google.android.gms/databases/fido_credential.db",
@@ -106,7 +105,7 @@ def parse_passkeys_from_sqlite(
 
     records: list[PasskeyRecord] = []
     try:
-        conn = sqlite3.connect(read_only_uri(p), uri=True)
+        conn = open_evidence_db(p)
     except Exception as exc:
         # A database that will not open read-only is an acquisition failure, not
         # a reason to open evidence for writing: the fallback that used to be

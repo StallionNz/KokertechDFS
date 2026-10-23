@@ -8,7 +8,7 @@ import sqlite3
 from collections import Counter
 from typing import Any, cast
 
-from dfs.core.sqlite_io import read_only_uri
+from dfs.core.sqlite_io import open_evidence_db
 
 _LAVA_JSON_NAMES = ("_lava_data.json", "lava_data.json")
 _LAVA_DB_NAMES = ("_lava_artifacts.db", "lava_artifacts.db")
@@ -73,7 +73,7 @@ def _import_lava_artifacts(
     artifacts_root = payload.get("artifacts") or {}
     if not isinstance(artifacts_root, dict):
         return []
-    conn = sqlite3.connect(read_only_uri(database_path), uri=True)
+    conn = open_evidence_db(database_path)
     conn.row_factory = sqlite3.Row
     out: list[dict[str, Any]] = []
     try:

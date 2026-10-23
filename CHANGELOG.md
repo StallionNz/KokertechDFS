@@ -285,6 +285,16 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **Reading evidence no longer leaves files beside it.** `mode=ro` protected the
+  database's bytes but not its directory: SQLite creates `-wal` and `-shm` beside
+  a database whose header declares the WAL format as it opens it, so analysing a
+  checkpointed messaging or browser store added two files to `evidence/` every
+  time. `dfs/core/sqlite_io.open_evidence_db` now reads a private copy in a
+  temporary directory whenever a log or journal has to be consulted — the copy is
+  deleted when the connection closes — and uses `immutable=1` only when there is
+  nothing left to ignore. Every evidence reader in the extraction, forensics and
+  credentials packages opens through it, and the source walk that guards the rule
+  rejects a bare `sqlite3.connect` rather than accepting `mode=ro` alone.
 - **A captured handshake is recognised from tshark's field output.** Handshake
   verification tested tshark's packet summary for the substring `"handshake"`,
   which tshark never prints — a 4-way handshake's summary reads `Key (Message 1
