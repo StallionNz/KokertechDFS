@@ -236,9 +236,15 @@ def test_crack_credential_workflows_register_case_artifacts(
     monkeypatch.setattr(
         crack_cli,
         "inspect_keystore",
+        # Stand-in for ``KeystoreInventory``: it carries the status and key
+        # entries the artifact now writes, so a missing field fails here rather
+        # than in the workflow.
         lambda *_a, **_k: SimpleNamespace(
             listings=[KeystoreListing(path="/data/misc/keystore2", entries=["entry-1"])],
             candidate_paths=["/data/misc/keystore2"],
+            key_entries=[],
+            status="empty",
+            acquisition_errors=[],
         ),
     )
     monkeypatch.setattr(crack_cli, "list_keystore", lambda *_a, **_k: [])

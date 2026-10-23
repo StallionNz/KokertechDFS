@@ -984,6 +984,33 @@ completes (see `conductor/workflow.md`).
   the same constant, so raising the ceiling cannot silently leave one reader
   behind.
 
+- **A Wi-Fi capture is verified against the file airodump-ng wrote.** The
+  monitor check looked for `<prefix>.cap`, but `airodump-ng -w <prefix>` writes
+  `<prefix>-01.cap` (rotating to `-02`), so a real capture could not be
+  recognised. The capture loop now checks every `<prefix>*.cap` and records the
+  file that actually held the handshake in `HandshakeInfo.handshake_file`;
+  absence of a file yet is "nothing captured so far", not a failed check. This
+  closes the audit's one needs-validation item without a Linux capture host —
+  the fix no longer depends on the naming that could not be reproduced here.
+  `HandshakeCheck` is also re-exported from the wifi package.
+- **The keystore inventory artifact carries its keys and its read status.**
+  `run_keystore_workflow` wrote only the directory listings, so the JSON
+  artifact said nothing about key entries and could not record that the database
+  had not been read. It now includes `key_entries`, `key_entry_count`,
+  `hardware_backed_count`, `status` and `acquisition_errors`, and the case
+  artifact metadata records the status.
+- **Table names taken from a device database are quoted in the two extraction
+  helpers.** `_browser_common._table_columns` and `messaging._table_columns`
+  interpolated the name into `PRAGMA table_info(...)` unquoted; both now use
+  `dfs/core/sqlite_io.quote_identifier`, so a hostile table name is read as a
+  name rather than executed. Both helpers are currently uncalled, which is why
+  the control is pinned by a test rather than a call site.
+- **The authorization log is private by default.** A new log file is created
+  `0600` and its directory `0700` (POSIX; on Windows `chmod` only touches the
+  read-only attribute), instead of inheriting the process umask while it holds
+  action ids, redacted serials and operator names. An existing file keeps the
+  mode it was given.
+
 ### Removed
 
 - The unused ADB surface: `AsyncAdbClient`,

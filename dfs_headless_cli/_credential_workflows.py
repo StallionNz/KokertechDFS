@@ -261,11 +261,21 @@ def run_keystore_workflow(
     output_dir = _workflow_dir(output_dir, case_dir, f"keystore_{serial}")
     inventory = inspect_keystore(devices, serial)
     rows = [dataclasses.asdict(row) for row in inventory.listings]
+    key_entries = [dataclasses.asdict(entry) for entry in inventory.key_entries]
     payload = {
         "serial": serial,
         "listings": rows,
         "listing_count": len(rows),
         "candidate_paths": inventory.candidate_paths,
+        # The status and the recorded failures are what separate "no keys"
+        # from "the database could not be read"; without them the inventory
+        # artifact made the second look exactly like the first. The entries
+        # themselves were missing from the artifact altogether.
+        "key_entries": key_entries,
+        "key_entry_count": len(key_entries),
+        "hardware_backed_count": sum(1 for entry in inventory.key_entries if entry.hardware_backed),
+        "status": inventory.status,
+        "acquisition_errors": inventory.acquisition_errors,
         "readiness": readiness,
     }
     manifest_path = output_dir / "keystore_inventory.json"
@@ -278,7 +288,7 @@ def run_keystore_workflow(
         source_command=source_command,
         serial=serial,
         parent_artifact_ids=[],
-        metadata={"listing_count": len(rows)},
+        metadata={"listing_count": len(rows), "status": inventory.status},
     )
     payload.update(_artifact_payload(manifest_path, case_dir, manifest_artifact_id, []))
     return payload

@@ -9,6 +9,7 @@ from dfs.core.device import DeviceManager
 from dfs.core.exceptions import DeviceError, DfsError
 from dfs.core.logging import get_logger
 from dfs.core.security import secure_temp_dir
+from dfs.core.sqlite_io import quote_identifier
 
 
 @dataclasses.dataclass(frozen=True)
@@ -92,7 +93,12 @@ def _try_root_pull_file(
 
 
 def _table_columns(con: sqlite3.Connection, table: str) -> set[str]:
-    cur = con.execute(f"PRAGMA table_info({table})")
+    """Return *table*'s column names.
+
+    The name comes from the device's own database, so it is quoted rather than
+    interpolated: a table called ``x"; DROP TABLE ...`` must be read as a name.
+    """
+    cur = con.execute(f"PRAGMA table_info({quote_identifier(table)})")
     return {row[1] for row in cur.fetchall()}
 
 

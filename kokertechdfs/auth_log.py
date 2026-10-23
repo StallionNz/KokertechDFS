@@ -42,9 +42,11 @@ Usage::
 
 from __future__ import annotations
 
+import contextlib
 import getpass
 import hashlib
 import json
+import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -184,6 +186,13 @@ def append_auth_record(
     """
     path = _resolve_log_path(log_path=log_path, case_dir=case_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
+    # The record names the operator and the action, and the per-user log is not
+    # inside a case directory with its own restricted permissions. A fresh
+    # directory and file are therefore private: 0700/0600 rather than whatever
+    # the process umask happens to be. ``chmod`` is meaningful on POSIX and
+    # harmless on Windows, where it only touches the read-only attribute.
+    with contextlib.suppress(OSError):
+        os.chmod(path.parent, 0o700)
 
     record: dict[str, Any] = {
         "timestamp": datetime.now(UTC).isoformat(),
@@ -195,7 +204,11 @@ def append_auth_record(
     }
     record["entry_hash"] = _entry_hash(record)
 
-    with open(path, "a", encoding="utf-8") as f:
+    # ``os.open`` rather than ``open`` so a file this call creates starts at
+    # 0600; an existing file keeps the mode it already has.
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT
+    fd = os.open(path, flags, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
         f.write(json.dumps(record, default=str) + "\n")
 
     return path
