@@ -179,8 +179,23 @@ window; the process exited 0.
   the `chain` tab.
 
 The checkpoint says "technical report"; the tab it names belongs to the executive template.
-The technical template (`--template technical`, the CLI default) has no chain tab and no
-verdict badges — the deleted event reaches it only as the advisory `The case audit trail does
-not verify: previous-hash-mismatch.` below a seal whose heading still reads **Forensic
-Cryptographic Integrity Verified**. Recorded as a gap, not fixed here: as a verdict, the record
-status does not reach that surface.
+At the time of that run the technical template (`--template technical`, the CLI default) had no
+chain tab and no verdict badges — the deleted event reached it only as the advisory `The case
+audit trail does not verify: previous-hash-mismatch.` below a seal whose heading read
+**Forensic Cryptographic Integrity Verified**. Recorded then as a gap.
+
+### The gap closed (2026-10-24)
+
+The technical seal now renders both verdict badges from `integrity.summary` — the same values the
+executive `chain` tab reads — so a case whose trail no longer verifies shows
+`Chain of custody: verified` beside `class="badge critical">Case record: invalid` inside the seal
+itself, in the report `report generate` writes by default. Written failing-first as
+`test_the_technical_report_carries_both_verdicts` (`tests/unit/test_record_verdict_surfaces.py`),
+which renders `technical_report.html` for a case with a deleted event and failed on its first
+assertion against the previous template; re-checked by regenerating the technical report through
+the installed `dfs` entry point.
+
+What remains is wording, not verdict: the seal heading still reads **Forensic Cryptographic
+Integrity Verified**, which describes the artifact hashes while a record verdict now sits under it.
+Narrowing that heading is a template decision this track did not take, and it is recorded in
+`conductor/tracks.md` rather than silently carried.

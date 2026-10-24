@@ -142,12 +142,18 @@ modal dialogs were stubbed to auto-accept, since no one is here to click them.
 - Result export: the banner names the file — `Exported JSON:
   <case>\exports\case-bundle-check_<stamp>.json` — and the path is inside the case.
 - Bundle export: the zip is written to `<case>\exports\bundle_<stamp>.zip` (5,362 bytes for one
-  artifact), but the banner reads `Bundle exported: ` with no path and the Open Report button
-  stays disabled. Cause: the engine returns `bundle_path`, while
+  artifact), but the banner read `Bundle exported: ` with no path and the Open Report button
+  stayed disabled. Cause: the engine returns `bundle_path`, while
   `kokertechdfs.exports.export_case_bundle` documents "the engine's outcome dict with an
   additional `output` key for the GUI" and adds none, so `outcome.get("output", "")` is empty
-  and `set_last_export("")` clears the path. The bundle is also not registered as an artifact
-  (manifest count unchanged). **Defect found, not fixed in this pass.**
+  and `set_last_export("")` clears the path. **Defect found here, fixed 2026-10-24**: the wrapper
+  now returns `{**payload, "output": str(payload.get("bundle_path") or out)}`, so the banner names
+  the zip and Open Report is enabled, pinned by `tests/unit/test_export_bundle_output.py` and
+  `tests/gui/test_bundle_export_banner.py` (both failed against the previous wrapper).
+- Bundle registration remains as found: the exported zip is not registered as an artifact
+  (manifest count unchanged). The zip sits inside the case, so registering it is possible;
+  whether a bundle should appear in the inventory it packages is a manifest-semantics decision
+  this track did not take, and it is carried in `conductor/tracks.md` rather than left implicit.
 - The "written but not registered" note has no GUI occurrence and cannot have one: the format
   dialog's path is a read-only preview, the orchestrator calls `export_result` without
   `output_dir`, and the module refuses an outside directory — `ValueError: Export output

@@ -57,31 +57,46 @@ offscreen, and their results are in the plan each track carries.
   cases are pinned by a fake device in `tests/unit/test_credentials_fido2.py`;
   no device has yet confirmed that `/sdcard/dfs-*` is empty after a real
   interrupted pull.
-- **Rank 2 — performed 2026-10-24 offscreen; two residue items.** The shipped
+- **Rank 2 — performed 2026-10-24 offscreen; one residue item.** The shipped
   launcher was driven against a case restored from a throwaway `DFS_CONFIG`:
   `record checking…` → `record failed at #1` on a 2,000-record edited trail, and
   an A→B switch that returned in 0.9 ms showing `record checking…` then
   `record ok`, with no sample of A's verdict afterwards. The executive report for
   the same case shows `Chain of custody: verified` beside `Case record: invalid`
-  on its `chain` tab. Residue: the *technical* template (the CLI default) has no
-  chain tab or badges and reaches the record only as an advisory under a
-  "Forensic Cryptographic Integrity Verified" heading, and no human has judged
-  the rendering by eye — the strings above were read from the live widgets.
+  on its `chain` tab. The residue this bullet used to carry — the *technical*
+  template (the CLI default) reaching the record only as an advisory — **was
+  closed on 2026-10-24**: the seal now renders the same two badges from
+  `integrity.summary` that the executive tab reads, so a report whose trail no
+  longer verifies shows `Case record: invalid` beside `Chain of custody:
+  verified`. Pinned by `test_the_technical_report_carries_both_verdicts` in
+  `tests/unit/test_record_verdict_surfaces.py`, which failed against the previous
+  template. What remains: the seal heading still reads **Forensic Cryptographic
+  Integrity Verified**, which describes the artifact hashes while a record
+  verdict now sits underneath it, and no human has judged any of these
+  renderings by eye — the strings above were read from the live widgets.
 - **Rank 3** — the probe ran against mined text, not a capture file, so no busy
   capture has been read end to end.
 - **Rank 4** — the ceiling was proven on a synthetic 9,437,209-byte entry, not on
   a real APK whose `assets/` exceed 8 MiB per entry.
 - **Rank 5** — no human opened a session whose log has a half-written line; the
   verdicts are pinned by the 9 tests.
-- **Rank 6 — GUI half performed 2026-10-24; the note has no GUI surface, and a
-  defect was found.** Driving the shipped `ExportOrchestrator` against a real
-  case: a result export writes inside the case and names the file, an outside
-  `output_dir` is refused ("Export output directory must be inside the case
-  directory"), and a bundle is written to `<case>/exports/bundle_<stamp>.zip`.
-  The bundle banner reads `Bundle exported: ` with no path, because
-  `kokertechdfs.exports.export_case_bundle` promises an added `output` key, adds
-  none, and the engine returns `bundle_path` — so the Open Report button stays
-  disabled — and the bundle is not registered as an artifact. The note itself
+- **Rank 6 — GUI half performed 2026-10-24; the note has no GUI surface; one
+  defect found and fixed the same day.** Driving the shipped
+  `ExportOrchestrator` against a real case: a result export writes inside the
+  case and names the file, an outside `output_dir` is refused ("Export output
+  directory must be inside the case directory"), and a bundle is written to
+  `<case>/exports/bundle_<stamp>.zip`. The bundle banner read
+  `Bundle exported: ` with no path, because
+  `kokertechdfs.exports.export_case_bundle` promised an added `output` key, added
+  none, and the engine returns `bundle_path` — so the Open Report button stayed
+  disabled. **Fixed 2026-10-24**: the wrapper now sets `output` from
+  `bundle_path`, pinned by `tests/unit/test_export_bundle_output.py` and
+  `tests/gui/test_bundle_export_banner.py`, both failing against the previous
+  wrapper. Still open, as a decision rather than a defect: the exported zip is
+  not registered as an artifact, so a bundle export leaves the manifest
+  unchanged. The zip sits inside the case, so registering it is possible;
+  whether a bundle should appear in the inventory it packages is a
+  manifest-semantics question this track did not settle. The note itself
   belongs to the TUI, which was then driven in a real console window (ConPTY's
   output pipe stayed empty here, so the child got its own console and was typed
   into with `WriteConsoleInputW`): `report.integrity` with `C:\tmp\integrity-out.json`
