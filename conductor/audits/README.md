@@ -17,11 +17,30 @@ file), one for `repo` and one for `security`.
 | `AUDIT_Dfs_REPO_20261023.md` · `AUDIT_Dfs_SECURITY_20261023.md` | `1245cfd` plus the in-flight "failure is not an empty result" worktree | 9 repo findings (4 medium, 5 low) and 3 security (2 medium, 1 low); superseded by the 2026-10-24 pass |
 | `AUDIT_Dfs_REPO_20261024.md` · `AUDIT_Dfs_SECURITY_20261024.md` · `AUDIT_Dfs_ALLMODES_20261024.md` | the worktree implementing the 2026-10-23 pass (46 files, +1,326 / −328) | 12 repo findings (4 medium, 8 low), 4 security (3 medium, 1 low), one needs-validation; this is the spec commits `9c5fddc` and `3a7bad2` implemented |
 | `AUDIT_Dfs_REPO_20261024-2.md` · `AUDIT_Dfs_SECURITY_20261024-2.md` · `AUDIT_Dfs_ALLMODES_20261024-2.md` | `3a7bad2` | 6 repo findings (3 medium, 3 low) and 2 security (1 medium, 1 low) — 4 distinct defects — release gate `BLOCK`; all six fixed, see below |
-| `AUDIT_Dfs_REPO_20261024-3.md` · `AUDIT_Dfs_SECURITY_20261024-3.md` · `AUDIT_Dfs_ALLMODES_20261024-3.md` | `0d1e7d1` | **current**: 5 repo findings (1 high, 2 medium, 2 low) and 2 security, which are the same two root causes seen from the integrity and audit-trail sides — release gate `BLOCK` |
+| `AUDIT_Dfs_REPO_20261024-3.md` · `AUDIT_Dfs_SECURITY_20261024-3.md` · `AUDIT_Dfs_ALLMODES_20261024-3.md` | `0d1e7d1` | 5 repo findings (1 high, 2 medium, 2 low) and 2 security, which are the same two root causes seen from the integrity and audit-trail sides — release gate `BLOCK`; superseded by the 2026-10-25 pass |
+| `AUDIT_Dfs_ALLMODES_20261025.md` | `b63f255` | **current**: all seven modes in one file — 69 findings (5 high, 37 medium, 23 low, 2 info; 67 confirmed plus 2 needs-validation), release gate `ship with conditions`; every finding has a track under `conductor/tracks/*_20261025/` |
 
-## State of the current pass
+## State of the 2026-10-25 pass (current)
 
-The current pass is a fresh read of `0d1e7d1`, written after the previous pass's
+This pass is a fresh read of `b63f255`, run over the whole tree in all seven
+modes. It wrote **one** file rather than the three-file split described above:
+`AUDIT_Dfs_ALLMODES_20261025.md` carries the `diff`, `repo`, `security`, `spec`,
+`perf`, `ui` and `release` sections complete, because the user asked for every
+mode in one pass and splitting it would have duplicated the shared header and
+coverage ledger.
+
+All 69 findings are **open**. Each has a scaffolded track whose plan still has
+every checkbox unticked; nothing in this pass has been fixed. The five `high`
+findings are `DIFF-1`/`REL-1` (the engine-only PyInstaller spec still omits the
+lazy CLI groups), `REL-2` (CI neither builds nor starts a frozen bundle), `UI-1`
+(the triage dialog reports success whatever the stages returned) and `PERF-1`
+(the manifest viewer hashes all evidence on the GUI thread). `conductor/tracks.md`
+lists the tracks by mode and names the three root causes that appear in two
+modes each and must land as one change.
+
+## State of the 2026-10-24 third pass (closed)
+
+The third pass was a fresh read of `0d1e7d1`, written after the previous pass's
 six fixes landed. It confirmed one defect that only half-landed and found four
 new ones; all six are fixed, so none of this pass's findings is open:
 

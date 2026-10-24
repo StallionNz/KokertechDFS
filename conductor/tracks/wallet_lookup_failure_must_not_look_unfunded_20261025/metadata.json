@@ -1,0 +1,9 @@
+{
+  "track_id": "wallet_lookup_failure_must_not_look_unfunded_20261025",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-10-25T00:00:00Z",
+  "updated_at": "2026-10-25T00:00:00Z",
+  "description": "A failed wallet lookup is returned as an address with no balance and no transactions, so an acquisition failure reads as absent evidence.",
+  "notes": "Scaffolded from audit finding REPO-1 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md."
+}

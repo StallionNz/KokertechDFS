@@ -1,0 +1,9 @@
+{
+  "track_id": "the_rust_build_must_use_the_committed_lockfile_20261025",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-10-25T00:00:00Z",
+  "updated_at": "2026-10-25T00:00:00Z",
+  "description": "CI runs cargo without --locked, so the committed Cargo.lock is not the graph the gate tested or the extension was built from",
+  "notes": "Scaffolded from audit finding REL-3 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md."
+}

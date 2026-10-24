@@ -1,0 +1,9 @@
+{
+  "track_id": "the_documented_gate_totals_are_stale_20261025",
+  "type": "refactor",
+  "status": "active",
+  "created_at": "2026-10-25T00:00:00Z",
+  "updated_at": "2026-10-25T00:00:00Z",
+  "description": "AGENTS.md and conductor/tech-stack.md still quote the 2026-10-20 floor-gate totals (1,718 passed, 1 skipped) while the same command reported 2,007 passed and 4 skipped on 2026-10-25.",
+  "notes": "Scaffolded from audit finding SPEC-5 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md; axis: standards."
+}

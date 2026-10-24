@@ -5,18 +5,143 @@ This file tracks all major development tracks for the project. Each track has it
 Three scan sets are recorded here. The eight tracks from the first Project X-Ray
 scan (`SCAN_REPORT_Dfs_20261016.md`, §8.4) were archived on 2026-10-17, the seven
 from the second scan (`SCAN_REPORT_Dfs_20261020.md`, §8.4) on 2026-10-21, and the
-six from the third scan (`SCAN_REPORT_Dfs_20261021.md`, §9) on 2026-10-24. **No
-track is active.** The rank order was the execution order — the ranking is
-impact ÷ (effort × risk), and the ordering rationale is in report §8.4.
+six from the third scan (`SCAN_REPORT_Dfs_20261021.md`, §9) on 2026-10-24. The
+rank order was the execution order — the ranking is impact ÷ (effort × risk),
+and the ordering rationale is in report §8.4.
+
+**Sixty-nine tracks are active from the 2026-10-25 all-modes audit**
+(`conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md`). They carry no rank order,
+because the audit's modes are separate axes and the finding standard forbids
+reranking one axis against another; each section's own priority column is the
+order within that mode.
 
 ---
 
 ## Active Tracks
 
-None. The six third-scan tracks were archived on 2026-10-24 after every
-acceptance criterion was re-checked against the live tree and, where a criterion
-is about a surface, against that surface. Each track's re-check is its
-`## Closure record (2026-10-24)` in the plan.
+Sixty-nine tracks, one per finding in the 2026-10-25 all-modes audit. Each
+carries `spec.md`, `plan.md` and `metadata.json`; every checkbox is unticked
+because nothing has been implemented. Severity is the audit's, not a priority
+order across modes.
+
+Three root causes appear in two modes each. They stayed as separate tracks
+because each mode's finding is its own claim, but they must land as one change:
+`DIFF-1`/`REL-1` (the engine-only PyInstaller spec), `DIFF-10`/`REL-7` (the
+spec's unexplained setup failure), and `DIFF-9`/`SPEC-3` (the changelog's
+test count).
+
+### diff mode — 10 tracks
+
+| Finding | Track | Type | Severity |
+|---|---|---|---|
+| DIFF-1 | [Bundle the lazy CLI groups in the engine-only spec too](./tracks/bundle_lazy_cli_groups_in_engine_spec_20261025/) | bugfix | high |
+| DIFF-2 | [Give a directory pull the same partial-then-publish rule](./tracks/publish_directory_pulls_atomically_20261025/) | bugfix | medium |
+| DIFF-3 | [Keep the private evidence copy inside the case, not the system temp directory](./tracks/keep_evidence_copies_inside_the_case_20261025/) | refactor | medium |
+| DIFF-4 | [Do not turn an arbitrary directory into a case store when a scope is created](./tracks/refuse_a_scope_outside_a_case_20261025/) | bugfix | medium |
+| DIFF-5 | [Say the trail write failed instead of "Unexpected error"](./tracks/name_a_failed_audit_trail_write_20261025/) | bugfix | medium |
+| DIFF-6 | [Record an operation in the case even when its scope came from another manager](./tracks/record_operations_for_unknown_scopes_20261025/) | bugfix | medium |
+| DIFF-7 | [Do not claim a deauthentication that never ran](./tracks/reject_a_non_positive_capture_window_20261025/) | bugfix | low |
+| DIFF-8 | [Remove the partial when publishing fails](./tracks/discard_the_partial_when_publish_fails_20261025/) | bugfix | low |
+| DIFF-9 | [Correct the executive-seal test count in the changelog](./tracks/correct_the_executive_seal_test_count_20261025/) | docs | low |
+| DIFF-10 | [Fail the bundle build with a named message when the engine is missing](./tracks/name_the_missing_engine_in_the_bundle_build_20261025/) | refactor | low |
+
+### repo mode — 10 tracks
+
+| Finding | Track | Type | Severity |
+|---|---|---|---|
+| REPO-1 | [Stop reporting a failed wallet lookup as an address with no funds](./tracks/wallet_lookup_failure_must_not_look_unfunded_20261025/) | bugfix | medium |
+| REPO-2 | [Stop asserting a root requirement when the provider query merely found nothing](./tracks/unrooted_fallback_must_not_report_root_required_for_an_empty_provider_20261025/) | bugfix | medium |
+| REPO-3 | [Stop resetting an indicator's first_seen on every feed sync](./tracks/feed_sync_must_not_reset_first_seen_20261025/) | bugfix | medium |
+| REPO-4 | [Report a missing column instead of silently selecting NULL for it](./tracks/missing_columns_must_not_be_silent_nulls_20261025/) | bugfix | medium |
+| REPO-5 | [Report a capped SQLite analysis as truncated](./tracks/sqlite_analysis_must_report_truncation_20261025/) | bugfix | medium |
+| REPO-6 | [Stop holding the HTTP rate-limit lock while sleeping](./tracks/rate_limit_must_not_hold_the_lock_across_sleep_20261025/) | bugfix | medium |
+| REPO-7 | [Stop inventing first_seen for indicators taken from a feed snapshot](./tracks/feed_records_must_not_invent_first_seen_20261025/) | bugfix | low |
+| REPO-8 | [Report a TAXII parse failure instead of mining the broken body as text](./tracks/parse_failure_must_not_fall_back_to_text_mining_20261025/) | bugfix | low |
+| REPO-9 | [Do not promote a child whose parent fell outside the chain cap to a root](./tracks/chain_cap_must_not_promote_children_to_roots_20261025/) | bugfix | low |
+| REPO-10 | [Stop stat-ing the whole HTTP cache directory on every cache write](./tracks/cache_eviction_must_not_scan_on_every_write_20261025/) | refactor | low |
+
+### security mode — 10 tracks
+
+| Finding | Track | Type | Severity |
+|---|---|---|---|
+| SEC-1 | [Quote for the su -c wrapper, not only for a bare shell](./tracks/quote_for_the_su_wrapper_20261025/) | bugfix | medium |
+| SEC-2 | [Write the snapshot key with owner-only permissions](./tracks/restrict_snapshot_key_permissions_20261025/) | bugfix | medium |
+| SEC-3 | [Redact secret-bearing CLI options before they are logged](./tracks/redact_secret_cli_params_20261025/) | bugfix | medium |
+| SEC-4 | [Cap the response body the threat-intel client reads](./tracks/cap_http_response_body_20261025/) | bugfix | medium |
+| SEC-5 | [Bound the number of archive members, not only their bytes](./tracks/cap_archive_member_count_20261025/) | bugfix | medium |
+| SEC-6 | [Reject Windows device names and trailing dots in archive members](./tracks/reject_windows_device_names_20261025/) | bugfix | low |
+| SEC-7 | [Create the HTTP cache key with its final mode, not chmod after](./tracks/create_http_cache_key_exclusively_20261025/) | bugfix | low |
+| SEC-8 | [Stream the unencrypted snapshot instead of reading it whole](./tracks/stream_unencrypted_snapshot_20261025/) | refactor | low |
+| NV-1 | [Render manifest text as plain text in the viewer](./tracks/render_manifest_text_plain_20261025/) | bugfix | needs validation |
+| NV-2 | [Put a total deadline on threat-intel exchanges](./tracks/bound_total_http_deadline_20261025/) | bugfix | needs validation |
+
+### spec mode — 9 tracks
+
+| Finding | Track | Type | Axis | Severity |
+|---|---|---|---|---|
+| SPEC-1 | [Tick the archived acceptance criteria, or move the open ones to limitations](./tracks/archived_specs_must_show_which_criteria_were_met_20261025/) | refactor | standards | low |
+| SPEC-2 | [Rewrite the rulebook's track-scaffolding rule for the registry that exists](./tracks/the_rulebook_names_a_script_that_is_gone_20261025/) | refactor | standards | low |
+| SPEC-3 | [Say five executive-seal tests, or name them](./tracks/the_changelog_counts_five_executive_tests_as_six_20261025/) | refactor | standards | info |
+| SPEC-4 | [Document `report integrity --check` in the shipped manual](./tracks/the_manual_omits_the_gating_flag_20261025/) | refactor | standards | low |
+| SPEC-5 | [Quote the gate result the command produces today, or drop the transcript](./tracks/the_documented_gate_totals_are_stale_20261025/) | refactor | standards | info |
+| SPEC-6 | [Classify every Python version the CI matrix proves](./tracks/python_classifiers_must_match_the_ci_matrix_20261025/) | refactor | spec | low |
+| SPEC-7 | [State the DNS adjacency rule in the docstring the spec names](./tracks/dns_adjacency_rule_belongs_in_the_named_docstring_20261025/) | refactor | spec | low |
+| SPEC-8 | [Give `report integrity --check` one meaning for exit 1, or document both](./tracks/one_meaning_for_the_integrity_check_exit_status_20261025/) | refactor | spec | low |
+| SPEC-9 | [Show the case-record verdict in the executive report when there is no evidence chain](./tracks/the_executive_report_hides_the_record_verdict_without_evidence_20261025/) | bugfix | spec | medium |
+
+### perf mode — 10 tracks
+
+Every perf track is blocked on a measurement: none of these costs was measured,
+so each plan opens with a Measure phase and no speed-up is claimed.
+
+| Finding | Track | Type | Severity |
+|---|---|---|---|
+| PERF-1 | [Hash evidence off the GUI thread in the manifest viewer](./tracks/hash_evidence_off_the_ui_thread_20261025/) | bugfix | high |
+| PERF-2 | [Load the case manifest once per report, not four times](./tracks/load_the_manifest_once_per_report_20261025/) | refactor | medium |
+| PERF-3 | [Hash each artifact once per bundle export](./tracks/hash_evidence_once_per_bundle_20261025/) | refactor | medium |
+| PERF-4 | [Cap the result grid before it builds a widget per cell](./tracks/cap_the_result_view_grid_20261025/) | refactor | medium |
+| PERF-5 | [Make the SQLite deep check opt-in](./tracks/make_the_sqlite_integrity_check_opt_in_20261025/) | refactor | medium |
+| PERF-6 | [Write the manifest without reloading it first](./tracks/write_the_manifest_without_reloading_it_20261025/) | refactor | medium |
+| PERF-7 | [Cap the manifest viewer's artifact table](./tracks/cap_the_manifest_viewer_table_20261025/) | refactor | medium |
+| PERF-8 | [Fetch one job with one query](./tracks/fetch_one_job_with_one_query_20261025/) | refactor | low |
+| PERF-9 | [Compare the record without re-serialising the whole manifest](./tracks/compare_the_record_without_reserialising_it_20261025/) | refactor | medium |
+| PERF-10 | [Fetch one runtime session with one query](./tracks/fetch_one_runtime_session_with_one_query_20261025/) | refactor | low |
+
+### ui mode — 10 tracks
+
+Reviewed statically: no window was opened, so visual, contrast and screen-reader
+claims are not part of these tracks.
+
+| Finding | Track | Type | Severity |
+|---|---|---|---|
+| UI-1 | [Report the triage outcome from the stage results, not a fixed success](./tracks/triage_reports_a_failed_run_as_completed_20261025/) | bugfix | high |
+| UI-2 | [Stop the acquisition when the triage dialog is closed](./tracks/closing_triage_leaves_acquisition_running_20261025/) | bugfix | medium |
+| UI-3 | [Register the triage summary it writes into the case](./tracks/triage_summary_is_written_unregistered_20261025/) | bugfix | medium |
+| UI-4 | [Key the authorization record to the action that ran, not the current selection](./tracks/auth_record_follows_the_selection_not_the_run_20261025/) | bugfix | medium |
+| UI-5 | [Make the result filter filter what the view actually shows](./tracks/result_filter_does_not_filter_the_tree_20261025/) | bugfix | medium |
+| UI-6 | [Tie each job row to its own run, not to its action id](./tracks/concurrent_same_action_jobs_misattribute_20261025/) | bugfix | medium |
+| UI-7 | [Run device quick actions off the GUI thread](./tracks/quick_actions_block_the_gui_thread_20261025/) | bugfix | medium |
+| UI-8 | [Show the case-record verdict in the manifest viewer's integrity tab](./tracks/manifest_viewer_hides_the_record_verdict_20261025/) | bugfix | medium |
+| UI-9 | [Say the manifest is unreadable instead of rendering an empty case](./tracks/corrupt_manifest_reads_as_an_empty_case_20261025/) | bugfix | medium |
+| UI-10 | [Confirm a reboot before the panel sends it](./tracks/reboot_has_no_confirmation_20261025/) | bugfix | medium |
+
+### release mode — 10 tracks
+
+The release gate in the audit is `ship with conditions`: REL-1 and REL-2 are the
+conditions.
+
+| Finding | Track | Type | Severity |
+|---|---|---|---|
+| REL-1 | [Bundle the lazy CLI groups in the engine-only spec too](./tracks/the_engine_bundle_must_load_its_command_groups_20261025/) | bugfix | high |
+| REL-2 | [Build and start the frozen bundle in CI](./tracks/the_shipped_bundle_must_be_built_and_started_by_the_gate_20261025/) | feature | high |
+| REL-3 | [Run cargo with --locked so the committed lockfile pins the build](./tracks/the_rust_build_must_use_the_committed_lockfile_20261025/) | bugfix | medium |
+| REL-4 | [Produce a checksummed release artifact from a tag](./tracks/a_release_must_ship_a_verifiable_artifact_20261025/) | feature | medium |
+| REL-5 | [Install the built wheel and run its entry point](./tracks/the_built_wheel_must_be_installed_and_run_20261025/) | feature | medium |
+| REL-6 | [Declare the engine as a dependency of the GUI package](./tracks/the_gui_package_must_declare_the_engine_it_imports_20261025/) | bugfix | medium |
+| REL-7 | [Name the setup step when the engine is missing](./tracks/the_spec_must_name_its_setup_when_the_engine_is_missing_20261025/) | bugfix | low |
+| REL-8 | [Keep the 80% coverage floor in the config](./tracks/the_coverage_floor_must_live_in_the_config_20261025/) | bugfix | low |
+| REL-9 | [Stop the bundle build deleting unrelated dist/ artifacts](./tracks/the_bundle_build_must_not_delete_release_wheels_20261025/) | bugfix | low |
+| REL-10 | [Budget the size of the delivered bundle](./tracks/the_delivered_bundle_needs_a_size_budget_20261025/) | feature | low |
 
 ---
 

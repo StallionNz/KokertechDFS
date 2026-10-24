@@ -1,0 +1,9 @@
+{
+  "track_id": "manifest_viewer_hides_the_record_verdict_20261025",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-10-25T00:00:00Z",
+  "updated_at": "2026-10-25T00:00:00Z",
+  "description": "The manifest viewer's integrity tab shows the entry-hash custody verdict and never the case-record verdict, so a broken trail reads as a clean case",
+  "notes": "Scaffolded from audit finding UI-8 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md."
+}

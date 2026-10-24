@@ -1,0 +1,9 @@
+{
+  "track_id": "one_meaning_for_the_integrity_check_exit_status_20261025",
+  "type": "refactor",
+  "status": "active",
+  "created_at": "2026-10-25T00:00:00Z",
+  "updated_at": "2026-10-25T00:00:00Z",
+  "description": "`report integrity --check` exits 1 for `empty` and `unknown` as well as `unverified`, while the spec names 1 for `unverified` only and the archived verification record says 1 means `empty`.",
+  "notes": "Scaffolded from audit finding SPEC-8 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md; axis: spec."
+}
