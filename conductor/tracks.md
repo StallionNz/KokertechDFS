@@ -81,9 +81,13 @@ offscreen, and their results are in the plan each track carries.
   The bundle banner reads `Bundle exported: ` with no path, because
   `kokertechdfs.exports.export_case_bundle` promises an added `output` key, adds
   none, and the engine returns `bundle_path` — so the Open Report button stays
-  disabled — and the bundle is not registered as an artifact. The "written but
-  not registered" note therefore belongs to the TUI alone, which no one has
-  opened.
+  disabled — and the bundle is not registered as an artifact. The note itself
+  belongs to the TUI, which was then driven in a real console window (ConPTY's
+  output pipe stayed empty here, so the child got its own console and was typed
+  into with `WriteConsoleInputW`): `report.integrity` with `C:\tmp\integrity-out.json`
+  printed `Integrity report saved to C:\tmp\integrity-out.json (outside the case;
+  not registered as an artifact)`, the file was written, and the manifest still
+  held only the capture artifact. Both halves of this checkpoint are now run.
 - **All six** — CI has still never run: the repository has no remote, so every
   result above is a hand-run of the command the workflow names.
 

@@ -154,3 +154,20 @@ modal dialogs were stubbed to auto-accept, since no one is here to click them.
   directory must be inside the case directory`. The surface that can produce the note is the
   TUI's report actions, whose messages the entry-point run above already pins; no one has
   opened the TUI.
+
+### TUI half, same day — run in a real console
+
+The TUI was driven in a real Windows console window (CREATE_NEW_CONSOLE, the screen read with
+`ReadConsoleOutputCharacterW`, keys written with `WriteConsoleInputW`; ConPTY was tried first and
+its output pipe stayed empty here). `Case summary` (`o`) opened the workspace, `Tab` reached the
+Case panel, `i` opened the `Integrity` prompt, Enter twice moved to the output field, the default
+`integrity.json` was erased and `C:\tmp\integrity-out.json` typed, and Enter submitted. Both the
+Output panel and the result view read:
+
+```
+Integrity report saved to C:\tmp\integrity-out.json (outside the case; not registered as an artifact)
+```
+
+The report exists (2,256 bytes) and the manifest still holds one artifact — `evidence\capture.bin`
+— so the file outside the case was written and not registered, which is the behaviour the note
+describes. The checkpoint is closed for both surfaces.
