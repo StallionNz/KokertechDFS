@@ -10,6 +10,10 @@ completes (see `conductor/workflow.md`).
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [1.2.0] - 2026-10-24
+
 ### Added
 
 - **A Git repository.** The tree carried no `.git/` since the 2026-10-16 scan,

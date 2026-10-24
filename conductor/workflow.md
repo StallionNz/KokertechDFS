@@ -99,12 +99,24 @@ When reaching a manual verification checkpoint task:
   `docs(...)`, `chore(...)`, `refactor(...)`.
 - Record every user-facing change under `## [Unreleased]` in `CHANGELOG.md`
   (`Added` / `Changed` / `Fixed` / `Removed`). The file exists and has since
-  2026-10-17; `[Unreleased]` carries every change made after `1.1.0`.
+  2026-10-17; `[Unreleased]` carries every change made since the last release
+  (`1.2.0`, 2026-10-24).
 - When a track completes and is archived, move `[Unreleased]` entries under a
   `## [x.y.z] - YYYY-MM-DD` heading, bump the version in all four manifests
   (`pyproject.toml`, `dfs-core/Cargo.toml`, `dfs-tui/Cargo.toml`,
-  `kokertechdfs/pyproject.toml` — they are consistent at `1.1.0` today), and
+  `kokertechdfs/pyproject.toml` — they are consistent at `1.2.0` today), and
   update `conductor/tracks.md`.
+- **The four manifests are not the whole version.** `dfs/__init__.py` is what
+  `version.py check` and `dfs --version` read; `kokertechdfs/__init__.py`, the
+  `ModuleVersion` in `scripts/Dfs.psd1` and `scripts/Dfs.psm1`, the README badge
+  and `docs/USER_MANUAL.md` also state it. Bump both `__init__.py` copies, then
+  prove the tree is consistent with
+  `./.venv/Scripts/python.exe -m dfs.core.version check` (its `sync` maintains
+  `dfs/__init__.py` and `dfs-core/Cargo.toml` from `pyproject.toml`, but knows
+  nothing of `kokertechdfs/__init__.py`). Refresh `Cargo.lock` and
+  `dfs-core/fuzz/Cargo.lock` with `cargo metadata --offline`, and run
+  `uv lock --offline`, which updates the `dfs` entry in `uv.lock` — CI syncs
+  with `--locked`, so a stale lock fails the build rather than the release.
 
 ## Track Ordering Rule
 

@@ -7,7 +7,7 @@ include = ["kokertechdfs*"]
 
 [project]
 name = "kokertechdfs"
-version = "1.1.0"
+version = "1.2.0"
 description = "GUI for the Dfs DFS forensic device analysis engine"
 readme = "README.md"
 requires-python = ">=3.12"

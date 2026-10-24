@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.1.0-00FF41.svg?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.2.0-00FF41.svg?style=flat-square" alt="Version">
   <img src="https://img.shields.io/badge/python-3.12+-3776AB.svg?style=flat-square&logo=python&logoColor=white" alt="Python">
   <img src="https://img.shields.io/badge/rust-2021%20edition-DEA584.svg?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/gui-PySide6%20%2F%20Qt-41CD52.svg?style=flat-square&logo=qt&logoColor=white" alt="Qt">

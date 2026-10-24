@@ -781,7 +781,7 @@ dependencies = [
 
 [[package]]
 name = "dfs-core"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "aho-corasick",
  "crc32fast",
@@ -812,7 +812,7 @@ dependencies = [
 
 [[package]]
 name = "dfs-tui"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "arboard",
  "crossterm",
