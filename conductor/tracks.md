@@ -46,27 +46,44 @@ do.
 
 #### Open limitations carried by the 2026-10-24 tracks
 
-Each item is a manual checkpoint the track's own plan asked for that this
-environment could not perform. The automated half of every phase was re-run on
-2026-10-24 and is green; what is missing is stated per track.
+Each item is a manual checkpoint the track's own plan asked for. The automated
+half of every phase was re-run on 2026-10-24 and is green; what is missing is
+stated per track. Two of them — the desktop app's record verdict and the GUI
+export surface — were performed on 2026-10-24 by driving the shipped app
+offscreen, and their results are in the plan each track carries.
 
 - **Rank 1** — the checkpoint needs a rooted device and a physical cable pull
   during `adb pull`, and neither exists here. The pull-raises and cleanup-raises
   cases are pinned by a fake device in `tests/unit/test_credentials_fido2.py`;
   no device has yet confirmed that `/sdcard/dfs-*` is empty after a real
   interrupted pull.
-- **Rank 2** — no human opened the desktop app. The status-bar verdict and the
-  evidence-chain badge are proven by the offscreen GUI suite and by
-  `report integrity --check` through the entry point (empty → 1, verified → 0,
-  overwritten artifact → 2).
+- **Rank 2 — performed 2026-10-24 offscreen; two residue items.** The shipped
+  launcher was driven against a case restored from a throwaway `DFS_CONFIG`:
+  `record checking…` → `record failed at #1` on a 2,000-record edited trail, and
+  an A→B switch that returned in 0.9 ms showing `record checking…` then
+  `record ok`, with no sample of A's verdict afterwards. The executive report for
+  the same case shows `Chain of custody: verified` beside `Case record: invalid`
+  on its `chain` tab. Residue: the *technical* template (the CLI default) has no
+  chain tab or badges and reaches the record only as an advisory under a
+  "Forensic Cryptographic Integrity Verified" heading, and no human has judged
+  the rendering by eye — the strings above were read from the live widgets.
 - **Rank 3** — the probe ran against mined text, not a capture file, so no busy
   capture has been read end to end.
 - **Rank 4** — the ceiling was proven on a synthetic 9,437,209-byte entry, not on
   a real APK whose `assets/` exceed 8 MiB per entry.
 - **Rank 5** — no human opened a session whose log has a half-written line; the
   verdicts are pinned by the 9 tests.
-- **Rank 6** — no human opened the GUI/TUI; the guard and the "written but not
-  registered" note are proven through the `dfs` entry point.
+- **Rank 6 — GUI half performed 2026-10-24; the note has no GUI surface, and a
+  defect was found.** Driving the shipped `ExportOrchestrator` against a real
+  case: a result export writes inside the case and names the file, an outside
+  `output_dir` is refused ("Export output directory must be inside the case
+  directory"), and a bundle is written to `<case>/exports/bundle_<stamp>.zip`.
+  The bundle banner reads `Bundle exported: ` with no path, because
+  `kokertechdfs.exports.export_case_bundle` promises an added `output` key, adds
+  none, and the engine returns `bundle_path` — so the Open Report button stays
+  disabled — and the bundle is not registered as an artifact. The "written but
+  not registered" note therefore belongs to the TUI alone, which no one has
+  opened.
 - **All six** — CI has still never run: the repository has no remote, so every
   result above is a hand-run of the command the workflow names.
 

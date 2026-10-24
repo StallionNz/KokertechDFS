@@ -156,3 +156,31 @@ offscreen, including the `checking` state and the previous-case guard.
 The manual checkpoint stays open: no human opened the desktop app, so the status-bar verdict and the
 evidence-chain badge are proven by the offscreen suite and by the CLI runs above rather than by eye.
 That is recorded as an open limitation in `conductor/tracks.md`.
+
+## Manual checkpoint (2026-10-24) — run through the desktop app
+
+The checkpoint above was performed by launching the shipped entry point
+(`kokertechdfs.launcher.main`) with `QT_QPA_PLATFORM=offscreen` and `DFS_CONFIG` pointing at a
+throwaway `dfs.toml` whose `active_case_id`/`active_case_dir` named a case outside the repository.
+Nothing in the package was patched: the splash, the catalog worker, `restore_active_case`,
+`RecordVerifier` and its 25 ms timer are the shipped ones. The one substitution is
+`QApplication.exec`, which pumped the event loop so the status bar could be read from the live
+window; the process exited 0.
+
+- Case A — one intact artifact and a 2,000-record `logs/auth.jsonl` whose first record was
+  edited. The app restored it from the config: the label went `''` → `record checking…` at
+  772.4 ms → `record failed at #1` at 815.1 ms, accessible name `Case record: record failed at
+  #1`.
+- Switch to case B (intact trail): `restore_active_case` returned in 0.9 ms with the label
+  already reading `record checking…`, and `record ok` arrived 38 ms later. No sample after the
+  switch read `record failed at #1`, so the previous case's verdict never painted over.
+- Report: `dfs report generate --template executive` for case A (one intact artifact, one
+  deleted store event) renders `Chain of custody: verified` beside `Case record: invalid` on
+  the `chain` tab.
+
+The checkpoint says "technical report"; the tab it names belongs to the executive template.
+The technical template (`--template technical`, the CLI default) has no chain tab and no
+verdict badges — the deleted event reaches it only as the advisory `The case audit trail does
+not verify: previous-hash-mismatch.` below a seal whose heading still reads **Forensic
+Cryptographic Integrity Verified**. Recorded as a gap, not fixed here: as a verdict, the record
+status does not reach that surface.

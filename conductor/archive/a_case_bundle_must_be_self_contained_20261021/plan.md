@@ -132,3 +132,25 @@ repository:
 The manual checkpoint stays open: it asks a human to open the GUI/TUI. The CLI runs above prove the
 guard and the "written but not registered" note the checkpoint is about; recorded as an open
 limitation in `conductor/tracks.md`.
+
+## Manual checkpoint (2026-10-24) — the GUI half, run
+
+The checkpoint asks for the GUI or the TUI to be opened. The GUI half was run offscreen by
+driving the shipped `ExportOrchestrator` with a real `ResultView` and a real case; only the two
+modal dialogs were stubbed to auto-accept, since no one is here to click them.
+
+- Result export: the banner names the file — `Exported JSON:
+  <case>\exports\case-bundle-check_<stamp>.json` — and the path is inside the case.
+- Bundle export: the zip is written to `<case>\exports\bundle_<stamp>.zip` (5,362 bytes for one
+  artifact), but the banner reads `Bundle exported: ` with no path and the Open Report button
+  stays disabled. Cause: the engine returns `bundle_path`, while
+  `kokertechdfs.exports.export_case_bundle` documents "the engine's outcome dict with an
+  additional `output` key for the GUI" and adds none, so `outcome.get("output", "")` is empty
+  and `set_last_export("")` clears the path. The bundle is also not registered as an artifact
+  (manifest count unchanged). **Defect found, not fixed in this pass.**
+- The "written but not registered" note has no GUI occurrence and cannot have one: the format
+  dialog's path is a read-only preview, the orchestrator calls `export_result` without
+  `output_dir`, and the module refuses an outside directory — `ValueError: Export output
+  directory must be inside the case directory`. The surface that can produce the note is the
+  TUI's report actions, whose messages the entry-point run above already pins; no one has
+  opened the TUI.
