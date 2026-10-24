@@ -9,6 +9,7 @@ audit trail therefore rendered beside a green custody badge (scan F-2, F-5).
 
 from __future__ import annotations
 
+import pathlib
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -17,7 +18,7 @@ from dfs.core._case_reporting import case_integrity_report
 from dfs.core._case_store import STORE_FILENAME
 from dfs.core.case import create_case_workspace, register_case_artifact
 from dfs.modules.reporting.context import _comparison_integrity_rows
-from dfs.modules.reporting.html_report import _evidence_chain
+from dfs.modules.reporting.html_report import _evidence_chain, render_html_report
 from kokertechdfs.exports import _chain_report_context
 
 
@@ -85,3 +86,35 @@ def test_the_empty_chain_payload_claims_no_record_verdict() -> None:
     payload = _evidence_chain([], None)
 
     assert payload["record_status"] == "unknown"
+
+
+def test_the_technical_report_carries_both_verdicts(tmp_path: Path) -> None:
+    """The default report template is a surface too.
+
+    The executive report gained a second badge for the record verdict; the technical
+    template — what `dfs report generate` writes by default and what the GUI exports
+    for an action result — kept a seal reading "Forensic Cryptographic Integrity
+    Verified" with no custody or record verdict anywhere, so a broken audit trail
+    reached the reader only as an advisory note.
+    """
+    case_dir = _case_with_artifact(tmp_path)
+    _break_the_trail(case_dir)
+    report = case_integrity_report(case_dir)
+    template = (
+        pathlib.Path(__file__).resolve().parents[2] / "dfs" / "templates" / "technical_report.html"
+    )
+
+    html = render_html_report(
+        template,
+        {
+            "case_id": "CASE-SURFACES",
+            "report_metrics": {},
+            "artifacts": [],
+            "evidence_inventory": [],
+            "integrity": report,
+        },
+    )
+
+    assert "Chain of custody: verified" in html
+    assert "Case record: invalid" in html
+    assert 'class="badge critical">Case record: invalid' in html

@@ -216,6 +216,14 @@
             {% if integrity and integrity.get('advisory') %}
             <p style="margin-top: 8px;">Advisory note: <code>{{ integrity.get('advisory') }}</code></p>
             {% endif %}
+            {% if integrity %}
+            {% set custody_verdict = integrity.get('summary', {}).get('custody_chain_status') or 'unknown' %}
+            {% set record_verdict = integrity.get('summary', {}).get('case_record_status') or 'unknown' %}
+            <div class="verdict-badges" style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;">
+              <span class="badge {% if custody_verdict == 'verified' %}low{% elif custody_verdict == 'invalid' %}critical{% else %}info{% endif %}">Chain of custody: {{ custody_verdict }}</span>
+              <span class="badge {% if record_verdict == 'verified' %}low{% elif record_verdict == 'invalid' or record_verdict == 'unverified' %}critical{% else %}info{% endif %}">Case record: {{ record_verdict }}</span>
+            </div>
+            {% endif %}
           </div>
         </div>
 

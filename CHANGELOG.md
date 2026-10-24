@@ -12,6 +12,18 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **The default report shows the case-record verdict.** `dfs report generate`
+  writes the technical template unless `--template executive` is asked for, and
+  while the executive report's evidence-chain tab gained a `Case record:` badge
+  beside `Chain of custody:`, the technical report had neither: a case whose
+  audit trail no longer verified rendered under a seal reading "Forensic
+  Cryptographic Integrity Verified", with the problem only as an advisory note.
+  The seal now carries both verdict badges, taken from `integrity.summary` — the
+  same values the executive tab reads — so a reader of the default report sees
+  `Chain of custody: verified` beside `Case record: invalid`. Pinned by
+  `tests/unit/test_record_verdict_surfaces.py`, which fails against the previous
+  template.
+
 - **A bundle export tells the operator where the zip is.**
   `kokertechdfs.exports.export_case_bundle` promises "the engine's outcome dict
   with an additional `output` key for the GUI" and returned the engine's dict
