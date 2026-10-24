@@ -200,15 +200,27 @@
         {% set modified_cnt = integrity.get('summary', {}).get('modified_count', 0) if integrity else 0 %}
         {% set missing_cnt = integrity.get('summary', {}).get('missing_count', 0) if integrity else 0 %}
         {% set is_tampered = (modified_cnt > 0 or missing_cnt > 0) %}
+        {#- The seal verifies the manifest's hashes. Its heading used to read
+            "Forensic Cryptographic Integrity Verified", which a reader takes as a
+            verdict on the case — while the case-level verdicts are the badges below,
+            and can say `Case record: invalid`. Name only what was hashed, and say so
+            when there was nothing to hash. -#}
+        {% set has_integrity = integrity is defined and integrity is not none %}
+        {% set artifact_cnt = integrity.get('summary', {}).get('artifact_count', 0) if has_integrity else 0 %}
+        {% set is_empty = (has_integrity and not is_tampered and artifact_cnt == 0) %}
         
         <div class="integrity-seal {% if is_tampered %}tampered{% endif %}">
           <div class="seal-icon">{% if is_tampered %}⚠️{% else %}🛡️{% endif %}</div>
           <div class="seal-details">
-            <h3>{% if is_tampered %}Evidence Verification Warning{% else %}Forensic Cryptographic Integrity Verified{% endif %}</h3>
+            <h3>{% if not has_integrity %}Artifact Hashes Not Verified{% elif is_tampered %}Artifact Hash Mismatch{% elif is_empty %}No Artifact Hashes to Verify{% else %}Artifact Hashes Verified{% endif %}</h3>
             <p>
               Advisory: 
-              {% if is_tampered %}
+              {% if not has_integrity %}
+              <strong style="color: #94a3b8;">No integrity report was produced, so no artifact hash was checked.</strong>
+              {% elif is_tampered %}
               <strong style="color: #ef4444;">ALERT: Mismatched artifact signatures!</strong>
+              {% elif is_empty %}
+              <strong style="color: #94a3b8;">Nothing to verify: no artifacts are registered in this case.</strong>
               {% else %}
               <strong style="color: #10b981;">Verified. Dfs verified all hashes on files.</strong>
               {% endif %}

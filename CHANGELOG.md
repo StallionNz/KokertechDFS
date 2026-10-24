@@ -24,6 +24,18 @@ completes (see `conductor/workflow.md`).
   `tests/unit/test_record_verdict_surfaces.py`, which fails against the previous
   template.
 
+- **The technical report's seal names the hashes it checked.** The seal above the
+  artifact inventory read "Forensic Cryptographic Integrity Verified" (or, on
+  drift, "Evidence Verification Warning"), which a reader takes as a verdict on
+  the case — and with the record badge now inside the same seal, one report
+  could carry `Case record: invalid` under a line announcing forensic
+  integrity. The heading now states the seal's own subject: `Artifact Hashes
+  Verified`, `Artifact Hash Mismatch`, `No Artifact Hashes to Verify` when the
+  inventory is empty, and `Artifact Hashes Not Verified` when no integrity
+  report was produced. The case-level verdicts stay on the two badges. Pinned by
+  four tests in `tests/unit/test_record_verdict_surfaces.py` and checked end to
+  end through `dfs report generate`.
+
 - **A bundle export tells the operator where the zip is.**
   `kokertechdfs.exports.export_case_bundle` promises "the engine's outcome dict
   with an additional `output` key for the GUI" and returned the engine's dict

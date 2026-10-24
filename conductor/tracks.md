@@ -70,10 +70,13 @@ offscreen, and their results are in the plan each track carries.
   longer verifies shows `Case record: invalid` beside `Chain of custody:
   verified`. Pinned by `test_the_technical_report_carries_both_verdicts` in
   `tests/unit/test_record_verdict_surfaces.py`, which failed against the previous
-  template. What remains: the seal heading still reads **Forensic Cryptographic
-  Integrity Verified**, which describes the artifact hashes while a record
-  verdict now sits underneath it, and no human has judged any of these
-  renderings by eye — the strings above were read from the live widgets.
+  template. The heading followed on the same day: it now names the seal's own
+  subject — `Artifact Hashes Verified`, `Artifact Hash Mismatch`,
+  `No Artifact Hashes to Verify` for an empty inventory, and `Artifact Hashes
+  Not Verified` when no integrity report was produced — so the case-level
+  verdict lives only on the two badges. What remains: no human has judged any
+  of these renderings by eye; the strings above were read from the live
+  widgets and from a generated report.
 - **Rank 3** — the probe ran against mined text, not a capture file, so no busy
   capture has been read end to end.
 - **Rank 4** — the ceiling was proven on a synthetic 9,437,209-byte entry, not on

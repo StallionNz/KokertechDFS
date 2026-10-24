@@ -88,6 +88,68 @@ def test_the_empty_chain_payload_claims_no_record_verdict() -> None:
     assert payload["record_status"] == "unknown"
 
 
+def _technical_html(integrity: dict | None) -> str:
+    template = (
+        pathlib.Path(__file__).resolve().parents[2] / "dfs" / "templates" / "technical_report.html"
+    )
+    return render_html_report(
+        template,
+        {
+            "case_id": "CASE-SEAL",
+            "report_metrics": {},
+            "artifacts": [],
+            "evidence_inventory": [],
+            "integrity": integrity,
+        },
+    )
+
+
+def test_the_technical_seal_names_the_artifact_hashes(tmp_path: Path) -> None:
+    """The seal verifies bytes, so its heading may only claim that.
+
+    The headings read "Forensic Cryptographic Integrity Verified" / "Evidence
+    Verification Warning", which an examiner reads as a verdict on the case — and
+    once the record badge lands inside the same seal, a report can carry
+    `Case record: invalid` under a line announcing forensic integrity. The seal's
+    subject is the manifest's hashes; the case-level verdicts are the badges.
+    """
+    case_dir = _case_with_artifact(tmp_path)
+    _break_the_trail(case_dir)
+
+    html = _technical_html(case_integrity_report(case_dir))
+
+    assert "Artifact Hashes Verified" in html
+    assert "Forensic Cryptographic Integrity Verified" not in html
+    assert "Case record: invalid" in html
+
+
+def test_a_modified_artifact_is_a_hash_mismatch_not_a_case_verdict(tmp_path: Path) -> None:
+    case_dir = _case_with_artifact(tmp_path)
+    (case_dir / "evidence" / "capture.bin").write_bytes(b"changed after registration")
+
+    html = _technical_html(case_integrity_report(case_dir))
+
+    assert "Artifact Hash Mismatch" in html
+    assert "Forensic Cryptographic Integrity Verified" not in html
+    assert "Evidence Verification Warning" not in html
+
+
+def test_an_empty_inventory_claims_no_hash_verification() -> None:
+    html = _technical_html({"summary": {"artifact_count": 0}})
+
+    assert "No Artifact Hashes to Verify" in html
+    assert "Artifact Hashes Verified" not in html
+    assert "Dfs verified all hashes on files." not in html
+
+
+def test_a_report_without_an_integrity_block_claims_no_verification() -> None:
+    html = _technical_html(None)
+
+    assert "Artifact Hashes Not Verified" in html
+    assert "Artifact Hashes Verified" not in html
+    assert "Dfs verified all hashes on files." not in html
+
+
 def test_the_technical_report_carries_both_verdicts(tmp_path: Path) -> None:
     """The default report template is a surface too.
 
