@@ -4,6 +4,7 @@ import pathlib
 
 import pytest
 
+from dfs.modules.crypto_wallet.wallet import WalletTransactions
 from tests.unit.test_tui_callback import (
     DummyAnalysis,
     DummyAnalysisReport,
@@ -185,7 +186,11 @@ def test_tui_callback_action_matrix(
         cb, "extract_wallet_addresses_from_sqlite", lambda *a, **k: [DummyRow("addr")]
     )
     monkeypatch.setattr(cb, "enrich_wallet_addresses", lambda *a, **k: [{"address": "addr"}])
-    monkeypatch.setattr(cb, "list_wallet_transactions", lambda *a, **k: [{"hash": "tx"}])
+    monkeypatch.setattr(
+        cb,
+        "list_wallet_transactions",
+        lambda *a, **k: WalletTransactions([{"hash": "tx"}]),
+    )
     monkeypatch.setattr(
         cb,
         "write_html_report",

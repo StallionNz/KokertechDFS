@@ -1283,6 +1283,34 @@ def test_evidence_chain_cycle_safety_and_cap() -> None:
     )
 
 
+def test_chain_cap_does_not_promote_a_hidden_parent_to_root() -> None:
+    """A child whose parent fell outside the cap is not a dependency-free origin.
+
+    ``selected = list(nodes)[:_CHAIN_MAX_NODES]`` then ``if parent_id in present``
+    left the parent list empty, so ``is_root`` became True and the rendered tree
+    asserted that an artifact with a parent had none.
+    """
+    inventory = [
+        {
+            "artifact_id": f"a{index}",
+            "path": f"a{index}",
+            "parent_artifact_ids": ["a90"] if index == 2 else [],
+        }
+        for index in range(70)
+    ]
+
+    chain = _evidence_chain(inventory)
+
+    child = next(node for node in chain["nodes"] if node["id"] == "a2")
+    assert child["is_root"] is False
+    assert child["hidden_parent"] is True
+    assert chain["hidden_count"] == 10
+
+    root = next(node for node in chain["nodes"] if node["id"] == "a0")
+    assert root["is_root"] is True
+    assert root["hidden_parent"] is False
+
+
 def test_evidence_chain_empty_and_invalid_inputs() -> None:
     """No inventory or non-list input yields the empty state."""
     for source in ([], None, "nope", [{"artifact_id": ""}]):

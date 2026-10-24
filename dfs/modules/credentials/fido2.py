@@ -9,12 +9,12 @@ from dfs.core.device import DeviceManager
 from dfs.core.exceptions import DeviceError
 from dfs.core.logging import get_logger
 from dfs.core.security import secure_temp_dir
+from dfs.core.shell import shell_quote, su_cp_command, su_remove_command, su_shell
 from dfs.modules.credentials._passkey_exports import (
     TARGETED_PASSKEY_PATHS,
     PasskeyRecord,
     parse_passkeys_from_sqlite,
     safe_passkey_filename,
-    sh_quote,
 )
 
 log = get_logger()
@@ -53,7 +53,7 @@ def _remove_device_staging_copy(
     store stayed on the device's world-readable ``/sdcard`` (scan F-1).
     """
     try:
-        devices.shell(serial, f'su -c "rm -f {sh_quote(remote_path)} 2>/dev/null"', timeout_s=10.0)
+        devices.shell(serial, su_remove_command(remote_path), timeout_s=10.0)
     except Exception as exc:
         log.record(source=remote_path, operation="remove device temp copy", error=exc)
 
@@ -81,10 +81,10 @@ def find_passkey_artifacts(devices: DeviceManager, serial: str, *, limit: int = 
     try:
         check_script = (
             "for p in "
-            + " ".join(sh_quote(p) for p in TARGETED_PASSKEY_PATHS)
+            + " ".join(shell_quote(p) for p in TARGETED_PASSKEY_PATHS)
             + '; do [ -f "$p" ] && echo "$p"; done'
         )
-        raw_targeted = devices.shell(serial, f'su -c "{check_script}"', timeout_s=30.0)
+        raw_targeted = devices.shell(serial, su_shell(check_script), timeout_s=30.0)
         for ln in raw_targeted.splitlines():
             p = ln.strip()
             if p and p not in seen:
@@ -97,10 +97,10 @@ def find_passkey_artifacts(devices: DeviceManager, serial: str, *, limit: int = 
 
     # 2. Broader discovery in /data
     remaining = max(1, limit - len(found_paths))
-    cmd = (
-        'su -c "find /data -maxdepth 5 -type f '
+    cmd = su_shell(
+        "find /data -maxdepth 5 -type f "
         "\\( -iname '*fido*' -o -iname '*passkey*' -o -iname '*credential*' -o -iname '*webauthn*' \\) "
-        "2>/dev/null | head -n " + str(int(remaining)) + '"'
+        "2>/dev/null | head -n " + str(int(remaining))
     )
     raw = devices.shell(serial, cmd, timeout_s=60.0)
     for ln in raw.splitlines():
@@ -132,11 +132,7 @@ def pull_passkey_artifacts(
             stage = AcquisitionLog(subject="passkey_pull")
 
             try:
-                devices.shell(
-                    serial,
-                    f'su -c "cp {sh_quote(rp)} {sh_quote(tmp_remote)} 2>/dev/null"',
-                    timeout_s=30.0,
-                )
+                devices.shell(serial, su_cp_command(rp, tmp_remote), timeout_s=30.0)
             except Exception as exc:
                 log.warning("passkey_stage_failed", exc_info=True, serial=serial, remote=rp)
                 stage.record(source=rp, operation="copy artifact to device temp path", error=exc)

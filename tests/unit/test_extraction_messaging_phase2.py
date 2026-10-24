@@ -1,4 +1,5 @@
 import pathlib
+import shlex
 import sqlite3
 import types
 
@@ -36,16 +37,13 @@ class _Devices:
         local.write_bytes(payload)
 
     def shell(self, _serial: str, command: str, timeout_s: float = 20.0) -> str:
-        if "cp '" in command and "/sdcard/dfs-tmp-" in command:
-            marker = command.split("cp '", 1)[1].split("' ", 1)[0]
-            tmp_remote = (
-                command.split(" > '", 1)[-1].split("'", 1)[0] if " > '" in command else None
-            )
-            if tmp_remote and marker in self.pull_payloads:
+        if "cp -- " in command and "/sdcard/dfs-tmp-" in command:
+            # The command is `su -c '<script>'`; parse it the way both shells do
+            # so this fake keeps working whatever the quoting looks like.
+            argv = shlex.split(shlex.split(command)[2])
+            marker, tmp_remote = argv[2], argv[3]
+            if marker in self.pull_payloads:
                 self.pull_payloads[tmp_remote] = self.pull_payloads[marker]
-            elif marker in self.pull_payloads:
-                tmp_path = f"/sdcard/dfs-tmp-{pathlib.Path(marker).name}"
-                self.pull_payloads[tmp_path] = self.pull_payloads[marker]
             return "ok"
         for key, value in self.shell_map.items():
             if key in command:

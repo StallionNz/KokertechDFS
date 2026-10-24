@@ -4,6 +4,11 @@ Displays case metadata, artifact list, job history, and integrity status
 for the currently active case.  The dialog is modal and read-only — it
 never mutates case data.
 
+The integrity check hashes every artifact, so it runs on a worker thread:
+the dialog is built and shown in a ``checking`` state, and the Integrity tab
+fills in when the report arrives.  A manifest that will not parse is shown as
+unreadable, never as an empty case.
+
 Key components:
 
 - :class:`ManifestViewerDialog` — the modal QDialog with tabbed sections.
@@ -19,10 +24,12 @@ Usage::
 from __future__ import annotations
 
 import json
+import queue
+import threading
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -42,6 +49,43 @@ from PySide6.QtWidgets import (
 
 from kokertechdfs.theme.tokens import COLORS, FONT_SIZE_SM
 from kokertechdfs.ui.fade_in_dialog import FadeInDialogMixin
+
+#: Rows the artifact table fills before it asks the operator to filter. The
+#: dialog used to build seven ``QTableWidgetItem`` objects per artifact with no
+#: ceiling, so a 5,000-artifact case froze the GUI thread before it rendered.
+ARTIFACT_ROW_CAP = 500
+
+#: How often the event-loop thread collects a finished integrity report.
+_INTEGRITY_DRAIN_MS = 25
+
+
+def _compute_integrity_report(case_dir: Path, results: queue.Queue) -> None:
+    """Worker body: hash the evidence and report through *results*.
+
+    Deliberately a module function rather than a method: see
+    ``ManifestViewerDialog._start_integrity_check`` for why the thread must not
+    hold the dialog.
+    """
+    try:
+        from dfs.core.case import case_integrity_report
+
+        report = case_integrity_report(case_dir)
+    except Exception as exc:
+        # The check knows nothing about this case: keep that fact, and the
+        # reason, instead of collapsing it into the shape of a clean case.
+        results.put(("unavailable", {}, f"{type(exc).__name__}: {exc}"))
+    else:
+        results.put(("ok", report, ""))
+
+
+def _verdict_color(verdict: str) -> str:
+    """Return a colour for an integrity verdict word."""
+    return {
+        "verified": COLORS["success"],
+        "invalid": COLORS["error"],
+        "unverified": COLORS["warning"],
+        "empty": COLORS["text_secondary"],
+    }.get(verdict, COLORS["text_secondary"])
 
 
 def _truncate(text: str, max_len: int = 12) -> str:
@@ -76,46 +120,110 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
         super().__init__(parent)
         self._case_dir = case_dir
         self._manifest: dict[str, Any] = {}
+        self._manifest_error = ""
         self._integrity: dict[str, Any] = {}
-        # ``ok`` (a report was computed), ``unavailable`` (the check raised) or
-        # ``not_loaded`` (no manifest to check). A failed report used to be an
-        # empty dict, which the tab rendered as every count being zero.
+        # ``checking`` (the report is being computed), ``ok`` (it was computed),
+        # ``unavailable`` (the check raised), ``unreadable`` (the manifest could
+        # not be parsed) or ``not_loaded`` (no manifest to check). A failed
+        # report used to be an empty dict, which the tab rendered as every
+        # count being zero.
         self._integrity_state = "not_loaded"
         self._integrity_error = ""
+        self._integrity_results: queue.Queue[tuple[str, dict[str, Any], str]] = queue.Queue()
+        self._integrity_thread: threading.Thread | None = None
+        self._closed = False
+        self._drain = QTimer(self)
+        self._drain.setInterval(_INTEGRITY_DRAIN_MS)
+        self._drain.timeout.connect(self._deliver_integrity)
         self.setWindowTitle("Case Manifest Viewer")
         self.setModal(True)
         self.setMinimumSize(900, 600)
-        self._load_data()
+        self._load_manifest()
         self._build_ui()
+        if self._integrity_state == "checking":
+            self._drain.start()
+            self._start_integrity_check()
 
     # -- Data loading ------------------------------------------------------
 
-    def _load_data(self) -> None:
-        """Load the manifest and integrity report from disk."""
-        manifest_path = self._case_dir / "case_manifest.json"
-        if manifest_path.is_file():
-            try:
-                self._manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            except (json.JSONDecodeError, OSError):
-                self._manifest = {}
+    def _load_manifest(self) -> None:
+        """Read the manifest; only the file read stays on this thread.
 
+        The integrity report re-hashes every artifact, so it is started on a
+        worker in :meth:`_start_integrity_check` once the dialog is built.
+        """
+        manifest_path = self._case_dir / "case_manifest.json"
         if not manifest_path.is_file():
             self._integrity_state = "not_loaded"
             self._integrity_error = f"no case manifest at {manifest_path}"
             return
-
         try:
-            from dfs.core.case import case_integrity_report
+            parsed = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError) as exc:
+            self._manifest = {}
+            self._manifest_error = f"{type(exc).__name__}: {exc}"
+            self._integrity_state = "unreadable"
+            self._integrity_error = self._manifest_error
+            return
+        if not isinstance(parsed, dict):
+            self._manifest = {}
+            self._manifest_error = (
+                f"case_manifest.json holds {type(parsed).__name__}, not an object"
+            )
+            self._integrity_state = "unreadable"
+            self._integrity_error = self._manifest_error
+            return
+        self._manifest = parsed
+        self._integrity_state = "checking"
 
-            self._integrity = case_integrity_report(self._case_dir)
-        except Exception as exc:
-            # The check knows nothing about this case: keep that fact, and the
-            # reason, instead of collapsing it into the shape of a clean case.
-            self._integrity = {}
-            self._integrity_state = "unavailable"
-            self._integrity_error = f"{type(exc).__name__}: {exc}"
-        else:
-            self._integrity_state = "ok"
+    def _start_integrity_check(self) -> None:
+        """Hash the evidence on a worker thread; the dialog is already built.
+
+        The thread is given the case directory and the queue, never ``self``: a
+        bound method would keep the dialog alive until the thread's frame is
+        torn down, and a dialog whose last reference is dropped on the worker
+        thread has its ``QTimer`` destroyed off the GUI thread (Qt then warns
+        "Timers cannot be stopped from another thread").
+        """
+        thread = threading.Thread(
+            target=_compute_integrity_report,
+            args=(self._case_dir, self._integrity_results),
+            name="dfs-manifest-integrity",
+            daemon=True,
+        )
+        self._integrity_thread = thread
+        thread.start()
+
+    def _deliver_integrity(self) -> None:
+        """Collect a finished report on the event-loop thread."""
+        while True:
+            try:
+                state, report, error = self._integrity_results.get_nowait()
+            except queue.Empty:
+                return
+            if self._closed:
+                continue
+            self._drain.stop()
+            self._integrity_state = state
+            self._integrity = report
+            self._integrity_error = error
+            self._render_integrity_content()
+
+    def stop(self, *, timeout_s: float = 2.0) -> None:
+        """Stop delivering and join a report that is still being computed."""
+        self._closed = True
+        self._drain.stop()
+        thread = self._integrity_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout_s)
+
+    def done(self, result: int) -> None:
+        self.stop()
+        super().done(result)
+
+    def closeEvent(self, event) -> None:  # noqa: N802 — Qt's spelling
+        self.stop()
+        super().closeEvent(event)
 
     # -- UI ----------------------------------------------------------------
 
@@ -319,8 +427,14 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
         self._populate_artifacts(self._all_artifacts)
         layout.addWidget(self._artifact_table)
 
-        # Empty-state label (hidden when artifacts exist)
-        self._artifact_empty_label = QLabel("No artifacts in this case.")
+        # Empty-state label (hidden when artifacts exist). An unreadable
+        # manifest is not an empty case, so it gets its own wording.
+        empty_text = (
+            "Manifest unreadable \u2014 artifacts were not loaded."
+            if self._integrity_state == "unreadable"
+            else "No artifacts in this case."
+        )
+        self._artifact_empty_label = QLabel(empty_text)
         self._artifact_empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._artifact_empty_label.setStyleSheet(
             f"color: {COLORS['text_dim']}; font-size: {FONT_SIZE_SM}px; padding: 24px;"
@@ -340,9 +454,10 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
         return widget
 
     def _populate_artifacts(self, artifacts: list[dict]) -> None:
-        """Fill the artifact table."""
-        self._artifact_table.setRowCount(len(artifacts))
-        for i, art in enumerate(artifacts):
+        """Fill the artifact table, capped so the dialog stays responsive."""
+        shown = artifacts[:ARTIFACT_ROW_CAP]
+        self._artifact_table.setRowCount(len(shown))
+        for i, art in enumerate(shown):
             self._artifact_table.setItem(i, 0, QTableWidgetItem(art.get("artifact_id", "")))
             self._artifact_table.setItem(i, 1, QTableWidgetItem(art.get("category", "")))
             self._artifact_table.setItem(i, 2, QTableWidgetItem(art.get("description") or ""))
@@ -378,6 +493,7 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
 
     def _update_artifact_count(self, count: int) -> None:
         total = len(self._all_artifacts)
+        shown = min(count, ARTIFACT_ROW_CAP)
         if count == 0 and total == 0:
             self._artifact_count_label.setText("")
             self._artifact_empty_label.setVisible(True)
@@ -389,10 +505,16 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
         else:
             self._artifact_empty_label.setVisible(False)
             self._artifact_table.setVisible(True)
-            if count == total:
+            if shown == total:
                 self._artifact_count_label.setText(f"{total} artifact(s)")
+            elif shown == count:
+                self._artifact_count_label.setText(
+                    f"{shown} of {total} artifact(s) \u2014 refine the filter to see the rest"
+                )
             else:
-                self._artifact_count_label.setText(f"{count} of {total} artifact(s)")
+                self._artifact_count_label.setText(
+                    f"{shown} of {count} matching ({total} total) artifact(s)"
+                )
 
     # -- Jobs tab ----------------------------------------------------------
 
@@ -472,14 +594,52 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
 
     def _build_integrity_tab(self) -> QWidget:
         widget = QWidget()
-        layout = QVBoxLayout(widget)
-        layout.setSpacing(6)
+        self._integrity_layout = QVBoxLayout(widget)
+        self._integrity_layout.setSpacing(6)
+        self._render_integrity_content()
+        return widget
 
-        if self._integrity_state != "ok":
-            self._build_integrity_state_notice(layout)
-            return widget
+    def _clear_integrity_layout(self) -> None:
+        """Empty the tab before another state is rendered into it."""
+        while self._integrity_layout.count():
+            item = self._integrity_layout.takeAt(0)
+            child = item.widget() if item is not None else None
+            if child is not None:
+                child.setParent(None)
+                child.deleteLater()
 
+    def _render_integrity_content(self) -> None:
+        """Render whichever state the report is in."""
+        self._clear_integrity_layout()
+        if self._integrity_state == "ok":
+            self._render_integrity_summary()
+        elif self._integrity_state == "checking":
+            self._add_integrity_checking_notice()
+        else:
+            self._add_integrity_state_notice()
+        self._integrity_layout.addStretch(1)
+
+    def _render_integrity_summary(self) -> None:
+        layout = self._integrity_layout
         summary = self._integrity.get("summary", {})
+
+        custody_verdict = summary.get("custody_chain_status") or (
+            self._integrity.get("custody_chain", {})
+            .get("verification", {})
+            .get("status", "unknown")
+        )
+        record_verdict = summary.get("case_record_status") or "unknown"
+        badge = QLabel(f"Chain of custody: {custody_verdict}    Case record: {record_verdict}")
+        badge.setWordWrap(True)
+        badge.setStyleSheet(
+            f"color: {_verdict_color(record_verdict)}; font-size: {FONT_SIZE_SM}px; "
+            f"font-weight: bold; padding: 8px; background: {COLORS['bg_elevated']}; "
+            f"border: 1px solid {COLORS['border']};"
+        )
+        badge.setAccessibleName(
+            f"Chain of custody: {custody_verdict}. Case record: {record_verdict}."
+        )
+        layout.addWidget(badge)
 
         # Summary section
         summary_fields = [
@@ -491,10 +651,8 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
             ("Total", str(summary.get("artifact_count", 0)), COLORS["text_primary"]),
             (
                 "Custody Chain",
-                self._integrity.get("custody_chain", {})
-                .get("verification", {})
-                .get("status", "unknown"),
-                COLORS["text_secondary"],
+                custody_verdict,
+                _verdict_color(custody_verdict),
             ),
         ]
 
@@ -607,15 +765,26 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
 
             layout.addWidget(detail_table)
 
-        return widget
+    def _add_integrity_checking_notice(self) -> None:
+        notice = QLabel(
+            "Checking integrity\u2026 the evidence is being hashed on a worker thread, "
+            "so this tab fills in when the check finishes."
+        )
+        notice.setWordWrap(True)
+        notice.setStyleSheet(
+            f"color: {COLORS['text_secondary']}; font-size: {FONT_SIZE_SM}px; padding: 24px;"
+        )
+        notice.setAccessibleName("Integrity check running")
+        self._integrity_layout.addWidget(notice)
 
-    def _build_integrity_state_notice(self, layout: QVBoxLayout) -> None:
+    def _add_integrity_state_notice(self) -> None:
         """Render "no verdict" instead of a table of zeros.
 
         An unavailable report is a warning, not an empty result: the numeric
         table is suppressed entirely so nothing can be read as "0 modified"
         when the check never ran. A missing manifest is the plain not-loaded
-        state.
+        state, and a manifest that will not parse says so rather than rendering
+        as an empty case.
         """
         if self._integrity_state == "unavailable":
             title = QLabel("Integrity report unavailable")
@@ -639,8 +808,31 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
                 "evidence as verified: neither the artifact counts nor the custody "
                 "chain were checked."
             )
-            layout.addWidget(title)
-            layout.addWidget(body)
+            self._integrity_layout.addWidget(title)
+            self._integrity_layout.addWidget(body)
+        elif self._integrity_state == "unreadable":
+            title = QLabel("Manifest unreadable")
+            title.setStyleSheet(
+                f"color: {COLORS['error']}; font-size: {FONT_SIZE_SM}px; font-weight: bold;"
+            )
+            body = QLabel(
+                "case_manifest.json could not be parsed, so nothing on this page "
+                "describes the case. This is not an empty case \u2014 the manifest "
+                "is unreadable.\n\n"
+                f"{self._manifest_error or self._integrity_error}"
+            )
+            body.setWordWrap(True)
+            body.setStyleSheet(
+                f"color: {COLORS['text_primary']}; font-size: {FONT_SIZE_SM}px; "
+                f"padding: 8px; background: {COLORS['bg_elevated']}; "
+                f"border: 1px solid {COLORS['error']};"
+            )
+            body.setAccessibleName("Manifest unreadable")
+            body.setAccessibleDescription(
+                "The case manifest could not be parsed. Do not read this as an empty case."
+            )
+            self._integrity_layout.addWidget(title)
+            self._integrity_layout.addWidget(body)
         else:
             notice = QLabel(
                 "Case not loaded: no case_manifest.json was found in this case "
@@ -654,9 +846,7 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
             notice.setAccessibleDescription(
                 "No case manifest was found. The integrity of the evidence was not checked."
             )
-            layout.addWidget(notice)
-
-        layout.addStretch(1)
+            self._integrity_layout.addWidget(notice)
 
     # -- Export ------------------------------------------------------------
 

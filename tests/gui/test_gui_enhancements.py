@@ -263,6 +263,100 @@ class TestTriageWizardDialog:
         finally:
             dlg.close()
 
+    def test_all_failed_stages_report_a_failure(self, qapp) -> None:
+        """A run whose stages all failed must not read as a completed run."""
+
+        def failing_callback(action_id: str, params: dict) -> dict:
+            return {"ok": False, "error": "device offline"}
+
+        dlg = TriageWizardDialog(failing_callback, "TARGET_FAIL")
+        try:
+            dlg._start_triage()
+            assert dlg._worker is not None
+            dlg._worker.wait(5000)
+            QCoreApplication.processEvents()
+
+            status = dlg._status_label.text()
+            assert "✅" not in status
+            assert "failed" in status.lower()
+            assert "5 stage(s)" in status or "stages" in status.lower()
+        finally:
+            dlg.close()
+
+    def test_partial_failure_names_the_failed_stage(self, qapp) -> None:
+        """A mixed run names what failed instead of claiming success."""
+
+        def mixed_callback(action_id: str, params: dict) -> dict:
+            if action_id == "credentials.wifi":
+                return {"ok": False, "error": "su: not found"}
+            return {"ok": True, "mock_data": action_id}
+
+        dlg = TriageWizardDialog(mixed_callback, "TARGET_MIXED")
+        try:
+            dlg._start_triage()
+            assert dlg._worker is not None
+            dlg._worker.wait(5000)
+            QCoreApplication.processEvents()
+
+            status = dlg._status_label.text()
+            assert "✅" not in status
+            assert "⚠️" in status
+            assert "Wi-Fi & Network Credentials" in status
+        finally:
+            dlg.close()
+
+    def test_closing_the_dialog_sets_the_cancel_flag(self, qapp) -> None:
+        """The title-bar X must cancel, not just hide the dialog."""
+        dlg = TriageWizardDialog(lambda action_id, params: {"ok": True}, "TARGET_CLOSE")
+        try:
+            dlg.close()
+            assert dlg._cancelled is True
+        finally:
+            dlg.deleteLater()
+
+    def test_a_cancelled_run_writes_no_summary(self, qapp, tmp_path) -> None:
+        """A cancelled acquisition leaves nothing in the case."""
+        dlg = TriageWizardDialog(
+            lambda action_id, params: {"ok": True}, "TARGET_CANCELLED", case_dir=str(tmp_path)
+        )
+        try:
+            dlg._cancelled = True
+            dlg._on_all_completed({"cancelled": True, "stages": {}})
+
+            assert "cancelled" in dlg._status_label.text().lower()
+            assert list(tmp_path.glob("triage_summary_*.json")) == []
+        finally:
+            dlg.close()
+
+    def test_a_successful_run_registers_the_summary_in_the_case(self, qapp, tmp_path) -> None:
+        """The summary it writes must enter the manifest it claims to be saved in."""
+        from dfs.core.case import create_case_workspace
+
+        case_dir = tmp_path / "case"
+        create_case_workspace(
+            case_dir=case_dir, case_id="CASE-TRIAGE", examiner="Examiner", title="Triage"
+        )
+        dlg = TriageWizardDialog(
+            lambda action_id, params: {"ok": True},
+            "TARGET_04",
+            case_dir=str(case_dir),
+        )
+        try:
+            dlg._start_triage()
+            assert dlg._worker is not None
+            dlg._worker.wait(5000)
+            QCoreApplication.processEvents()
+
+            summary = case_dir / "triage_summary_TARGET_04.json"
+            assert summary.is_file()
+            manifest = json.loads((case_dir / "case_manifest.json").read_text(encoding="utf-8"))
+            assert any(
+                artifact.get("category") == "triage-summary"
+                for artifact in manifest.get("artifacts", [])
+            )
+        finally:
+            dlg.close()
+
 
 class TestJobMonitor:
     """Tests for central background job queue monitor."""

@@ -233,12 +233,20 @@ class TestManifestViewerIntegrity:
     def test_integrity_loaded(self, qapp, tmp_path: Path) -> None:
         case_dir = _make_manifest(tmp_path)
         dlg = ManifestViewerDialog(case_dir=case_dir)
-        # Integrity report should be loaded (even if empty)
+        # The report is computed on a worker, so join it before reading the tab:
+        # asserting on the pre-delivery default would pass while proving nothing.
+        assert dlg._integrity_thread is not None
+        dlg._integrity_thread.join(timeout=5)
+        dlg._deliver_integrity()
+        assert dlg._integrity_state == "ok"
         assert isinstance(dlg._integrity, dict)
 
     def test_integrity_summary_present(self, qapp, tmp_path: Path) -> None:
         case_dir = _make_manifest(tmp_path)
         dlg = ManifestViewerDialog(case_dir=case_dir)
+        assert dlg._integrity_thread is not None
+        dlg._integrity_thread.join(timeout=5)
+        dlg._deliver_integrity()
         summary = dlg._integrity.get("summary", {})
         # Empty case should have 0 artifacts
         assert summary.get("artifact_count", 0) == 0

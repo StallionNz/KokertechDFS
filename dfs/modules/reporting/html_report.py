@@ -2434,6 +2434,7 @@ def _evidence_chain(inventory: Any, integrity: Any = None) -> dict[str, Any]:
             "x": 0,
             "y": 0,
             "is_root": False,
+            "hidden_parent": False,
             "on_custody_link": False,
             "status_line": "",
             "title": "",
@@ -2451,6 +2452,10 @@ def _evidence_chain(inventory: Any, integrity: Any = None) -> dict[str, Any]:
             if parent_id in present:
                 node["parents"].append(parent_id)
                 nodes[parent_id]["children"].append(aid)
+            else:
+                # The parent exists but fell outside the cap. Saying so keeps the
+                # node from being drawn as a dependency-free origin.
+                node["hidden_parent"] = True
 
     # Depth = longest dependency path from the roots (cycle-safe relaxation).
     worklist = list(selected)
@@ -2483,7 +2488,7 @@ def _evidence_chain(inventory: Any, integrity: Any = None) -> dict[str, Any]:
         node = nodes[aid]
         node["x"] = _CHAIN_PAD + node["depth"] * (_CHAIN_NODE_W + _CHAIN_H_GAP)
         node["y"] = _CHAIN_PAD + node["row"] * (_CHAIN_NODE_H + _CHAIN_V_GAP)
-        node["is_root"] = not node["parents"]
+        node["is_root"] = not node["parents"] and not node["hidden_parent"]
         node["status_line"] = _truncate(f"{node['status']} · {node['category']}", 34)
 
     # Custody chain: registration order restricted to rendered nodes. An edge

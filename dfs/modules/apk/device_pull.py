@@ -12,13 +12,10 @@ from dfs.core.cleanup import register_temp_path, unregister_temp_path
 from dfs.core.device import DeviceManager
 from dfs.core.exceptions import DeviceError
 from dfs.core.logging import get_logger
+from dfs.core.shell import su_cp_command, su_remove_command
 
 log = get_logger()
 _RE_ANDROID_PKG = re.compile(r"^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$")
-
-
-def _sh_quote(value: str) -> str:
-    return "'" + value.replace("'", "'\"'\"'") + "'"
 
 
 def validate_android_package_name(package_name: str) -> str:
@@ -143,19 +140,13 @@ def _pull_via_root_staging(
     timeout_s: float,
 ) -> pathlib.Path:
     tmp_remote = f"/sdcard/dfs-{package_name}-{int(time.time())}.apk"
-    devices.shell(
-        serial,
-        f'su -c "cp {_sh_quote(remote_apk)} {_sh_quote(tmp_remote)} 2>/dev/null"',
-        timeout_s=60.0,
-    )
+    devices.shell(serial, su_cp_command(remote_apk, tmp_remote), timeout_s=60.0)
     try:
         devices.pull(serial, tmp_remote, local, timeout_s=timeout_s)
         _ensure_readable(local)
         return local
     finally:
         try:
-            devices.shell(
-                serial, f'su -c "rm -f {_sh_quote(tmp_remote)} 2>/dev/null"', timeout_s=10.0
-            )
+            devices.shell(serial, su_remove_command(tmp_remote), timeout_s=10.0)
         except Exception:
             log.warning("apk_pull_cleanup_failed", exc_info=True, serial=serial, remote=tmp_remote)

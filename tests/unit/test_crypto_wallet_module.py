@@ -17,6 +17,8 @@ def test_extract_wallet_addresses_from_sqlite(tmp_path: pathlib.Path) -> None:
 def test_lookup_wallet_address_invalid_kind() -> None:
     out = wallet_mod.lookup_wallet_address("addr", "x")
     assert out.balance is None
+    assert out.status == "failed"
+    assert "unsupported kind" in (out.error or "")
 
 
 def test_lookup_wallet_address_success(monkeypatch) -> None:
@@ -26,6 +28,31 @@ def test_lookup_wallet_address_success(monkeypatch) -> None:
     out = wallet_mod.lookup_wallet_address("0x52908400098527886E0F7030069857D2E4169EE7", "eth")
     assert out.balance == 1
     assert out.tx_count == 2
+    assert out.status == "ok"
+
+
+def test_a_failed_wallet_lookup_is_not_an_unfunded_address(monkeypatch) -> None:
+    """A timeout and a real zero balance used to be the same object."""
+
+    def _boom(*_args, **_kwargs):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(wallet_mod, "http_get_json", _boom)
+
+    out = wallet_mod.lookup_wallet_address("0x52908400098527886E0F7030069857D2E4169EE7", "eth")
+
+    assert out.status == "failed"
+    assert "connection refused" in (out.error or "")
+    assert out.balance is None
+
+
+def test_a_provider_answer_without_numbers_is_empty_not_zero(monkeypatch) -> None:
+    monkeypatch.setattr(wallet_mod, "http_get_json", lambda *_a, **_k: {})
+
+    out = wallet_mod.lookup_wallet_address("0x52908400098527886E0F7030069857D2E4169EE7", "eth")
+
+    assert out.status == "empty"
+    assert out.balance is None
 
 
 def test_list_wallet_transactions(monkeypatch) -> None:
@@ -38,6 +65,31 @@ def test_list_wallet_transactions(monkeypatch) -> None:
     )
     out = wallet_mod.list_wallet_transactions("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc", limit=1)
     assert out[0]["hash"] == "h"
+    assert out.status == "ok"
+
+
+def test_a_failed_transaction_read_is_not_an_address_with_none(monkeypatch) -> None:
+    """The empty list from the failure handler read as "no transactions"."""
+
+    def _boom(*_args, **_kwargs):
+        raise TimeoutError("slow provider")
+
+    monkeypatch.setattr(wallet_mod, "http_get_json", _boom)
+
+    out = wallet_mod.list_wallet_transactions("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc")
+
+    assert out.status == "failed"
+    assert "slow provider" in (out.error or "")
+    assert out == []
+
+
+def test_an_address_with_no_transactions_is_empty_not_failed(monkeypatch) -> None:
+    monkeypatch.setattr(wallet_mod, "http_get_json", lambda *_a, **_k: {"txrefs": []})
+
+    out = wallet_mod.list_wallet_transactions("1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc")
+
+    assert out.status == "empty"
+    assert out == []
 
 
 def test_extract_wallet_addresses_multi_chain(tmp_path: pathlib.Path) -> None:

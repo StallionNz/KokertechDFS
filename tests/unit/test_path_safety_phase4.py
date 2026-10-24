@@ -50,7 +50,12 @@ def test_archive_member_with_two_dots_inside_a_filename_is_not_traversal() -> No
     shipped one.
     """
     assert validate_archive_member("assets/a..b.js") == pathlib.PurePosixPath("assets/a..b.js")
-    assert validate_archive_member("a..") == pathlib.PurePosixPath("a..")
+
+    # ``a..`` used to be accepted as an ordinary name. Win32 normalises it to
+    # ``a``, so it is now refused like any component that ends in a dot (SEC-6);
+    # the collision is the point, not traversal.
+    with pytest.raises(ValueError, match="ends with a dot or space"):
+        validate_archive_member("a..")
 
     for traversal in ("../x", "a/../../x", "..", "a/.."):
         with pytest.raises(ValueError, match="Unsafe archive member"):

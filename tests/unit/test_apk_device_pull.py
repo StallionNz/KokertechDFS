@@ -1,4 +1,5 @@
 import pathlib
+import shlex
 
 import pytest
 
@@ -127,8 +128,13 @@ def test_pull_apk_from_device_quotes_remote_paths(tmp_path: pathlib.Path, monkey
     monkeypatch.chdir(tmp_path)
     p = pull_apk_from_device(devices, "SERIAL", "com.example")  # type: ignore[arg-type]
     try:
-        joined = "\n".join(devices._adb.shell_cmds)
-        assert "cp '/data/app/O'\"'\"'Neil/base.apk'" in joined
+        copy_commands = [c for c in devices._adb.shell_cmds if "cp --" in c]
+        assert len(copy_commands) == 1
+        # Parsed as the device shell then the su shell: the hostile package path
+        # must arrive as one argument, not as shell syntax.
+        inner = shlex.split(shlex.split(copy_commands[0])[2])
+        assert inner[:3] == ["cp", "--", "/data/app/O'Neil/base.apk"]
+        assert inner[3].startswith("/sdcard/dfs-com.example-")
         assert p.read_bytes() == b"apk-bytes"
     finally:
         p.unlink(missing_ok=True)

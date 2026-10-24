@@ -185,6 +185,10 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
         kind = str(params.get("kind") or "btc")
         limit = int(params.get("limit") or 50)
         payload = list_wallet_transactions(address, kind, limit=limit)
+        if payload.status == "failed":
+            return _err(f"Transaction lookup failed: {payload.error or 'unknown error'}")
+        if not payload:
+            return _ok(payload, "No transactions returned for that address")
         return _ok(payload, f"Transactions fetched: {len(payload)}")
 
     return None

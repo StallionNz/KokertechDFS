@@ -1,0 +1,93 @@
+"""The ``su -c`` wrapper is a second shell parse, so quoting has two levels.
+
+The previous helper returned a single-quoted string and every caller embedded it
+in ``su -c "cp …"``. The single quotes are stripped by the device shell before
+``su`` runs, so a path containing a double quote ended the wrapper and the rest
+was parsed as shell by root on the evidence device.
+"""
+
+from __future__ import annotations
+
+import shlex
+
+import pytest
+
+from dfs.core.shell import (
+    shell_quote,
+    su_argv,
+    su_copy_command,
+    su_cp_command,
+    su_remove_command,
+    su_shell,
+)
+
+HOSTILE = 'evidence/with"quote/$(id)'
+
+
+def _outer_shell(argv: list[str]) -> list[str]:
+    """What the device shell parses before it invokes ``su``."""
+    return shlex.split(argv[0])
+
+
+def test_a_copy_survives_a_double_quote_and_command_substitution() -> None:
+    command = su_cp_command(HOSTILE, "/sdcard/dfs-tmp")
+
+    outer = _outer_shell([command])
+    assert outer[:2] == ["su", "-c"]
+    # The redirect is a separate token; the point is that the hostile path is one
+    # argument, not that the command has no redirection.
+    assert shlex.split(outer[2])[:4] == ["cp", "--", HOSTILE, "/sdcard/dfs-tmp"]
+
+
+def test_the_cat_fallback_is_quoted_at_both_levels() -> None:
+    command = su_copy_command(HOSTILE, "/sdcard/dfs-tmp")
+
+    outer = _outer_shell([command])
+    inner = shlex.split(outer[2])
+
+    assert inner == [
+        "cp",
+        "--",
+        HOSTILE,
+        "/sdcard/dfs-tmp",
+        "2>/dev/null",
+        "||",
+        "cat",
+        HOSTILE,
+        ">",
+        "/sdcard/dfs-tmp",
+        "2>/dev/null",
+    ]
+
+
+def test_removal_and_argument_forms_stay_one_argument_each() -> None:
+    removal = shlex.split(_outer_shell([su_remove_command(HOSTILE)])[2])
+    assert removal[:3] == ["rm", "-f", HOSTILE]
+
+    script = shlex.split(_outer_shell([su_argv(["cp", HOSTILE, "/sdcard/x"])])[2])
+    assert script == ["cp", HOSTILE, "/sdcard/x"]
+
+
+def test_a_script_built_from_quoted_pieces_keeps_its_operators() -> None:
+    script = f'for p in {shell_quote(HOSTILE)}; do [ -f "$p" ] && echo "$p"; done'
+
+    outer = _outer_shell([su_shell(script)])
+
+    assert outer[0:2] == ["su", "-c"]
+    assert outer[2] == script
+
+
+def test_one_quote_helper_serves_every_call_site() -> None:
+    from dfs.modules.credentials import _passkey_exports
+    from dfs.modules.extraction import _browser_common, messaging
+    from dfs.modules.extraction.browser import _sh_quote as browser_quote
+
+    assert _passkey_exports.sh_quote is shell_quote
+    assert _browser_common._sh_quote is shell_quote
+    assert browser_quote is shell_quote
+    assert not hasattr(messaging, "_sh_quote")
+
+
+@pytest.mark.parametrize("value", ["plain", "with space", "a'b", 'a"b', "$(id)", "a\nb"])
+def test_quoting_round_trips_through_one_shell_parse(value: str) -> None:
+    assert shlex.split(shell_quote(value)) == [value]

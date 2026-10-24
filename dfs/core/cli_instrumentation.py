@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import asdict
 from typing import Any
@@ -26,6 +27,19 @@ def _safe_value(value: Any) -> Any:
     return type(value).__name__
 
 
+#: Click parameter names whose values must never be recorded. The value still
+#: reaches the command; only the log line and the crash report see ``***``.
+_SECRET_PARAM_RE = re.compile(r"password|passwd|token|secret|api[_-]?key|\bkey\b", re.IGNORECASE)
+
+
+def _redact_params(params: dict[str, Any]) -> dict[str, Any]:
+    """Return *params* with secret-bearing values replaced by ``***``."""
+    return {
+        key: ("***" if _SECRET_PARAM_RE.search(key) else _safe_value(value))
+        for key, value in params.items()
+    }
+
+
 def _device_hint(params: dict[str, Any]) -> str | None:
     for key in ("serial", "device_id"):
         value = params.get(key)
@@ -41,7 +55,7 @@ class DfsCommand(click.Command):
 
         log = get_logger()
         start = time.perf_counter()
-        params = {k: _safe_value(v) for k, v in (ctx.params or {}).items()}
+        params = _redact_params(ctx.params or {})
         log.info("cli_start", command=ctx.command_path, params=params)
         try:
             out = super().invoke(ctx)

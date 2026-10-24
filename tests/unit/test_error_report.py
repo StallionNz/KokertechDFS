@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import click
 import pytest
+from click.testing import CliRunner
 
 from dfs.core.error_report import ErrorReport, capture, format_report
 from dfs.core.errors import DfsErrorCode
@@ -20,6 +22,41 @@ from dfs.core.exceptions import (
     ReportingError,
     RuntimeInstrumentationError,
 )
+
+
+def test_secret_options_are_redacted_before_they_are_recorded(monkeypatch) -> None:
+    """``--token`` and ``--password`` must not reach the log or the crash report."""
+    from dfs.core import cli_instrumentation as ci
+
+    @click.command(cls=ci.DfsCommand)
+    @click.option("--token")
+    @click.option("--password")
+    @click.option("--case-id")
+    def failing_command(token: str, password: str, case_id: str) -> None:
+        raise RuntimeError("network down")
+
+    recorded: dict[str, object] = {}
+    original = ci._redact_params
+
+    def spy(params: dict[str, object]) -> dict[str, object]:
+        redacted = original(params)
+        recorded.update(redacted)
+        return redacted
+
+    monkeypatch.setattr(ci, "_redact_params", spy)
+
+    result = CliRunner().invoke(
+        failing_command,
+        ["--token", "s3cr3t-token", "--password", "pw-value", "--case-id", "C"],
+    )
+
+    assert result.exit_code != 0
+    assert recorded["token"] == "***"
+    assert recorded["password"] == "***"
+    assert recorded["case_id"] == "C"
+    assert "s3cr3t-token" not in str(recorded)
+    assert "pw-value" not in str(recorded)
+
 
 # ---------------------------------------------------------------------------
 # DfsError subclass default error codes

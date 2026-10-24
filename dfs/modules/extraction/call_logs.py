@@ -57,20 +57,20 @@ def extract_call_logs(devices: DeviceManager, serial: str, limit: int = 200) -> 
     if limit <= 0:
         raise ValueError("limit must be > 0")
     if not devices.has_root(serial):
-        # Unrooted fallback: query the call log content provider over adb.
+        # Unrooted fallback: query the call log content provider over adb. A
+        # failed query raises from ``provider_call_log_rows``; an empty answer is
+        # an empty log and is returned as such.
         rows = provider_call_log_rows(devices, serial, limit)
-        if rows:
-            return [
-                CallLogEntry(
-                    number=row["number"],
-                    date_ms=row["date_ms"],
-                    duration_s=row["duration_s"],
-                    call_type=row["call_type"],
-                    cached_name=row["cached_name"],
-                )
-                for row in rows
-            ]
-        raise DeviceError("Root required to access call log data")
+        return [
+            CallLogEntry(
+                number=row["number"],
+                date_ms=row["date_ms"],
+                duration_s=row["duration_s"],
+                call_type=row["call_type"],
+                cached_name=row["cached_name"],
+            )
+            for row in rows
+        ]
 
     candidates = [
         "/data/data/com.android.providers.contacts/databases/calllog.db",

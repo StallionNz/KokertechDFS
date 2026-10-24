@@ -5,6 +5,7 @@ import hashlib
 import json
 import pathlib
 import re
+from collections.abc import Iterable
 from typing import Any
 
 from dfs.core.acquisition import AcquisitionLog
@@ -21,6 +22,7 @@ __all__ = [
     "Bip39MnemonicMatch",
     "WalletAddress",
     "WalletLookup",
+    "WalletTransactions",
     "Web3KeystoreMatch",
     "detect_bip39_phrases",
     "detect_web3_keystores",
@@ -47,6 +49,35 @@ class WalletLookup:
     balance: int | None
     tx_count: int | None
     raw: dict[str, Any]
+    #: ``ok`` (the provider answered with data), ``empty`` (it answered with
+    #: nothing) or ``failed`` (the request raised, or the kind is unsupported).
+    #: Without a status a timeout and a genuine zero balance are one object.
+    status: str = "unknown"
+    error: str | None = None
+
+
+class WalletTransactions(list[dict[str, Any]]):
+    """Transactions for one address, plus how the read went.
+
+    A ``list`` subclass rather than a wrapper because the TUI result payload is
+    a JSON list and its callers iterate it directly. ``status`` is what a bare
+    list could not carry: an empty result from a failed request and an address
+    with no transactions are the same ``[]``.
+    """
+
+    status: str
+    error: str | None
+
+    def __init__(
+        self,
+        transactions: Iterable[dict[str, Any]] = (),
+        *,
+        status: str = "ok",
+        error: str | None = None,
+    ) -> None:
+        super().__init__(transactions)
+        self.status = status
+        self.error = error
 
 
 @dataclasses.dataclass(frozen=True)
@@ -440,24 +471,45 @@ def lookup_wallet_address(address: str, kind: str) -> WalletLookup:
     a = address.strip()
     k = kind.lower().strip()
     if k not in {"btc", "eth", "ltc", "doge"}:
-        return WalletLookup(address=a, kind=k, balance=None, tx_count=None, raw={})
+        return WalletLookup(
+            address=a,
+            kind=k,
+            balance=None,
+            tx_count=None,
+            raw={},
+            status="failed",
+            error=f"unsupported kind {k!r}",
+        )
     try:
         url = f"https://api.blockcypher.com/v1/{k}/main/addrs/{a}/balance"
         raw = http_get_json(
             url, timeout_s=20.0, max_attempts=4, cache_ttl_s=10 * 60, rate_limit_per_s=1.0
         )
-        balance = raw.get("final_balance")
-        tx_count = raw.get("n_tx")
+        payload = raw if isinstance(raw, dict) else {}
+        balance = payload.get("final_balance")
+        tx_count = payload.get("n_tx")
+        # A provider answer that carries neither number is not a balance of
+        # zero: say so, so a report cannot present it as an unfunded address.
+        status = "ok" if (balance is not None or tx_count is not None) else "empty"
         return WalletLookup(
             address=a,
             kind=k,
             balance=int(balance) if balance is not None else None,
             tx_count=int(tx_count) if tx_count is not None else None,
             raw=raw if isinstance(raw, dict) else {"raw": raw},
+            status=status,
         )
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 — any transport or parse error is a failed read
         log.warning("wallet_lookup_failed", exc_info=True, kind=k, address=a)
-        return WalletLookup(address=a, kind=k, balance=None, tx_count=None, raw={})
+        return WalletLookup(
+            address=a,
+            kind=k,
+            balance=None,
+            tx_count=None,
+            raw={},
+            status="failed",
+            error=f"{type(exc).__name__}: {exc}",
+        )
 
 
 def enrich_wallet_addresses(addrs: list[WalletAddress]) -> list[dict[str, Any]]:
@@ -475,11 +527,11 @@ def enrich_wallet_addresses(addrs: list[WalletAddress]) -> list[dict[str, Any]]:
     return out
 
 
-def list_wallet_transactions(address: str, kind: str, *, limit: int = 50) -> list[dict[str, Any]]:
+def list_wallet_transactions(address: str, kind: str, *, limit: int = 50) -> WalletTransactions:
     a = address.strip()
     k = kind.lower().strip()
     if k not in {"btc", "eth", "ltc", "doge"}:
-        return []
+        return WalletTransactions(status="failed", error=f"unsupported kind {k!r}")
     try:
         url = f"https://api.blockcypher.com/v1/{k}/main/addrs/{a}"
         raw = http_get_json(
@@ -487,8 +539,8 @@ def list_wallet_transactions(address: str, kind: str, *, limit: int = 50) -> lis
         )
         txrefs = raw.get("txrefs") if isinstance(raw, dict) else None
         if not isinstance(txrefs, list):
-            return []
-        out: list[dict[str, Any]] = []
+            return WalletTransactions(status="failed", error="response carried no txrefs list")
+        out = WalletTransactions()
         for tx in txrefs[: max(1, int(limit))]:
             if not isinstance(tx, dict):
                 continue
@@ -501,7 +553,8 @@ def list_wallet_transactions(address: str, kind: str, *, limit: int = 50) -> lis
                     "double_spend": tx.get("double_spend"),
                 }
             )
+        out.status = "ok" if out else "empty"
         return out
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 — any transport or parse error is a failed read
         log.warning("wallet_transactions_failed", exc_info=True, kind=k, address=a)
-        return []
+        return WalletTransactions(status="failed", error=f"{type(exc).__name__}: {exc}")

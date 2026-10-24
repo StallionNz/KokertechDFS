@@ -54,10 +54,11 @@ def analyze_sqlite(
 ) -> SqliteAnalysis:
     con = open_evidence_db(path)
     con.row_factory = sqlite3.Row
+    table_limit = max(0, int(max_tables))
     try:
         rows = con.execute(
             "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name LIMIT ?",
-            (max_tables * 4,),
+            (max(table_limit, 1) * 4,),
         ).fetchall()
         objects = [
             DatabaseObject(
@@ -69,10 +70,17 @@ def analyze_sqlite(
             for row in rows
             if row[1]
         ]
+        # The object read is capped, so the table count cannot come from the
+        # rows in hand: a 500-table database used to report ``table_count: 200``
+        # with no way to tell the other 300 from tables that do not exist.
+        table_objects = [item for item in objects if item.object_type == "table"]
+        known_tables = _safe_scalar(
+            con,
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+        )
+        total_tables = known_tables if known_tables is not None else len(table_objects)
         tables: list[TableInfo] = []
-        for item in objects:
-            if item.object_type != "table":
-                continue
+        for item in table_objects[:table_limit]:
             columns = _columns_for_table(con, item.name)
             tables.append(
                 TableInfo(
@@ -107,6 +115,8 @@ def analyze_sqlite(
                     ],
                 )
             )
+        hidden_count = max(total_tables - len(tables), 0)
+        truncated = hidden_count > 0
         wal_path = pathlib.Path(str(path) + "-wal")
         journal_path = pathlib.Path(str(path) + "-journal")
         return SqliteAnalysis(
@@ -126,6 +136,8 @@ def analyze_sqlite(
             },
             summary={
                 "table_count": len(tables),
+                "truncated": truncated,
+                "hidden_count": hidden_count,
                 "object_count": len(objects),
                 "index_count": sum(1 for obj in objects if obj.object_type == "index"),
                 "view_count": sum(1 for obj in objects if obj.object_type == "view"),

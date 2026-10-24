@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QThread, Signal
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QCloseEvent, QFont
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -136,6 +136,7 @@ class _TriageWorker(QThread):
             "case_id": self._case_id,
             "timestamp": datetime.now(UTC).isoformat(),
             "stages": {},
+            "cancelled": False,
         }
 
         total = len(self._stages)
@@ -149,6 +150,12 @@ class _TriageWorker(QThread):
             self.logEmitted.emit("info", f"Executing [{stage.action_id}] for {self._serial}...")
 
             params = stage.params_factory(self._serial, self._case_id, self._case_dir)
+            # Checked again immediately before the engine call: a cancel that
+            # arrives while the previous stage was finishing must not touch the
+            # device one more time.
+            if self._is_cancelled:
+                self.logEmitted.emit("warning", "Triage pipeline cancelled by operator.")
+                break
             try:
                 result = self._callback(stage.action_id, params)
             except Exception as exc:
@@ -171,6 +178,7 @@ class _TriageWorker(QThread):
             self.stageCompleted.emit(stage.id, ok, result)
             self.progressChanged.emit(idx, total)
 
+        consolidated["cancelled"] = self._is_cancelled
         self.allCompleted.emit(consolidated)
 
 
@@ -193,6 +201,11 @@ class TriageWizardDialog(FadeInDialogMixin, QDialog):
         self._case_dir = case_dir
         self._worker: _TriageWorker | None = None
         self._consolidated_result: dict[str, Any] | None = None
+        # The verdict has to come from the stages that actually ran, not from
+        # the fact that the loop reached its end.
+        self._selected_stage_ids: set[str] = set()
+        self._stage_outcomes: dict[str, bool] = {}
+        self._cancelled = False
 
         self.setWindowTitle(f"Rapid Forensic Triage — {device_serial}")
         self.setModal(True)
@@ -305,6 +318,10 @@ class TriageWizardDialog(FadeInDialogMixin, QDialog):
             self._status_label.setText("No triage stages selected.")
             return
 
+        self._selected_stage_ids = {stage.id for stage in selected_stages}
+        self._stage_outcomes = {}
+        self._cancelled = False
+
         self._start_btn.setEnabled(False)
         for cb in self._stage_checkboxes.values():
             cb.setEnabled(False)
@@ -338,31 +355,105 @@ class TriageWizardDialog(FadeInDialogMixin, QDialog):
         self._status_label.setText(f"Running: {label}...")
 
     def _on_stage_completed(self, stage_id: str, ok: bool, result: dict[str, Any]) -> None:
-        pass
+        self._stage_outcomes[stage_id] = ok
 
     def _append_log(self, level: str, text: str) -> None:
         timestamp = datetime.now(UTC).strftime("%H:%M:%S")
         self._log_terminal.appendPlainText(f"[{timestamp}] [{level.upper()}] {text}")
 
+    def _set_status(self, text: str, colour: str) -> None:
+        self._status_label.setText(text)
+        self._status_label.setStyleSheet(f"color: {colour}; font-weight: bold;")
+
+    def _outcome(self, results: dict[str, Any]) -> tuple[str, str]:
+        """Return (status text, colour) from the stages that actually ran."""
+        stages = results.get("stages") or {
+            stage_id: {"ok": ok} for stage_id, ok in self._stage_outcomes.items()
+        }
+        selected = [stage for stage in TRIAGE_STAGES if stage.id in self._selected_stage_ids] or [
+            stage for stage in TRIAGE_STAGES if stage.id in stages
+        ]
+        total = len(selected)
+        failed = [
+            stage.label
+            for stage in selected
+            if stage.id in stages and not stages[stage.id].get("ok")
+        ]
+        unreached = [stage.label for stage in selected if stage.id not in stages]
+        succeeded = sum(1 for stage in selected if stages.get(stage.id, {}).get("ok"))
+
+        if results.get("cancelled") or self._cancelled:
+            return (
+                f"⚠️ Triage cancelled — {succeeded} of {total} stage(s) completed before it stopped.",
+                COLORS["warning"],
+            )
+        if not failed and not unreached:
+            return ("✅ Rapid triage completed.", COLORS["success"])
+        if succeeded == 0:
+            return (
+                "❌ Rapid triage failed — none of the selected stages completed: "
+                + ", ".join(failed + unreached),
+                COLORS["error"],
+            )
+        parts = failed + ([f"did not run: {', '.join(unreached)}"] if unreached else [])
+        return (
+            f"⚠️ Triage completed with issues — {len(failed)} of {total} stage(s) failed: "
+            + ", ".join(parts),
+            COLORS["warning"],
+        )
+
     def _on_all_completed(self, results: dict[str, Any]) -> None:
         self._consolidated_result = results
         self._progress_bar.setValue(100)
-        self._status_label.setText("✅ Rapid triage completed.")
-        self._status_label.setStyleSheet(f"color: {COLORS['success']}; font-weight: bold;")
+        text, colour = self._outcome(results)
+        self._set_status(text, colour)
         self._start_btn.setText("Restart Triage")
         self._start_btn.setEnabled(True)
         self._export_btn.setEnabled(True)
         for cb in self._stage_checkboxes.values():
             cb.setEnabled(True)
 
-        # Auto-save to case dir if available
+        if results.get("cancelled") or self._cancelled:
+            self._append_log("WARNING", "Triage was cancelled; no summary was written.")
+            return
         if self._case_dir:
-            out_file = Path(self._case_dir) / f"triage_summary_{self._serial}.json"
-            try:
-                out_file.write_text(json.dumps(results, indent=2), encoding="utf-8")
-                self._append_log("INFO", f"Auto-saved triage report to case: {out_file.name}")
-            except OSError as exc:
-                self._append_log("WARNING", f"Failed to auto-save to case directory: {exc}")
+            self._write_summary(results, Path(self._case_dir))
+
+    def _write_summary(self, results: dict[str, Any], case_dir: Path) -> None:
+        """Write the triage summary into the case and register it as an artifact."""
+        out_file = case_dir / f"triage_summary_{self._serial}.json"
+        try:
+            out_file.write_text(json.dumps(results, indent=2, default=str), encoding="utf-8")
+        except OSError as exc:
+            self._append_log("WARNING", f"Failed to auto-save to case directory: {exc}")
+            return
+
+        try:
+            from dfs.core._case_artifacts import register_case_artifact
+
+            artifact = register_case_artifact(
+                case_dir=case_dir,
+                path=out_file,
+                category="triage-summary",
+                source_command="gui.triage",
+                device_serial=self._serial,
+                metadata={
+                    "case_id": self._case_id,
+                    "stage_count": len(results.get("stages") or {}),
+                    "outcome": self._status_label.text(),
+                },
+                description=f"Rapid triage summary for {self._serial}",
+            )
+        except Exception as exc:  # noqa: BLE001 — a registration failure is reported, not raised
+            self._append_log(
+                "WARNING",
+                f"Saved {out_file.name} but could not register it in the case: {exc}",
+            )
+            return
+        self._append_log(
+            "INFO",
+            f"Auto-saved and registered triage report in the case: {out_file.name} ({artifact.path})",
+        )
 
     def _export_triage_report(self) -> None:
         if not self._consolidated_result:
@@ -379,8 +470,25 @@ class TriageWizardDialog(FadeInDialogMixin, QDialog):
             )
             self._append_log("INFO", f"Exported triage report to {save_path}")
 
+    def _stop_worker(self) -> None:
+        """Cancel a running pipeline and wait for it to stop touching the device."""
+        self._cancelled = True
+        worker = self._worker
+        if worker is not None and worker.isRunning():
+            worker.cancel()
+            worker.wait(5000)
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 — Qt naming
+        # The title-bar X used to bypass the Close button entirely, leaving the
+        # acquisition running against the device after the examiner left.
+        self._stop_worker()
+        super().closeEvent(event)
+
+    def reject(self) -> None:
+        # Escape and programmatic rejects follow the same path as Close.
+        self._stop_worker()
+        super().reject()
+
     def _on_close_clicked(self) -> None:
-        if self._worker and self._worker.isRunning():
-            self._worker.cancel()
-            self._worker.wait(1500)
+        self._stop_worker()
         self.accept()

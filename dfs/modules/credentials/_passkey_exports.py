@@ -7,7 +7,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from dfs.core.acquisition import AcquisitionLog
+from dfs.core.shell import shell_quote
 from dfs.core.sqlite_io import open_evidence_db, quote_identifier
+
+#: Kept as a module attribute for the callers that import it by this name; the
+#: one implementation is in :mod:`dfs.core.shell`.
+sh_quote = shell_quote
 
 TARGETED_PASSKEY_PATHS: tuple[str, ...] = (
     "/data/data/com.google.android.gms/databases/fido_credential.db",
@@ -20,10 +25,6 @@ TARGETED_PASSKEY_PATHS: tuple[str, ...] = (
     "/data/data/com.brave.browser/app_chrome/Default/Web Data",
     "/data/data/com.microsoft.emmx/app_chrome/Default/Web Data",
 )
-
-
-def sh_quote(value: str) -> str:
-    return "'" + value.replace("'", "'\"'\"'") + "'"
 
 
 def safe_passkey_filename(remote_path: str) -> str:

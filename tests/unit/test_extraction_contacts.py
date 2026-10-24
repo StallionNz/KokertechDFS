@@ -23,3 +23,21 @@ def test_parse_contacts2_db_with_phone_join(tmp_path: pathlib.Path) -> None:
     contacts = _parse_contacts2_db(db, limit=10)
     assert contacts[0].display_name == "Alice"
     assert contacts[0].number == "+111"
+    assert contacts[0].missing_columns == ()
+
+
+def test_the_name_only_fallback_says_the_number_was_not_read(tmp_path: pathlib.Path) -> None:
+    """Names without a phone join must not look like contacts with no number."""
+    db = tmp_path / "contacts2-no-data.db"
+    con = sqlite3.connect(str(db))
+    try:
+        con.execute("CREATE TABLE contacts (_id INTEGER, display_name TEXT)")
+        con.execute("INSERT INTO contacts VALUES (1, 'Alice')")
+        con.commit()
+    finally:
+        con.close()
+
+    contacts = _parse_contacts2_db(db, limit=10)
+
+    assert contacts[0].number is None
+    assert contacts[0].missing_columns == ("number",)

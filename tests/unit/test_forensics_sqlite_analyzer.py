@@ -135,3 +135,40 @@ def test_a_wal_without_its_shm_is_still_read_and_creates_nothing(
     assert next(t for t in analysis.tables if t.name == "messages").row_count == 50
     assert sha256_file(evidence) == before
     assert sorted(path.name for path in evidence.parent.iterdir()) == recorded
+
+
+def _database_with_tables(path: pathlib.Path, count: int) -> pathlib.Path:
+    con = sqlite3.connect(str(path))
+    try:
+        for index in range(count):
+            con.execute(f"CREATE TABLE t{index} (id INTEGER)")
+        con.commit()
+    finally:
+        con.close()
+    return path
+
+
+def test_a_capped_table_list_reports_truncated(tmp_path: pathlib.Path) -> None:
+    """A 205-table database must not read as a 200-table one.
+
+    The read is capped with ``LIMIT max_tables * 4`` and the summary reported
+    ``table_count: len(tables)``, so everything past the cap was
+    indistinguishable from a table that does not exist.
+    """
+    db = _database_with_tables(tmp_path / "many.db", 205)
+
+    analysis = analyze_sqlite(db, max_tables=200)
+
+    assert len(analysis.tables) == 200
+    assert analysis.summary["truncated"] is True
+    assert analysis.summary["hidden_count"] == 5
+
+
+def test_a_small_database_is_not_reported_as_truncated(tmp_path: pathlib.Path) -> None:
+    db = _database_with_tables(tmp_path / "small.db", 3)
+
+    analysis = analyze_sqlite(db)
+
+    assert analysis.summary["truncated"] is False
+    assert analysis.summary["hidden_count"] == 0
+    assert analysis.summary["table_count"] == 3

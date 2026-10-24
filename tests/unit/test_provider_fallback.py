@@ -9,6 +9,9 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
+from dfs.core.exceptions import DeviceError
 from dfs.modules.extraction import _provider_query as pq
 from dfs.modules.extraction.call_logs import CallLogEntry, extract_call_logs
 from dfs.modules.extraction.contacts import Contact, extract_contacts
@@ -18,9 +21,12 @@ from dfs.modules.extraction.sms import SmsMessage, extract_sms
 class _FakeDevices:
     """DeviceManager stand-in returning canned shell output per command."""
 
-    def __init__(self, output_by_uri: dict[str, str], *, root: bool = False) -> None:
+    def __init__(
+        self, output_by_uri: dict[str, str], *, root: bool = False, fail: bool = False
+    ) -> None:
         self._outputs = output_by_uri
         self._root = root
+        self._fail = fail
         self.commands: list[str] = []
 
     def has_root(self, serial: str) -> bool:
@@ -28,6 +34,8 @@ class _FakeDevices:
 
     def shell(self, serial: str, command: str, timeout_s: float = 30.0, **_kw: Any) -> str:
         self.commands.append(command)
+        if self._fail:
+            raise RuntimeError("content: permission denied")
         for uri, out in self._outputs.items():
             if uri in command:
                 return out
@@ -129,14 +137,39 @@ def test_extract_contacts_joins_names_via_raw_contacts() -> None:
     assert rows == [Contact(display_name="Alice", number="+64222222222", contact_id=42)]
 
 
-def test_extract_sms_raises_when_provider_is_empty_and_no_root() -> None:
-    from dfs.core.exceptions import DeviceError
+def test_provider_query_result_separates_an_empty_answer_from_a_failed_query() -> None:
+    """An empty inbox and an unreadable provider are different facts."""
+    empty = pq.provider_query_result(_FakeDevices({}), "SER", "content://sms", ["address"], 10)
+    failed = pq.provider_query_result(
+        _FakeDevices({}, fail=True), "SER", "content://sms", ["address"], 10
+    )
 
-    devices = _FakeDevices({})
+    assert empty.failed is False
+    assert empty.rows == []
+    assert failed.failed is True
+    assert "permission denied" in (failed.error or "")
 
-    try:
-        extract_sms(devices, "SER", limit=10)  # type: ignore[arg-type]
-    except DeviceError as exc:
-        assert "Root required" in str(exc)
-    else:  # pragma: no cover - the call must raise
-        raise AssertionError("expected DeviceError when provider yields nothing")
+
+def test_extract_sms_returns_empty_when_the_provider_answered_with_no_rows() -> None:
+    """An unrooted device with an empty inbox is not a missing root."""
+    rows = extract_sms(_FakeDevices({}), "SER", limit=10)  # type: ignore[arg-type]
+
+    assert rows == []
+
+
+def test_extract_call_logs_returns_empty_when_the_provider_answered_with_no_rows() -> None:
+    rows = extract_call_logs(_FakeDevices({}), "SER", limit=10)  # type: ignore[arg-type]
+
+    assert rows == []
+
+
+def test_extract_contacts_returns_empty_when_the_provider_answered_with_no_rows() -> None:
+    rows = extract_contacts(_FakeDevices({}), "SER", limit=10)  # type: ignore[arg-type]
+
+    assert rows == []
+
+
+def test_extract_sms_reports_a_failed_provider_query() -> None:
+    """A refused query must not be reported as an empty inbox."""
+    with pytest.raises(DeviceError, match="content provider"):
+        extract_sms(_FakeDevices({}, fail=True), "SER", limit=10)  # type: ignore[arg-type]

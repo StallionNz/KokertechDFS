@@ -136,7 +136,7 @@ def test_a_clean_pull_copies_pulls_and_removes_exactly_once(tmp_path: pathlib.Pa
         limit=10,
     )
 
-    assert len([c for c in devices.shell_cmds if '"cp ' in c]) == 1
+    assert len([c for c in devices.shell_cmds if "cp -- " in c]) == 1
     assert devices.pull_count == 1
     assert len([c for c in devices.shell_cmds if "rm -f" in c]) == 1
     assert rows[0].acquisition_errors == []
