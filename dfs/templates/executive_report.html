@@ -435,18 +435,29 @@
         <!-- Forensic Integrity Seal Widget -->
         {% set modified_cnt = integrity.get('summary', {}).get('modified_count', 0) if integrity else 0 %}
         {% set missing_cnt = integrity.get('summary', {}).get('missing_count', 0) if integrity else 0 %}
-        {% set is_tampered = (modified_cnt > 0 or missing_cnt > 0) %}
+        {#- The seal renders the custody verdict, so the heading names the chain and
+            nothing wider: "Forensic Chain Integrity Verified" read as a verdict on
+            the case while the chain tab beside it can print `Case record: invalid`.
+            When there is nothing to check, it says that instead of saying verified. -#}
+        {% set has_integrity = integrity is defined and integrity is not none %}
+        {% set custody_verdict = (integrity.get('summary', {}).get('custody_chain_status') or 'unknown') if has_integrity else 'unknown' %}
         
-        <div class="integrity-seal {% if is_tampered %}tampered{% endif %}" id="integrity-seal-widget">
-          <div class="seal-icon">{% if is_tampered %}⚠️{% else %}🛡️{% endif %}</div>
+        <div class="integrity-seal {% if custody_verdict in ('invalid', 'unverified') %}tampered{% elif custody_verdict in ('empty', 'unknown') %}muted{% endif %}" id="integrity-seal-widget">
+          <div class="seal-icon">{% if custody_verdict == 'verified' %}🛡️{% elif custody_verdict in ('invalid', 'unverified') %}⚠️{% elif custody_verdict == 'empty' %}➖{% else %}❔{% endif %}</div>
           <div class="seal-details">
-            <h3>{% if is_tampered %}Forensic Evidence Tampered / Incomplete{% else %}Forensic Chain Integrity Verified{% endif %}</h3>
+            <h3>{% if custody_verdict == 'verified' %}Chain of Custody Verified{% elif custody_verdict == 'invalid' %}Chain of Custody Invalid{% elif custody_verdict == 'unverified' %}Chain of Custody Unverified{% elif custody_verdict == 'empty' %}No Chain of Custody to Verify{% else %}Chain of Custody Not Verified{% endif %}</h3>
             <p>
               Status: 
-              {% if is_tampered %}
-              <strong style="color: #ef4444;">ALERT: Evidence modifications or missing files detected!</strong>
-              {% else %}
+              {% if custody_verdict == 'verified' %}
               <strong style="color: #10b981;">ALL CLEAR: Integrity checks match original cryptographic signatures.</strong>
+              {% elif custody_verdict == 'invalid' %}
+              <strong style="color: #ef4444;">ALERT: Artifact drift or unreadable evidence detected!</strong>
+              {% elif custody_verdict == 'unverified' %}
+              <strong style="color: #ef4444;">ALERT: One or more artifacts are missing or sit outside the case, so the chain cannot be completed.</strong>
+              {% elif custody_verdict == 'empty' %}
+              <strong style="color: #94a3b8;">Nothing to verify: no artifacts are registered in this case.</strong>
+              {% else %}
+              <strong style="color: #94a3b8;">No integrity report was produced, so the custody chain was not checked.</strong>
               {% endif %}
             </p>
             {% if integrity and integrity.get('advisory') %}

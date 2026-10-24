@@ -204,13 +204,15 @@
             "Forensic Cryptographic Integrity Verified", which a reader takes as a
             verdict on the case — while the case-level verdicts are the badges below,
             and can say `Case record: invalid`. Name only what was hashed, and say so
-            when there was nothing to hash. -#}
+            when there was nothing to hash. The pictogram follows the heading: a
+            shield is a verification claim, so an empty or unchecked seal shows a
+            neutral mark instead. -#}
         {% set has_integrity = integrity is defined and integrity is not none %}
         {% set artifact_cnt = integrity.get('summary', {}).get('artifact_count', 0) if has_integrity else 0 %}
         {% set is_empty = (has_integrity and not is_tampered and artifact_cnt == 0) %}
         
-        <div class="integrity-seal {% if is_tampered %}tampered{% endif %}">
-          <div class="seal-icon">{% if is_tampered %}⚠️{% else %}🛡️{% endif %}</div>
+        <div class="integrity-seal {% if is_tampered %}tampered{% elif not has_integrity or is_empty %}muted{% endif %}">
+          <div class="seal-icon">{% if not has_integrity %}❔{% elif is_tampered %}⚠️{% elif is_empty %}➖{% else %}🛡️{% endif %}</div>
           <div class="seal-details">
             <h3>{% if not has_integrity %}Artifact Hashes Not Verified{% elif is_tampered %}Artifact Hash Mismatch{% elif is_empty %}No Artifact Hashes to Verify{% else %}Artifact Hashes Verified{% endif %}</h3>
             <p>

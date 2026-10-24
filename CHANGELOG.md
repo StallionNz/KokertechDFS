@@ -36,6 +36,24 @@ completes (see `conductor/workflow.md`).
   four tests in `tests/unit/test_record_verdict_surfaces.py` and checked end to
   end through `dfs report generate`.
 
+- **The executive report's seal names the custody chain.** Its heading read
+  "Forensic Chain Integrity Verified" ("Forensic Evidence Tampered / Incomplete"
+  on drift), which is a verdict on the whole case, while the evidence-chain tab
+  beside it can print `Case record: invalid`. The seal renders the custody
+  verdict, so the heading now claims only that: `Chain of Custody Verified`,
+  `Chain of Custody Invalid`, `Chain of Custody Unverified`, `No Chain of
+  Custody to Verify` for an empty inventory, and `Chain of Custody Not Verified`
+  when no integrity report was produced. The sentence under it follows the same
+  states instead of printing "ALL CLEAR" over an empty case, and the case-level
+  verdicts stay on the chain tab's badges. Pinned by six tests in
+  `tests/unit/test_record_verdict_surfaces.py`.
+
+- **The technical seal's icon matches its state.** Under "No Artifact Hashes to
+  Verify" and "Artifact Hashes Not Verified" the seal still drew a green,
+  pulsing 🛡️. An empty or unchecked seal now shows a neutral ➖ or ❔ on a muted,
+  non-animating seal; the shield stays for a real hash match and the warning sign
+  for a mismatch. Pinned by three tests in `tests/unit/test_record_verdict_surfaces.py`.
+
 - **A bundle export tells the operator where the zip is.**
   `kokertechdfs.exports.export_case_bundle` promises "the engine's outcome dict
   with an additional `output` key for the GUI" and returned the engine's dict

@@ -180,3 +180,106 @@ def test_the_technical_report_carries_both_verdicts(tmp_path: Path) -> None:
     assert "Chain of custody: verified" in html
     assert "Case record: invalid" in html
     assert 'class="badge critical">Case record: invalid' in html
+
+
+def test_the_technical_seal_keeps_the_shield_when_the_hashes_matched(tmp_path: Path) -> None:
+    case_dir = _case_with_artifact(tmp_path)
+
+    html = _technical_html(case_integrity_report(case_dir))
+
+    assert "🛡️" in html
+    assert "integrity-seal muted" not in html
+
+
+def test_the_technical_seal_shows_no_shield_when_nothing_was_hashed() -> None:
+    """The pictogram is a claim too, so it has to follow the heading.
+
+    With the heading narrowed to "No Artifact Hashes to Verify", the shield beside
+    it still read as protection over an inventory that holds nothing.
+    """
+    html = _technical_html({"summary": {"artifact_count": 0}})
+
+    assert "🛡️" not in html
+    assert '<div class="seal-icon">➖</div>' in html
+    assert "integrity-seal muted" in html
+
+
+def test_the_technical_seal_shows_no_shield_without_an_integrity_report() -> None:
+    html = _technical_html(None)
+
+    assert "🛡️" not in html
+    assert '<div class="seal-icon">❔</div>' in html
+    assert "integrity-seal muted" in html
+
+
+def _executive_html(integrity: dict | None, inventory: list[dict] | None = None) -> str:
+    template = (
+        pathlib.Path(__file__).resolve().parents[2] / "dfs" / "templates" / "executive_report.html"
+    )
+    return render_html_report(
+        template,
+        {
+            "case_id": "CASE-SEAL",
+            "report_metrics": {},
+            "artifacts": [],
+            "evidence_inventory": inventory or [],
+            "integrity": integrity,
+        },
+    )
+
+
+def test_the_executive_seal_names_the_custody_chain(tmp_path: Path) -> None:
+    """The seal renders the custody verdict, so its heading may only claim that.
+
+    "Forensic Chain Integrity Verified" read as a verdict on the whole case while
+    the chain tab beside it can print `Case record: invalid`.
+    """
+    case_dir = _case_with_artifact(tmp_path)
+    _break_the_trail(case_dir)
+
+    html = _executive_html(
+        case_integrity_report(case_dir),
+        inventory=[{"artifact_id": "art-1", "path": "evidence/capture.bin"}],
+    )
+
+    assert "Chain of Custody Verified" in html
+    assert "Forensic Chain Integrity Verified" not in html
+    # The case-level verdict keeps its own badge; the heading no longer overrides it.
+    assert "Case record: invalid" in html
+
+
+def test_a_modified_artifact_is_an_invalid_chain_not_a_case_verdict(tmp_path: Path) -> None:
+    case_dir = _case_with_artifact(tmp_path)
+    (case_dir / "evidence" / "capture.bin").write_bytes(b"changed after registration")
+
+    html = _executive_html(case_integrity_report(case_dir))
+
+    assert "Chain of Custody Invalid" in html
+    assert "Chain of Custody Verified" not in html
+    assert "Forensic Evidence Tampered / Incomplete" not in html
+
+
+def test_a_missing_artifact_is_an_unverified_chain(tmp_path: Path) -> None:
+    case_dir = _case_with_artifact(tmp_path)
+    (case_dir / "evidence" / "capture.bin").unlink()
+
+    html = _executive_html(case_integrity_report(case_dir))
+
+    assert "Chain of Custody Unverified" in html
+    assert "Chain of Custody Verified" not in html
+
+
+def test_an_empty_inventory_claims_no_custody_verification() -> None:
+    html = _executive_html({"summary": {"artifact_count": 0, "custody_chain_status": "empty"}})
+
+    assert "No Chain of Custody to Verify" in html
+    assert "Chain of Custody Verified" not in html
+    assert "ALL CLEAR" not in html
+
+
+def test_a_report_without_an_integrity_block_claims_no_custody_verdict() -> None:
+    html = _executive_html(None)
+
+    assert "Chain of Custody Not Verified" in html
+    assert "Chain of Custody Verified" not in html
+    assert "ALL CLEAR" not in html

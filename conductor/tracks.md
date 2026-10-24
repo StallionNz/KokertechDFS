@@ -74,9 +74,16 @@ offscreen, and their results are in the plan each track carries.
   subject — `Artifact Hashes Verified`, `Artifact Hash Mismatch`,
   `No Artifact Hashes to Verify` for an empty inventory, and `Artifact Hashes
   Not Verified` when no integrity report was produced — so the case-level
-  verdict lives only on the two badges. What remains: no human has judged any
-  of these renderings by eye; the strings above were read from the live
-  widgets and from a generated report.
+  verdict lives only on the two badges. The executive seal followed on
+  2026-10-25: it now reads `Chain of Custody Verified` / `Invalid` /
+  `Unverified`, `No Chain of Custody to Verify` for an empty inventory and
+  `Chain of Custody Not Verified` without an integrity report, instead of
+  claiming forensic verification for the case. The technical pictogram followed
+  with it — an empty or unchecked seal shows ➖/❔ on a muted seal rather than a
+  green 🛡️. What remains: no human has judged any of these renderings by eye;
+  the strings above were read from the live widgets and from a generated
+  report, and the empty states from reports generated for a case with no
+  artifacts.
 - **Rank 3** — the probe ran against mined text, not a capture file, so no busy
   capture has been read end to end.
 - **Rank 4** — the ceiling was proven on a synthetic 9,437,209-byte entry, not on

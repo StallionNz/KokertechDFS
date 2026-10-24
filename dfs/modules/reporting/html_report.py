@@ -265,6 +265,15 @@ h1 {
     color: #ef4444;
     animation: shake 0.5s infinite;
 }
+/* Nothing was checked, so the seal must not pulse a green all-clear. */
+.integrity-seal.muted {
+    background: linear-gradient(135deg, rgba(148, 163, 184, 0.08) 0%, rgba(71, 85, 105, 0.08) 100%);
+    border-color: rgba(148, 163, 184, 0.3);
+}
+.integrity-seal.muted .seal-icon {
+    color: #94a3b8;
+    animation: none;
+}
 .seal-details h3 {
     margin: 0 0 6px;
     color: #f8fafc;
