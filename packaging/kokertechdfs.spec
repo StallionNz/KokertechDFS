@@ -55,7 +55,15 @@ sys.path.insert(0, KOKERTECHDFS_DIR)
 # first command it runs (``dfs report generate`` was one). Read the table from
 # its single registration point -- ``dfs_headless_cli.main`` -- so a new group is
 # bundled without a second list to keep in step.
-from dfs_headless_cli.main import _LAZY_COMMANDS as _LAZY_CLI_COMMANDS
+try:
+    from dfs_headless_cli.main import _LAZY_COMMANDS as _LAZY_CLI_COMMANDS
+except ImportError as exc:  # pragma: no cover - runs only during a build
+    raise RuntimeError(
+        "cannot import dfs_headless_cli.main, which the frozen bundle needs: "
+        f"{exc}. Build from the project virtualenv with the engine installed: "
+        "`./.venv/Scripts/python.exe -m pip install -e .` (that install builds "
+        "dfs.dfs_core through maturin), or run `maturin develop` first."
+    ) from exc
 
 CLI_COMMAND_MODULES = sorted({entry.module for entry in _LAZY_CLI_COMMANDS.values()})
 
@@ -87,7 +95,7 @@ _clean_dist_spec = importlib.util.spec_from_file_location(
 )
 _clean_dist_mod = importlib.util.module_from_spec(_clean_dist_spec)
 _clean_dist_spec.loader.exec_module(_clean_dist_mod)
-_removed = _clean_dist_mod.clean_dist(KOKERTECHDFS_DIR)
+_removed = _clean_dist_mod.clean_dist(KOKERTECHDFS_DIR, outputs=('kokertechdfs',))
 print('clean-dist: removed ' + ', '.join(str(p) for p in _removed) if _removed else 'clean-dist: nothing to clean')
 
 # ---------------------------------------------------------------------------

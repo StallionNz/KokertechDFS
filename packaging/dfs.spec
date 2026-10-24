@@ -20,6 +20,17 @@ DOCS_DIR = os.path.join(KOKERTECHDFS_DIR, 'docs')
 sys.path.insert(0, ENGINE_DIR)
 sys.path.insert(0, KOKERTECHDFS_DIR)
 
+# The root CLI registers its command groups lazily, importing them through
+# ``importlib`` on first use, so static analysis cannot see them: a bundle built
+# without them answers ``--help`` and then dies with ModuleNotFoundError on the
+# first command it runs (``dfs report generate`` was one). Read the table from
+# its single registration point -- ``dfs_headless_cli.main`` -- so a new group is
+# bundled without a second list to keep in step. The sibling spec in this
+# directory gained the same block; both analyse ``scripts/freeze_cli_entry.py``.
+from dfs_headless_cli.main import _LAZY_COMMANDS as _LAZY_CLI_COMMANDS
+
+CLI_COMMAND_MODULES = sorted({entry.module for entry in _LAZY_CLI_COMMANDS.values()})
+
 # The GUI opens these from Help / F1, and the onboarding quickstart links to the
 # manual. A build that silently omits them ships a product whose help surfaces
 # are dead links, so refuse to build instead of dropping the datas entry.
@@ -90,6 +101,7 @@ core_hiddenimports = [
     'dfs_headless_cli.actions.registry',
     'dfs_headless_cli.tui_callback',
     'dfs.dfs_core',
+    *CLI_COMMAND_MODULES,
 ]
 
 a = Analysis(

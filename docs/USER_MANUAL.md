@@ -950,6 +950,23 @@ Traverses the workspace, recalculates SHA-256 hashes for all registered files, c
 dfs --cli report integrity --case-dir "/cases/CASE-2026-001"
 ```
 
+To gate a workflow on the verdict instead of reading a file, add `--check`. It
+writes nothing and registers nothing, prints `case record: <verdict>` and exits:
+
+```bash
+dfs --cli report integrity --case-dir "/cases/CASE-2026-001" --check
+```
+
+| Exit | Meaning |
+|---|---|
+| `0` | The case record is verified. |
+| `1` | The record is not verified and not tampered with — an empty inventory or an unknown verdict. |
+| `2` | The record is invalid: an artifact was modified or unreadable, or the audit trail does not verify. |
+
+On a non-zero exit the verdict goes to stderr, followed by `advisory: ...`
+naming what to investigate. Nothing is written and no artifact is registered, so
+the check can be run on a case that must not change.
+
 #### 5. Digitally Sign Forensic Deliverables
 Applies an HMAC-SHA256 digital signature to verify report authenticity:
 ```bash

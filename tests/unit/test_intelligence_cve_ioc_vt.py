@@ -125,7 +125,7 @@ def test_ioc_helpers_and_composites(monkeypatch) -> None:
     assert any(item.ioc == "combo-and" and "192.0.2.5" in item.evidence for item in out)
 
 
-def test_ioc_stix_and_taxii_fallback_paths(monkeypatch) -> None:
+def test_ioc_stix_and_taxii_reject_unparseable_bodies(monkeypatch) -> None:
     from dfs.modules.intelligence import ioc as ioc_mod
 
     monkeypatch.setattr(
@@ -135,8 +135,9 @@ def test_ioc_stix_and_taxii_fallback_paths(monkeypatch) -> None:
             b"raw indicator 192.0.2.2 https://fallback.example standalone.example"
         ),
     )
-    fallback_hits = ioc_mod.load_stix_indicators_from_url("https://fallback.test")
-    assert {hit.kind for hit in fallback_hits} >= {"ipv4", "url", "domain"}
+    stix_errors: list[str] = []
+    assert ioc_mod.load_stix_indicators_from_url("https://fallback.test", errors=stix_errors) == []
+    assert stix_errors and "fallback.test" in stix_errors[0]
 
     assert (
         ioc_mod.parse_stix_bundle_for_iocs(
@@ -182,14 +183,16 @@ def test_ioc_stix_and_taxii_fallback_paths(monkeypatch) -> None:
 
     monkeypatch.setattr(ioc_mod, "http_get_json", _get_json)
     monkeypatch.setattr(ioc_mod, "http_get", _get)
+    taxii_errors: list[str] = []
     taxii_hits = ioc_mod.load_taxii_indicators(
         "https://taxii.example/api",
         added_after="2024-01-01T00:00:00Z",
         token="secret",
         limit=7,
+        errors=taxii_errors,
     )
-    assert any(hit.kind == "url" for hit in taxii_hits)
-    assert any(hit.kind == "ipv4" for hit in taxii_hits)
+    assert taxii_hits == []
+    assert taxii_errors and "taxii" in taxii_errors[0]
     assert "limit=7" in str(requests["objects_url"])
     assert "added_after=2024-01-01T00%3A00%3A00Z" in str(requests["objects_url"])
     assert requests["headers"]["Authorization"] == "Bearer secret"

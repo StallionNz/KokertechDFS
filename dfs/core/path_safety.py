@@ -12,8 +12,22 @@ MAX_EXTRACT_ENTRY_BYTES = 512 * 1024 * 1024
 #: Total bytes one extraction may write. Names were already validated; without
 #: this, a crafted archive could still fill the volume the case lives on.
 MAX_EXTRACT_TOTAL_BYTES = 4 * 1024 * 1024 * 1024
+#: Members one extraction may create. The byte ceilings above do not bound
+#: this: an empty file or directory costs zero bytes against either budget, so
+#: a few kilobytes of central directory can ask for millions of inodes. Checked
+#: before each member is written.
+MAX_EXTRACT_ENTRIES = 100_000
 
 _COPY_CHUNK_BYTES = 1024 * 1024
+
+#: Win32 reserves these names at open time, so a member called ``NUL`` or
+#: ``CON.txt`` addresses a device rather than a file, after the containment
+#: check has already accepted the path.
+_WINDOWS_DEVICE_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    | {f"COM{index}" for index in range(1, 10)}
+    | {f"LPT{index}" for index in range(1, 10)}
+)
 
 
 def validate_user_path_text(raw: str, *, label: str = "path") -> str:
@@ -63,7 +77,36 @@ def validate_archive_member(member_name: str) -> PurePosixPath:
         raise ValueError(f"Unsafe archive member path: {member_name}")
     if pure.parts and ":" in pure.parts[0]:
         raise ValueError(f"Unsafe archive member path: {member_name}")
+    for part in pure.parts:
+        _reject_windows_hostile_component(part, member_name)
     return pure
+
+
+def _reject_windows_hostile_component(part: str, member_name: str) -> None:
+    """Refuse a component Win32 would not store as the name it appears to be.
+
+    Two families, both checked here because both are decided at *open* time,
+    after ``ensure_child_path`` has resolved the destination:
+
+    * ``CON``/``NUL``/``AUX``/``PRN``, ``COM1``-``COM9`` and ``LPT1``-``LPT9``
+      address devices, and the reserved name applies to the stem (``NUL.txt``
+      is still the device), so a member reported as extracted can leave nothing
+      on disk or swallow the write.
+    * A component ending in a dot or a space is normalised away, so ``evidence``
+      and ``evidence.`` land on one path and the second member silently
+      replaces the first while the result lists both.
+    """
+    stem = part.split(".", 1)[0].upper()
+    if stem in _WINDOWS_DEVICE_NAMES:
+        raise ValueError(
+            f"Unsafe archive member path: {member_name} "
+            f"(component {part!r} is a Windows device name)"
+        )
+    if part != part.rstrip(". "):
+        raise ValueError(
+            f"Unsafe archive member path: {member_name} "
+            f"(component {part!r} ends with a dot or space)"
+        )
 
 
 def copy_entry_bounded(
@@ -124,20 +167,29 @@ def safe_extract_zip(
     *,
     max_entry_bytes: int = MAX_EXTRACT_ENTRY_BYTES,
     max_total_bytes: int = MAX_EXTRACT_TOTAL_BYTES,
+    max_entries: int = MAX_EXTRACT_ENTRIES,
 ) -> list[pathlib.Path]:
-    """Extract *archive* under *output_dir* within the given byte bounds.
+    """Extract *archive* under *output_dir* within the given bounds.
 
     Raises:
         ValueError: A member escapes the output directory, or the archive asks
-            for more than ``max_entry_bytes`` in one member or
-            ``max_total_bytes`` in total. The declared size is checked before
-            the entry is written, and the read is counted as it goes, so a
-            central directory that understates the real size is still bounded.
+            for more than ``max_entry_bytes`` in one member,
+            ``max_total_bytes`` in total, or ``max_entries`` members. The
+            declared size is checked before the entry is written, and the read
+            is counted as it goes, so a central directory that understates the
+            real size is still bounded. The entry count is checked before each
+            member is written, because an empty file or directory costs
+            nothing against either byte budget.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     extracted: list[pathlib.Path] = []
     total = 0
     for info in archive.infolist():
+        if len(extracted) >= max_entries:
+            raise ValueError(
+                f"archive offers more than the {max_entries}-member ceiling "
+                f"(at {info.filename!r}); nothing beyond it was written"
+            )
         declared = int(info.file_size or 0)
         if declared > max_entry_bytes:
             raise ValueError(

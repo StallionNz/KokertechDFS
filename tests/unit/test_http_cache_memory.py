@@ -5,7 +5,9 @@ from __future__ import annotations
 import base64
 import collections
 import json
+import os
 import pathlib
+import stat
 import time
 
 from dfs.core import http as http_mod
@@ -16,6 +18,7 @@ def _reset_cache_state() -> None:
     with http_mod._mem_cache_lock:
         http_mod._mem_cache.clear()
     http_mod._enc_key_cache = None
+    http_mod._disk_entries = 0
 
 
 def test_in_memory_cache_hit_avoids_disk(monkeypatch, tmp_path: pathlib.Path) -> None:
@@ -89,6 +92,53 @@ def test_encryption_key_cached_in_memory(monkeypatch, tmp_path: pathlib.Path) ->
     key2 = http_mod._cache_key_bytes()
     assert read_count == 1
     assert key1 == key2
+
+
+def test_cache_key_is_created_with_owner_only_mode(monkeypatch, tmp_path: pathlib.Path) -> None:
+    """The key must never exist at the umask default, even briefly."""
+    _reset_cache_state()
+    monkeypatch.setattr(http_mod, "_cache_root", lambda: tmp_path)
+
+    def _no_chmod(*_args, **_kwargs):
+        raise AssertionError("the key must be created with its final mode")
+
+    monkeypatch.setattr(http_mod.os, "chmod", _no_chmod)
+
+    path = http_mod._cache_key_path()
+
+    assert path.exists()
+    assert len(path.read_bytes()) == 32
+    if os.name != "nt":
+        assert stat.S_IMODE(path.stat().st_mode) & 0o077 == 0
+
+
+def test_disk_eviction_scans_are_amortised(monkeypatch, tmp_path: pathlib.Path) -> None:
+    """A full cache must not re-stat every entry on every write."""
+    _reset_cache_state()
+    monkeypatch.setattr(http_mod, "_cache_root", lambda: tmp_path)
+
+    original_max = http_mod._mem_cache_max
+    http_mod._mem_cache_max = 5
+    http_mod._disk_entries = 0
+    scans: list[None] = []
+    original_evict = http_mod._evict_disk_cache
+
+    def counting_evict() -> None:
+        scans.append(None)
+        original_evict()
+
+    monkeypatch.setattr(http_mod, "_evict_disk_cache", counting_evict)
+    try:
+        for i in range(20):
+            http_mod._cache_put(
+                f"https://amortised.example.com/{i}", None, b"x", ttl_s=600.0, encrypt=False
+            )
+
+        assert len(scans) < 20
+        assert len(scans) <= 5
+    finally:
+        http_mod._mem_cache_max = original_max
+        _reset_cache_state()
 
 
 def test_disk_eviction_removes_oldest_files(monkeypatch, tmp_path: pathlib.Path) -> None:

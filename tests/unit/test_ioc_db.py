@@ -1,6 +1,7 @@
 import pathlib
 import sqlite3
 import types
+from datetime import UTC, datetime, timezone
 
 import pytest
 
@@ -28,7 +29,9 @@ def test_ioc_db_sync_supports_stix_and_freshness(monkeypatch, tmp_path: pathlib.
     monkeypatch.setattr(
         ioc_db,
         "load_stix_indicators_from_url",
-        lambda url: [type("M", (), {"ioc": "192.0.2.3", "kind": "ipv4", "location": url})()],
+        lambda url, **_kwargs: [
+            type("M", (), {"ioc": "192.0.2.3", "kind": "ipv4", "location": url})()
+        ],
     )
 
     result = sync_ioc_feeds(
@@ -43,6 +46,50 @@ def test_ioc_db_sync_supports_stix_and_freshness(monkeypatch, tmp_path: pathlib.
         force=False,
     )
     assert skipped["feeds"][0]["status"] == "skipped"
+
+
+def test_feed_sync_keeps_the_earliest_first_seen(tmp_path: pathlib.Path) -> None:
+    """Re-importing an indicator must not rewrite when it was first observed."""
+    db = tmp_path / "iocs.db"
+    add_iocs(
+        db,
+        [IocRecord(ioc="evil.example", kind="domain", source="feed", first_seen=1_700_000_000.0)],
+    )
+    add_iocs(
+        db,
+        [IocRecord(ioc="evil.example", kind="domain", source="feed", first_seen=1_700_500_000.0)],
+    )
+
+    rows = list_iocs(db, limit=10)
+
+    assert [row.first_seen for row in rows] == [1_700_000_000.0]
+
+
+def test_otx_records_use_the_pulse_timestamp(monkeypatch, tmp_path: pathlib.Path) -> None:
+    """The pulse says when it was created; the import time is not that."""
+    from dfs.modules.intelligence import ioc_db
+
+    db = tmp_path / "iocs.db"
+    monkeypatch.setattr(
+        ioc_db, "load_secrets", lambda: types.SimpleNamespace(OTX_API_KEY="secret-key")
+    )
+    monkeypatch.setattr(
+        ioc_db,
+        "http_get_json",
+        lambda url, headers, **_kwargs: {
+            "results": [
+                {
+                    "created": "2024-03-01T00:00:00Z",
+                    "indicators": [{"indicator": "evil.example", "type": "domain"}],
+                }
+            ]
+        },
+    )
+
+    sync_ioc_feeds(db, [{"name": "otx", "type": "otx"}], force=True)
+
+    rows = list_iocs(db, limit=10)
+    assert rows[0].first_seen == datetime(2024, 3, 1, tzinfo=UTC).timestamp()
 
 
 def test_load_feed_config_accepts_wrapper_object(tmp_path: pathlib.Path) -> None:
@@ -167,7 +214,7 @@ def test_ioc_db_sync_records_error_state(monkeypatch, tmp_path: pathlib.Path) ->
     monkeypatch.setattr(
         ioc_db,
         "load_stix_indicators_from_url",
-        lambda _url: (_ for _ in ()).throw(RuntimeError("boom")),
+        lambda _url, **_kwargs: (_ for _ in ()).throw(RuntimeError("boom")),
     )
 
     result = sync_ioc_feeds(

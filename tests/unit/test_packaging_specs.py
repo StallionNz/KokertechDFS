@@ -13,6 +13,7 @@ deletes `dist/`.
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import py_compile
 import tempfile
@@ -82,3 +83,74 @@ class TestDocsGuard:
     def test_passes_against_this_repository(self, spec: Path) -> None:
         """The real `docs/` directory satisfies the guard."""
         _run_guard(_extract_guard(spec), ROOT / "docs")
+
+
+def _load_clean_dist():
+    """Import `packaging/clean_dist.py` by path; there is no package import."""
+    module_spec = importlib.util.spec_from_file_location(
+        "kokertechdfs_clean_dist_under_test", ROOT / "packaging" / "clean_dist.py"
+    )
+    assert module_spec is not None and module_spec.loader is not None
+    module = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+    return module
+
+
+def test_clean_dist_keeps_release_artifacts_beside_the_bundles(tmp_path: Path) -> None:
+    """Only the bundle output is build output; a wheel is a release artifact."""
+    dist = tmp_path / "dist"
+    (dist / "kokertechdfs").mkdir(parents=True)
+    (dist / "dfs").mkdir()
+    wheel = dist / "dfs-1.2.0-py3-none-any.whl"
+    wheel.write_text("wheel", encoding="utf-8")
+
+    removed = _load_clean_dist().clean_dist(tmp_path, outputs=("kokertechdfs",))
+
+    assert removed == [dist / "kokertechdfs"]
+    assert not (dist / "kokertechdfs").exists()
+    assert (dist / "dfs").exists()
+    assert wheel.read_text(encoding="utf-8") == "wheel"
+
+
+def test_clean_dist_removes_both_bundles_by_default(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    (dist / "kokertechdfs").mkdir(parents=True)
+    (dist / "dfs").mkdir()
+
+    removed = _load_clean_dist().clean_dist(tmp_path)
+
+    assert sorted(path.name for path in removed) == ["dfs", "kokertechdfs"]
+    assert dist.is_dir()
+
+
+def test_both_specs_bundle_the_lazy_cli_groups() -> None:
+    """The root CLI imports its groups through importlib; analysis misses them."""
+    for spec in SPECS:
+        text = spec.read_text(encoding="utf-8")
+        assert "from dfs_headless_cli.main import _LAZY_COMMANDS" in text, spec.name
+        assert "*CLI_COMMAND_MODULES" in text, spec.name
+
+
+def test_the_gui_spec_names_the_fix_when_the_engine_is_missing() -> None:
+    text = (ROOT / "packaging" / "kokertechdfs.spec").read_text(encoding="utf-8")
+    assert "cannot import dfs_headless_cli.main" in text
+    assert "pip install -e ." in text
+
+
+def test_the_rust_job_builds_with_the_committed_lockfile() -> None:
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "cargo test --workspace --locked" in workflow
+    assert "cargo clippy --workspace --all-targets --locked" in workflow
+
+
+def test_the_coverage_floor_is_in_the_config() -> None:
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert "fail_under = 80" in text
+
+
+def test_the_classifiers_cover_every_tested_python() -> None:
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    for version in ("3.12", "3.13", "3.14"):
+        assert f'"Programming Language :: Python :: {version}"' in text
+        assert f'"{version}"' in workflow

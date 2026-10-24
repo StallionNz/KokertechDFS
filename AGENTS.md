@@ -105,6 +105,8 @@ passed, `1` pytest failed, `2` the environment could not be prepared.
 
 A GUI module that passes alone but kills the process during a full run is a
 teardown race in the widget, not an interpreter incompatibility — fix the
-widget. Last verified 2026-10-20 with the command above: 1718 passed,
-1 skipped, 12 deselected (the `integration` marker), exit 0. An unfiltered
-whole-tree run in the same interpreter additionally collects those 12 tests.
+widget. Last verified 2026-10-25 with the command above on Python 3.12.10:
+2,007 passed, 4 skipped, 12 deselected (the `integration` marker), exit 0. An
+unfiltered whole-tree run in the same interpreter additionally collects those 12
+tests. Re-quote these figures only from a run of the command, never by adding
+the number of tests a change appears to introduce.

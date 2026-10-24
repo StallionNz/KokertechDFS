@@ -6,8 +6,10 @@ import pathlib
 import sqlite3
 import time
 from collections.abc import Iterable
+from datetime import UTC, datetime
 from typing import Any
 
+from dfs.core.exceptions import IntelligenceError
 from dfs.core.http import http_get, http_get_json
 from dfs.core.secrets import load_secrets
 from dfs.modules.intelligence.ioc import (
@@ -47,8 +49,16 @@ def add_iocs(path: pathlib.Path, records: list[IocRecord]) -> int:
         cur = con.cursor()
         n = 0
         for r in records:
+            # An UPSERT, not INSERT OR REPLACE: replacing the row deleted the
+            # earliest first_seen and wrote the feed's sync time in its place, so
+            # the field recorded when Dfs ran rather than when the indicator was
+            # first observed.
             cur.execute(
-                "INSERT OR REPLACE INTO iocs(ioc, kind, source, first_seen) VALUES (?, ?, ?, ?)",
+                "INSERT INTO iocs(ioc, kind, source, first_seen) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(ioc) DO UPDATE SET "
+                "kind=excluded.kind, "
+                "source=excluded.source, "
+                "first_seen=MIN(iocs.first_seen, excluded.first_seen)",
                 (r.ioc, r.kind, r.source, float(r.first_seen)),
             )
             n += 1
@@ -189,23 +199,34 @@ def _load_feed_records(feed: dict[str, Any]) -> Iterable[IocRecord]:
     feed_type = str(feed.get("type") or "stix_url")
     if feed_type == "stix_url":
         source = str(feed["url"])
+        errors: list[str] = []
+        items = load_stix_indicators_from_url(source, errors=errors)
+        if errors:
+            # A body that is not a STIX bundle is a failed read. Carrying it as
+            # "zero indicators" is what let a parse failure read as an empty feed.
+            raise IntelligenceError(errors[0])
         return [
             IocRecord(ioc=item.ioc, kind=item.kind, source=source, first_seen=now())
-            for item in load_stix_indicators_from_url(source)
+            for item in items
         ]
     if feed_type == "taxii":
         source = str(feed["api_root_url"])
+        errors = []
+        items = load_taxii_indicators(
+            source,
+            collection_id=feed.get("collection_id"),
+            added_after=feed.get("added_after"),
+            token=feed.get("token"),
+            username=feed.get("username"),
+            password=feed.get("password"),
+            limit=int(feed.get("limit") or 2000),
+            errors=errors,
+        )
+        if errors:
+            raise IntelligenceError(errors[0])
         return [
             IocRecord(ioc=item.ioc, kind=item.kind, source=source, first_seen=now())
-            for item in load_taxii_indicators(
-                source,
-                collection_id=feed.get("collection_id"),
-                added_after=feed.get("added_after"),
-                token=feed.get("token"),
-                username=feed.get("username"),
-                password=feed.get("password"),
-                limit=int(feed.get("limit") or 2000),
-            )
+            for item in items
         ]
     if feed_type == "otx":
         return _load_otx_records(feed)
@@ -235,14 +256,36 @@ def _load_otx_records(feed: dict[str, Any]) -> list[IocRecord]:
         indicators = pulse.get("indicators") if isinstance(pulse, dict) else None
         if not isinstance(indicators, list):
             continue
+        # A pulse carries when it was created and last modified; the import time
+        # is a fact about this run, not about the indicator.
+        pulse_seen = _parse_feed_timestamp(pulse.get("created")) or _parse_feed_timestamp(
+            pulse.get("modified")
+        )
         for indicator in indicators:
             if not isinstance(indicator, dict):
                 continue
             value = str(indicator.get("indicator") or "").strip()
             kind = str(indicator.get("type") or "unknown").strip().lower()
             if value:
-                out.append(IocRecord(ioc=value, kind=kind, source=url, first_seen=now()))
+                first_seen = _parse_feed_timestamp(indicator.get("created")) or pulse_seen or now()
+                out.append(IocRecord(ioc=value, kind=kind, source=url, first_seen=first_seen))
     return out
+
+
+def _parse_feed_timestamp(value: Any) -> float | None:
+    """Return a feed's ISO-8601 timestamp as epoch seconds, or None."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = f"{text[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.timestamp()
 
 
 def now() -> float:

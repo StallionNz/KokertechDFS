@@ -12,7 +12,7 @@ import zipfile
 
 import pytest
 
-from dfs.core.path_safety import safe_extract_zip
+from dfs.core.path_safety import MAX_EXTRACT_ENTRIES, safe_extract_zip
 
 
 def _zip(path: pathlib.Path, members: dict[str, bytes]) -> pathlib.Path:
@@ -47,6 +47,32 @@ def test_the_total_budget_stops_many_small_members(tmp_path: pathlib.Path) -> No
             safe_extract_zip(archive, out, max_total_bytes=1000)
 
     assert not (out / "assets" / "f9.bin").exists()
+
+
+def test_an_inode_flood_is_refused_at_the_member_ceiling(tmp_path: pathlib.Path) -> None:
+    """Empty members cost no bytes, so the byte budgets cannot stop them."""
+    apk = _zip(tmp_path / "flood.apk", {f"assets/e{i}": b"" for i in range(6)})
+    out = tmp_path / "out"
+
+    with zipfile.ZipFile(apk) as archive:
+        with pytest.raises(ValueError, match="member ceiling"):
+            safe_extract_zip(archive, out, max_entries=5)
+
+    assert not (out / "assets" / "e5").exists()
+
+
+def test_an_archive_at_the_member_ceiling_still_extracts(tmp_path: pathlib.Path) -> None:
+    apk = _zip(tmp_path / "at-cap.apk", {f"assets/e{i}": b"" for i in range(5)})
+    out = tmp_path / "out"
+
+    with zipfile.ZipFile(apk) as archive:
+        written = safe_extract_zip(archive, out, max_entries=5)
+
+    assert len(written) == 5
+
+
+def test_the_member_ceiling_is_a_named_constant() -> None:
+    assert MAX_EXTRACT_ENTRIES == 100_000
 
 
 def test_a_normal_apk_still_extracts_with_the_default_limits(tmp_path: pathlib.Path) -> None:

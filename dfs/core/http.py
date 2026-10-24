@@ -35,6 +35,17 @@ _mem_cache_lock = threading.Lock()
 _mem_cache: collections.OrderedDict[str, tuple[bytes, float]] = collections.OrderedDict()
 _mem_cache_max = 1024
 
+#: Number of ``.json`` files this process believes are on disk. ``None`` is not
+#: used: the first eviction scan corrects a wrong estimate, and eviction is
+#: amortised by pruning to half the limit, so a write never pays for a scan
+#: unless the count has actually grown past ``_mem_cache_max``.
+_disk_entries = 0
+
+#: Largest response body the client will hold in memory. A server that declares
+#: or streams more than this is refused instead of exhausting the process.
+_MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+_RESPONSE_READ_CHUNK = 64 * 1024
+
 # Encryption key is loaded once and reused for the process lifetime.
 _enc_key_cache: bytes | None = None
 
@@ -80,8 +91,18 @@ def _cache_key_path() -> pathlib.Path:
     if path.exists():
         return path
     key = os.urandom(32)
-    path.write_bytes(key)
-    os.chmod(path, 0o600)
+    # Create the key with its final mode in one step. Writing first and
+    # chmod-ing after leaves the AES key that decrypts every cached response at
+    # the process umask (0644) for the window between the two calls.
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        # Another process won the race; use the key it created.
+        return path
+    try:
+        os.write(fd, key)
+    finally:
+        os.close(fd)
     return path
 
 
@@ -198,26 +219,33 @@ def _cache_put(
         path.write_text(json.dumps(obj), encoding="utf-8")
     except Exception:
         log.warning("http_cache_write_failed", exc_info=True, url=url)
+        return
 
-    # Evict oldest disk entries when the cache directory grows too large.
-    _evict_disk_cache()
+    # Evict only once the tracked file count passes the limit. Scanning the
+    # directory after every write stat-ed every entry on a full cache, turning
+    # a cache write into an O(n) pass; the counter makes the scan amortised.
+    global _disk_entries
+    _disk_entries += 1
+    if _disk_entries > _mem_cache_max:
+        _evict_disk_cache()
 
 
 def _evict_disk_cache() -> None:
-    """Remove the oldest on-disk cache files when count exceeds the limit."""
+    """Prune the disk cache to half its limit and re-sync the entry count."""
+    global _disk_entries
     try:
         root = _cache_root()
         entries = sorted(
             (p for p in root.iterdir() if p.suffix == ".json" and p.name != "cache.key"),
             key=lambda p: p.stat().st_mtime,
         )
-        if len(entries) <= _mem_cache_max:
-            return
-        for stale in entries[: len(entries) - _mem_cache_max]:
+        keep = _mem_cache_max // 2
+        for stale in entries[: max(0, len(entries) - keep)]:
             with contextlib.suppress(OSError):  # noqa: S110, SIM105 — best-effort cache cleanup
                 stale.unlink(missing_ok=True)
+        _disk_entries = min(len(entries), keep)
     except Exception:  # noqa: S110 — best-effort cache cleanup
-        pass
+        _disk_entries = 0
 
 
 def _parse_retry_after(v: str | None) -> float | None:
@@ -247,16 +275,53 @@ def _rate_limit(host: str, rate_limit_per_s: float) -> None:
     if rate_limit_per_s <= 0:
         return
     min_interval = 1.0 / rate_limit_per_s
-    with _rate_lock:
-        last = _rate_last_call.get(host)
-        now = time.monotonic()
-        if last is None:
-            _rate_last_call[host] = now
-            return
-        wait = min_interval - (now - last)
-        if wait > 0:
-            time.sleep(wait)
-        _rate_last_call[host] = time.monotonic()
+    while True:
+        with _rate_lock:
+            last = _rate_last_call.get(host)
+            now = time.monotonic()
+            if last is None:
+                _rate_last_call[host] = now
+                return
+            wait = min_interval - (now - last)
+            if wait <= 0:
+                _rate_last_call[host] = now
+                return
+        # Sleep outside the lock: holding it serialised every HTTP caller in
+        # the process, not just the ones sharing this host. Re-acquiring and
+        # re-checking keeps the per-host interval correct when several threads
+        # wake at once.
+        time.sleep(wait)
+
+
+def _read_capped(resp: Any, *, url: str) -> bytes:
+    """Read a response body, refusing anything over ``_MAX_RESPONSE_BYTES``.
+
+    ``read1`` returns what the socket has rather than waiting for the whole
+    body, so a server that declares a huge ``Content-Length`` or drip-feeds one
+    is stopped at the ceiling instead of being buffered in memory. Doubles that
+    only implement ``read`` fall back to a single bounded read.
+    """
+    reader = getattr(resp, "read1", None)
+    if reader is None:
+        data = resp.read()
+        if len(data) > _MAX_RESPONSE_BYTES:
+            raise HttpError(
+                f"HTTP response for {url} exceeds the {_MAX_RESPONSE_BYTES}-byte ceiling"
+            )
+        return data
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = reader(_RESPONSE_READ_CHUNK)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > _MAX_RESPONSE_BYTES:
+            raise HttpError(
+                f"HTTP response for {url} exceeds the {_MAX_RESPONSE_BYTES}-byte ceiling"
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _authorize_http(
@@ -317,7 +382,7 @@ def http_get(
         try:
             conn.request("GET", path, headers=headers or {})
             resp = conn.getresponse()
-            data = resp.read()
+            data = _read_capped(resp, url=url)
             if resp.status == 429 or resp.status >= 500:
                 if attempt < max_attempts:
                     ra = _parse_retry_after(resp.getheader("Retry-After"))
@@ -427,7 +492,7 @@ def http_post_json(
         try:
             conn.request("POST", path, body=body, headers=hdrs)
             resp = conn.getresponse()
-            data = resp.read()
+            data = _read_capped(resp, url=url)
             if resp.status == 429 or resp.status >= 500:
                 if attempt < max_attempts:
                     ra = _parse_retry_after(resp.getheader("Retry-After"))

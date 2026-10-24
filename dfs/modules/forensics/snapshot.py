@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import shlex
+import shutil
 import time
 
 from dfs.core.device import DeviceManager
@@ -25,6 +27,42 @@ def _validate_snapshot_path(path: str) -> str:
     if ".." in pure.parts:
         raise DeviceError("Snapshot paths cannot contain '..'")
     return value
+
+
+def _copy_streamed(source: pathlib.Path, destination: pathlib.Path) -> None:
+    """Copy *source* to *destination* without holding the whole file in memory.
+
+    A full ``/data`` snapshot is routinely gigabytes, so ``write_bytes(source
+    .read_bytes())`` peaked at the size of the device archive. The destination is
+    removed on failure: a half-written snapshot at the final path would read as a
+    complete one.
+    """
+    try:
+        shutil.copyfile(source, destination)
+    except BaseException:
+        destination.unlink(missing_ok=True)
+        raise
+
+
+def _write_private_key(path: pathlib.Path, key: bytes) -> None:
+    """Write *key* owner-only from the moment the file exists.
+
+    ``Path.write_bytes`` creates the file with the process umask (0644 under the
+    usual 022) and only a later ``chmod`` would narrow it; for the key that
+    decrypts the snapshot, that window is the whole control. ``os.open`` applies
+    the mode at creation, and the ``chmod`` covers a key file left by an earlier
+    run, which ``O_TRUNC`` would otherwise keep at its old mode.
+    """
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        os.write(descriptor, key)
+    finally:
+        os.close(descriptor)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:  # Windows has no POSIX mode bits to narrow
+        pass
 
 
 def create_snapshot(
@@ -108,7 +146,7 @@ def create_snapshot(
         meta_path.write_text(json.dumps(meta, indent=2, sort_keys=True), encoding="utf-8")
 
         if not encrypt:
-            output_path.write_bytes(local_tar.read_bytes())
+            _copy_streamed(local_tar, output_path)
             emit_progress(
                 progress_callback,
                 operation="forensics.snapshot",
@@ -124,7 +162,7 @@ def create_snapshot(
 
         key = generate_aes256gcm_key()
         key_path = output_path.with_suffix(output_path.suffix + ".key")
-        key_path.write_bytes(key)
+        _write_private_key(key_path, key)
         emit_progress(
             progress_callback,
             operation="forensics.snapshot",

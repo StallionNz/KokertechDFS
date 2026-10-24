@@ -117,22 +117,32 @@ matching, or tests that assume a device/tool is present.
 
 ---
 
-## 8. `scaffold_track.py` overwrites `tracks.md` when run repeatedly
+## 8. A hand-written track registry loses entries when it is edited twice
 
-**Symptom.** Scaffolding several tracks in one session leaves only the **last**
-track registered in `conductor/tracks.md`, though every track directory and every
-`product.md` entry was created correctly.
+**Symptom.** Scaffolding several tracks in one session leaves a track registered
+nowhere in `conductor/tracks.md`, though its directory, `spec.md`, `plan.md` and
+`metadata.json` were created correctly — so the track is invisible to the next
+session that reads the registry.
 
-**Root cause.** `register_in_tracks_md()` splits the file on `## Active Tracks`,
-then on the *first* `---`, and rebuilds as `header + heading + entry + rest`. On
-the second run the first `---` now follows the track added by the first run, so
-that entry is discarded. `register_in_product_md()` inserts after the heading and
-so accumulates correctly.
+**Root cause.** The registry is a Markdown table maintained by hand. It used to
+be written by a `scaffold_track.py` helper, and the first version of this rule
+described that helper's bug: `register_in_tracks_md()` split the file on
+`## Active Tracks`, then on the *first* `---`, and rebuilt it, so a second run
+discarded the entry the first run had added. **That script is no longer in the
+tree** (rewritten 2026-10-25); the same failure now comes from editing the table
+by hand in several passes, where the second edit rewrites the section from a
+copy that predates the first.
 
-**Correct approach.** After scaffolding more than one track, **verify the count in
-tracks.md** (`grep -c '^## \[ \] Track:' conductor/tracks.md`) against the number
-of directories in `conductor/tracks/`, and rewrite `tracks.md` by hand if it is
-short. Do not trust the script's output for repeated runs.
+**Correct approach.** A track is a directory `conductor/tracks/<slug>_<date>/`
+holding `metadata.json`, `spec.md` and `plan.md`. After creating any, check every
+directory has its row — do not trust the edit you just made:
+
+```bash
+for d in conductor/tracks/*/; do n=$(basename "$d"); grep -q "$n" conductor/tracks.md || echo "missing: $n"; done
+```
+
+An empty output is the pass. Read the section you edited as well: a count check
+cannot tell a row filed under the wrong mode from a correct one.
 
 ---
 

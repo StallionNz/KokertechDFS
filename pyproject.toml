@@ -20,6 +20,8 @@ classifiers = [
   "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Topic :: Security",
 ]
 dependencies = [
@@ -88,6 +90,10 @@ omit = [
 ]
 
 [tool.coverage.report]
+# The floor lives here as well as in the CI flag, so a local `--cov` run and a
+# CI run answer the same question. The measured baseline is 82% (32,540
+# statements); 80 leaves the documented two points of headroom.
+fail_under = 80
 skip_covered = true
 show_missing = true
 exclude_lines = [

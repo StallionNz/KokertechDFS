@@ -168,6 +168,76 @@ def test_http_get_raises_on_4xx(monkeypatch, tmp_path) -> None:
         http_mod.http_get("https://example.com/missing", max_attempts=1)
 
 
+def test_rate_limit_does_not_hold_the_lock_while_sleeping(monkeypatch) -> None:
+    """A caller waiting on its own host must not block every other host."""
+    from dfs.core import http as http_mod
+
+    http_mod._rate_last_call.clear()
+    http_mod._rate_last_call["a.example"] = http_mod.time.monotonic()
+    lock_free_during_sleep: list[bool] = []
+    clock = [http_mod.time.monotonic()]
+
+    def fake_monotonic() -> float:
+        return clock[0]
+
+    def fake_sleep(seconds: float) -> None:
+        # ``threading.Lock`` is not reentrant, so a False here means the caller
+        # is still holding ``_rate_lock`` while it sleeps.
+        acquired = http_mod._rate_lock.acquire(blocking=False)
+        lock_free_during_sleep.append(acquired)
+        if acquired:
+            http_mod._rate_lock.release()
+        # Advance the fake clock: a sleep that does not move time forward would
+        # make any correct re-check loop spin forever.
+        clock[0] += seconds + 0.001
+
+    monkeypatch.setattr(http_mod.time, "monotonic", fake_monotonic)
+    monkeypatch.setattr(http_mod.time, "sleep", fake_sleep)
+
+    http_mod._rate_limit("a.example", 1.0)
+
+    assert lock_free_during_sleep == [True]
+    http_mod._rate_last_call.clear()
+
+
+def test_http_response_body_over_the_ceiling_is_refused(monkeypatch, tmp_path) -> None:
+    """A server that streams more than the cap is stopped, not buffered."""
+    from dfs.core import http as http_mod
+
+    monkeypatch.setattr(http_mod, "_cache_root", lambda: tmp_path)
+    monkeypatch.setattr(http_mod, "_MAX_RESPONSE_BYTES", 1024)
+
+    class _Resp:
+        status = 200
+
+        def read1(self, _amt: int) -> bytes:
+            return b"x"
+
+        def read(self) -> bytes:  # pragma: no cover - read1 is preferred
+            return b""
+
+        def getheader(self, _name: str):
+            return None
+
+    class _Conn:
+        def __init__(self, host, timeout, context) -> None:
+            return None
+
+        def request(self, method: str, path: str, headers=None, body=None) -> None:
+            return None
+
+        def getresponse(self):
+            return _Resp()
+
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(http_mod.http.client, "HTTPSConnection", _Conn)
+
+    with pytest.raises(http_mod.HttpError, match="ceiling"):
+        http_mod.http_get("https://example.com/huge", max_attempts=1)
+
+
 def test_http_post_json_retries_on_500(monkeypatch, tmp_path) -> None:
     from dfs.core import http as http_mod
 

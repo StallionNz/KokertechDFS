@@ -45,7 +45,8 @@ completes (see `conductor/workflow.md`).
   Custody to Verify` for an empty inventory, and `Chain of Custody Not Verified`
   when no integrity report was produced. The sentence under it follows the same
   states instead of printing "ALL CLEAR" over an empty case, and the case-level
-  verdicts stay on the chain tab's badges. Pinned by six tests in
+  verdicts stay on  the chain tab's badges. Pinned by five tests — the verified, invalid,
+  unverified, empty and unchecked seal states — in
   `tests/unit/test_record_verdict_surfaces.py`.
 
 - **The technical seal's icon matches its state.** Under "No Artifact Hashes to

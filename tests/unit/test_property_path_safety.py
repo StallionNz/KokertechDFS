@@ -145,6 +145,39 @@ def test_validate_archive_member_traversal_rejected(member_name):
             pass  # Expected for other invalid inputs
 
 
+@pytest.mark.parametrize(
+    "member_name",
+    [
+        "CON",
+        "assets/NUL",
+        "assets/con.txt",
+        "a/COM1",
+        "assets/LPT9.log",
+        "AUX",
+        "nested/dir/PRN.json",
+    ],
+)
+def test_validate_archive_member_windows_device_names_rejected(member_name):
+    """Win32 opens these as devices after the containment check accepted them."""
+    with pytest.raises(ValueError, match="Windows device name"):
+        validate_archive_member(member_name)
+
+
+@pytest.mark.parametrize("member_name", ["assets/evidence.", "assets/a./b.txt", "assets/a /b.txt"])
+def test_validate_archive_member_trailing_dot_or_space_rejected(member_name):
+    """A normalised name would collide with the member it looks different from."""
+    with pytest.raises(ValueError, match="dot or space"):
+        validate_archive_member(member_name)
+
+
+@pytest.mark.parametrize(
+    "member_name",
+    ["assets/console.txt", "assets/COM10", "assets/nullable.txt", "assets/a.b", "dir/nul_file"],
+)
+def test_windows_lookalike_names_still_extract(member_name):
+    assert str(validate_archive_member(member_name)) == member_name
+
+
 @settings(max_examples=50, phases=[Phase.generate])
 @given(st.text())
 def test_validate_archive_member_windows_drives_rejected(member_name):

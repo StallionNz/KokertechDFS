@@ -164,11 +164,13 @@ jobs:
       - name: cargo fmt
         run: cargo fmt --all --check
 
+      # ``--locked`` makes cargo fail rather than silently refresh Cargo.lock, so
+      # the committed lockfile is what CI actually builds.
       - name: cargo clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: cargo test
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
 
       - uses: taiki-e/install-action@7ff3827688bd742ffc0b597ab1bf503967134e46  # cargo-deny
       - name: cargo deny

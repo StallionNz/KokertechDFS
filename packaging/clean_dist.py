@@ -1,12 +1,14 @@
 """Clean PyInstaller output directories before a fresh build.
 
-Wipes ``dist/`` so every ``pyinstaller packaging/kokertechdfs.spec`` run
-produces a bundle containing only current artifacts — stale one-off builds
-(e.g. ``kokertechdfs-debug``) can never survive into a release.
+Removes the bundle directories under ``dist/`` (``kokertechdfs/`` and
+``dfs/``) so every ``pyinstaller packaging/kokertechdfs.spec`` run produces a
+bundle containing only current artifacts. It used to remove ``dist/`` itself,
+which also deleted any wheel or sdist a release build had put there: those
+are artifacts, not build output, so they are left alone.
 
 Usage:
-    python packaging/clean_dist.py          # wipe dist/
-    python packaging/clean_dist.py --all    # wipe dist/ and build/
+    python packaging/clean_dist.py          # remove dist/<bundle>/
+    python packaging/clean_dist.py --all    # also remove build/
 
 The PyInstaller spec loads this module by file path (``packaging/`` has no
 ``__init__.py`` and the installed ``packaging`` distribution would shadow a
@@ -23,41 +25,62 @@ from pathlib import Path
 DIST_NAME = "dist"
 BUILD_NAME = "build"
 
+#: Directories under ``dist/`` that the specs' COLLECT steps produce. A wheel
+#: or sdist sitting beside them is a release artifact, not build output, so the
+#: cleanup must leave it in place.
+BUNDLE_OUTPUTS: tuple[str, ...] = ("kokertechdfs", "dfs")
 
-def clean_dist(root: str | Path, include_build: bool = False) -> list[Path]:
-    """Remove PyInstaller output directories under *root*.
+
+def clean_dist(
+    root: str | Path,
+    include_build: bool = False,
+    outputs: tuple[str, ...] = BUNDLE_OUTPUTS,
+) -> list[Path]:
+    """Remove this build's PyInstaller output under *root*.
 
     Args:
         root: Project root containing the output directories.
         include_build: Also remove the ``build/`` intermediate directory.
+        outputs: Directory names under ``dist/`` to remove. Defaults to every
+            bundle the specs in this directory produce; a spec that knows its
+            own name passes just that one.
 
     Returns:
-        The directories that were removed. Missing directories are skipped.
+        The paths that were removed. Missing paths are skipped.
 
     Raises:
         NotADirectoryError: If a target path exists but is not a directory.
     """
     root_path = Path(root)
-    names = [DIST_NAME]
-    if include_build:
-        names.append(BUILD_NAME)
-
+    dist_dir = root_path / DIST_NAME
     removed: list[Path] = []
-    for name in names:
-        target = root_path / name
-        if not target.exists():
-            continue
-        if not target.is_dir():
-            raise NotADirectoryError(f"Refusing to remove {target}: not a directory")
-        shutil.rmtree(target)
-        removed.append(target)
+
+    if dist_dir.exists() and not dist_dir.is_dir():
+        raise NotADirectoryError(f"Refusing to search {dist_dir}: not a directory")
+    if dist_dir.is_dir():
+        for name in outputs:
+            target = dist_dir / name
+            if not target.exists():
+                continue
+            if not target.is_dir():
+                raise NotADirectoryError(f"Refusing to remove {target}: not a directory")
+            shutil.rmtree(target)
+            removed.append(target)
+
+    if include_build:
+        build_dir = root_path / BUILD_NAME
+        if build_dir.exists():
+            if not build_dir.is_dir():
+                raise NotADirectoryError(f"Refusing to remove {build_dir}: not a directory")
+            shutil.rmtree(build_dir)
+            removed.append(build_dir)
     return removed
 
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point for manual pre-build cleanup."""
     parser = argparse.ArgumentParser(
-        description="Wipe PyInstaller output directories before a fresh build."
+        description="Remove this build's PyInstaller output before a fresh build."
     )
     parser.add_argument(
         "--all",

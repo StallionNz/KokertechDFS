@@ -125,15 +125,31 @@ def detect_iocs(
     return out
 
 
-def load_stix_indicators_from_url(url: str) -> list[IocMatch]:
+def load_stix_indicators_from_url(url: str, *, errors: list[str] | None = None) -> list[IocMatch]:
+    """Load STIX indicators from ``url``.
+
+    A response that is not a STIX bundle is a failed read, not a text document:
+    this used to fall back to ``detect_iocs`` over the raw body, so an HTML login
+    page became threat intelligence. On failure it returns no indicators and
+    records why, both in ``errors`` (when the caller passes a list) and in the
+    process log.
+    """
     raw = http_get(url, timeout_s=20.0, max_attempts=4, cache_ttl_s=6 * 3600).decode(
         "utf-8", errors="ignore"
     )
     try:
         parsed = json.loads(raw)
-        return parse_stix_bundle_for_iocs(parsed, location=url)
-    except Exception:
-        return detect_iocs(raw, location=url)
+    except ValueError as exc:
+        _record_parse_failure(errors, location=url, error=f"response is not JSON: {exc}")
+        return []
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("objects"), list):
+        _record_parse_failure(
+            errors,
+            location=url,
+            error="response is not a STIX bundle with an objects array",
+        )
+        return []
+    return parse_stix_bundle_for_iocs(parsed, location=url)
 
 
 _RE_STIX_VALUE = re.compile(
@@ -216,6 +232,7 @@ def load_taxii_indicators(
     username: str | None = None,
     password: str | None = None,
     limit: int = 2000,
+    errors: list[str] | None = None,
 ) -> list[IocMatch]:
     api_root = api_root_url.rstrip("/") + "/"
     collections_url = urljoin(api_root, "collections/")
@@ -252,9 +269,27 @@ def load_taxii_indicators(
     ).decode("utf-8", errors="ignore")
     try:
         parsed = json.loads(raw)
-        return parse_stix_bundle_for_iocs(parsed, location=objects_url)
-    except Exception:
-        return detect_iocs(raw, location=objects_url)
+    except ValueError as exc:
+        _record_parse_failure(errors, location=objects_url, error=f"response is not JSON: {exc}")
+        return []
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("objects"), list):
+        _record_parse_failure(
+            errors,
+            location=objects_url,
+            error="response is not a STIX bundle with an objects array",
+        )
+        return []
+    return parse_stix_bundle_for_iocs(parsed, location=objects_url)
+
+
+def _record_parse_failure(errors: list[str] | None, *, location: str, error: str) -> None:
+    """Record a feed body that could not be parsed instead of mining it as text."""
+    message = f"{location}: {error}"
+    if errors is not None:
+        errors.append(message)
+    from dfs.core.logging import get_logger
+
+    get_logger().warning("ioc_feed_parse_failed", location=location, error=error)
 
 
 def evaluate_composite_iocs(matches: list[IocMatch], rules: list[dict[str, Any]]) -> list[IocMatch]:
