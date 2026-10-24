@@ -10,7 +10,19 @@ completes (see `conductor/workflow.md`).
 
 ## [Unreleased]
 
-_Nothing yet._
+### Fixed
+
+- **A bundle export tells the operator where the zip is.**
+  `kokertechdfs.exports.export_case_bundle` promises "the engine's outcome dict
+  with an additional `output` key for the GUI" and returned the engine's dict
+  untouched, while the engine names the file `bundle_path`. The bundle-export
+  banner therefore read `Bundle exported: ` with no path, `set_last_export("")`
+  cleared the remembered path instead of setting it, and Open Report stayed
+  disabled over a zip that had just been written to `<case>/exports`. The wrapper
+  now sets `output` from `bundle_path`, falling back to the path it asked for.
+  Pinned by `tests/unit/test_export_bundle_output.py` and
+  `tests/gui/test_bundle_export_banner.py`, both failing against the previous
+  wrapper.
 
 ## [1.2.0] - 2026-10-24
 

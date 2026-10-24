@@ -232,7 +232,7 @@ def export_case_bundle(
 
     from dfs.core._case_reporting import export_case_bundle as _engine_bundle
 
-    return _engine_bundle(
+    payload = _engine_bundle(
         case_dir=case,
         output_path=out,
         include_registered_artifacts=include_registered_artifacts,
@@ -241,6 +241,11 @@ def export_case_bundle(
         source_commands=source_commands,
         device_serials=device_serials,
     )
+    # The engine names the file it wrote `bundle_path`; this wrapper's callers read
+    # `output`, and the missing key was read as an empty path — the GUI announced
+    # "Bundle exported: " with the zip sitting in `<case>/exports`, and its Open
+    # Report button stayed disabled because there was no path to remember.
+    return {**payload, "output": str(payload.get("bundle_path") or out)}
 
 
 def _default_template_root() -> Path:
