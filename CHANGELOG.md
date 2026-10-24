@@ -54,6 +54,15 @@ completes (see `conductor/workflow.md`).
   non-animating seal; the shield stays for a real hash match and the warning sign
   for a mismatch. Pinned by three tests in `tests/unit/test_record_verdict_surfaces.py`.
 
+- **The frozen CLI can run the command groups it lists.**
+  `packaging/kokertechdfs.spec` bundled `dfs_headless_cli` through the modules
+  static analysis could see, while the root CLI imports its groups lazily through
+  `importlib`. A freshly built bundle answered `dfs --version`, `case --help` and
+  `actions`, then failed `dfs report generate` with `ModuleNotFoundError: No
+  module named 'dfs_headless_cli.report'`. The spec now reads the lazy table from
+  `dfs_headless_cli.main` and adds all 20 registered modules as hidden imports,
+  so a new command group is bundled without a second list to maintain.
+
 - **A bundle export tells the operator where the zip is.**
   `kokertechdfs.exports.export_case_bundle` promises "the engine's outcome dict
   with an additional `output` key for the GUI" and returned the engine's dict
