@@ -14,6 +14,12 @@ requires-python = ">=3.12"
 license = { text = "GPL-3.0-only" }
 dependencies = [
     "PySide6>=6.6",
+    # The engine is a hard dependency, not an optional extra: the GUI imports it
+    # at module scope (``from dfs.core.console import NO_CONSOLE_FLAG`` in
+    # exports.py), so a clean ``pip install kokertechdfs`` without it starts the
+    # console script and dies with ModuleNotFoundError (REL-6). The two ship at
+    # the same version; the range keeps a 1.x engine compatible.
+    "dfs>=1.2.0,<2.0",
 ]
 
 [project.optional-dependencies]

@@ -79,6 +79,27 @@ def test_a_written_record_is_carried_in_the_result_with_its_path(
         window.close()
 
 
+def test_the_record_names_the_action_that_ran_not_the_selection(
+    qapp, tmp_path: pathlib.Path
+) -> None:
+    """Switching selection mid-run must not drop a gated action's record."""
+    window = _window(tmp_path)
+    try:
+        # The dispatched action is confirm-gated; the selection has since moved
+        # to a non-confirm action, which used to suppress the record entirely.
+        window._running_action = {"id": _ACTION_ID, "confirm": True}
+        window._current_action = {"id": "device.info", "confirm": False}
+
+        window._on_result(_ACTION_ID, {"ok": True})
+
+        record = window.last_result["authorization_record"]
+        assert record["ok"] is True
+        assert pathlib.Path(record["path"]).is_file()
+        assert window._running_action is None
+    finally:
+        window.close()
+
+
 def test_a_non_confirm_action_writes_no_record(qapp, tmp_path: pathlib.Path) -> None:
     window = _window(tmp_path)
     try:

@@ -144,6 +144,24 @@ def test_deauth_capture_uses_its_timeout_window(tmp_path: pathlib.Path) -> None:
     assert result.error == "Handshake not captured after deauth"
 
 
+def test_deauth_capture_refuses_a_non_positive_window(tmp_path: pathlib.Path) -> None:
+    """A zero-second window would report a deauthentication that never ran.
+
+    The loop breaks before the forced handshake, so the result used to say
+    "Handshake not captured after deauth" for a deauth that was never sent.
+    """
+    capture = HandshakeCapture()
+
+    with patch.object(capture, "_start_capture") as start:
+        for window in (0.0, -1.0):
+            with pytest.raises(ValueError, match="timeout_s must be positive"):
+                capture.deauth_capture(
+                    "aa:bb:cc:dd:ee:ff", output_dir=str(tmp_path), timeout_s=window
+                )
+
+    start.assert_not_called()
+
+
 def test_deauth_capture_stops_waiting_when_the_check_cannot_run(
     tmp_path: pathlib.Path,
 ) -> None:

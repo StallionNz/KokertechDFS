@@ -22,8 +22,12 @@ import shutil
 import sqlite3
 import tempfile
 
+from dfs.core.cleanup import register_temp_path, unregister_temp_path
+
 _SQLITE_HEADER = b"SQLite format 3\x00"
 _SIDECARS = ("-wal", "-shm", "-journal")
+#: Directory the private copy is made in, inside the case that owns the evidence.
+_SCRATCH_DIR = ".dfs-evidence"
 
 
 def read_only_uri(path: pathlib.Path) -> str:
@@ -61,11 +65,52 @@ class _PrivateCopyConnection(sqlite3.Connection):
             copy_dir = self.private_copy
             self.private_copy = None
             if copy_dir is not None:
+                unregister_temp_path(copy_dir)
                 shutil.rmtree(copy_dir, ignore_errors=True)
+                # The scratch directory exists only to hold copies. Remove it when
+                # no concurrent read is using it; a failure just means someone is.
+                try:
+                    copy_dir.parent.rmdir()
+                except OSError:
+                    pass
 
 
 def _sidecar(path: pathlib.Path, suffix: str) -> pathlib.Path:
     return pathlib.Path(str(path) + suffix)
+
+
+def _case_root(path: pathlib.Path) -> pathlib.Path | None:
+    """Return the case workspace that owns *path*, or ``None`` outside a case.
+
+    A private copy of evidence belongs inside the case it was read from: the
+    system temp directory is somewhere the OS may clear and another local user
+    may read, and a copy left there after a killed parse is evidence outside the
+    custody boundary. The case root is the nearest ancestor holding a manifest.
+    """
+    try:
+        resolved = path.resolve()
+    except OSError:
+        return None
+    for parent in resolved.parents:
+        if (parent / "case_manifest.json").is_file():
+            return parent
+    return None
+
+
+def _private_copy_dir(path: pathlib.Path) -> pathlib.Path:
+    """Create the directory the private copy is written into.
+
+    Inside a case it lives under ``<case>/.dfs-evidence/`` so the copy is at
+    least inside the workspace the examiner handed over; outside a case there is
+    no better place than the system temp directory, but the directory is
+    registered for cleanup either way so a crash cannot leave it behind.
+    """
+    case_root = _case_root(path)
+    if case_root is not None:
+        scratch = case_root / _SCRATCH_DIR
+        scratch.mkdir(parents=True, exist_ok=True)
+        return pathlib.Path(tempfile.mkdtemp(prefix="read-", dir=scratch))
+    return pathlib.Path(tempfile.mkdtemp(prefix="dfs-evidence-"))
 
 
 def _is_wal_database(path: pathlib.Path) -> bool:
@@ -84,8 +129,10 @@ def open_evidence_db(path: pathlib.Path) -> sqlite3.Connection:
     SQLite writes two sidecars — ``-wal`` and ``-shm`` — beside a database whose
     header declares the WAL format, even when the connection is read-only, and it
     cannot map a log that is present without the ``-shm``. So when a log or
-    journal exists the read happens on a private copy in a temporary directory,
-    which the returned connection deletes when it is closed. Otherwise
+    journal exists the read happens on a private copy — inside the case
+    (``<case>/.dfs-evidence/``) when the evidence belongs to one, else in the
+    system temp directory, and registered for cleanup either way — which the
+    returned connection deletes when it is closed. Otherwise
     ``immutable=1`` is safe: a checkpointed log is committed data, so there is
     nothing left to ignore, and the flag keeps SQLite from creating the pair.
 
@@ -96,7 +143,8 @@ def open_evidence_db(path: pathlib.Path) -> sqlite3.Connection:
     case directory.
     """
     if any(_sidecar(path, suffix).exists() for suffix in _SIDECARS):
-        copy_dir = pathlib.Path(tempfile.mkdtemp(prefix="dfs-evidence-"))
+        copy_dir = _private_copy_dir(path)
+        register_temp_path(copy_dir)
         copy = copy_dir / path.name
         try:
             shutil.copyfile(path, copy)
@@ -109,6 +157,7 @@ def open_evidence_db(path: pathlib.Path) -> sqlite3.Connection:
                 read_only_uri(copy), uri=True, factory=_PrivateCopyConnection
             )
         except BaseException:
+            unregister_temp_path(copy_dir)
             shutil.rmtree(copy_dir, ignore_errors=True)
             raise
         connection.private_copy = copy_dir

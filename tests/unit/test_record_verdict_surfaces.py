@@ -283,3 +283,35 @@ def test_a_report_without_an_integrity_block_claims_no_custody_verdict() -> None
     assert "Chain of Custody Not Verified" in html
     assert "Chain of Custody Verified" not in html
     assert "ALL CLEAR" not in html
+
+
+def test_the_executive_seal_carries_the_record_verdict_without_an_evidence_chain(
+    tmp_path: Path,
+) -> None:
+    """SPEC-9: an empty case still says whether its record verifies.
+
+    The evidence-chain tab renders `Case record:` only for a non-empty chain, so
+    a case with no artifacts whose audit trail was edited showed no record
+    verdict anywhere in the executive report.
+
+    Deleting the only event leaves an empty trail, which the store reports as
+    ``unavailable`` — not ``invalid``: nothing was read that disagreed, the
+    trail simply is not there (see ``test_case_event_chain``). The seal must
+    therefore carry whichever verdict the core computed, never a silent pass.
+    """
+    case_dir = tmp_path / "empty-case"
+    create_case_workspace(
+        case_dir=case_dir, case_id="CASE-EMPTY", examiner="Examiner", title="Empty"
+    )
+    _break_the_trail(case_dir)
+
+    report = case_integrity_report(case_dir)
+    verdict = report["summary"]["case_record_status"]
+    assert verdict == "unverified"
+    assert verdict != "verified"
+
+    html = _executive_html(report)
+
+    assert "No Chain of Custody to Verify" in html
+    assert f"Case record: {verdict}" in html
+    assert f'class="badge critical">Case record: {verdict}' in html

@@ -48,6 +48,25 @@ class ExploitError(DfsError):
         super().__init__(message, error_code="DF-4005")
 
 
+class AuditTrailError(DfsError):
+    """An audit record could not be written to the case it belongs to.
+
+    Raised for a live operation, after it ran: a case that does not contain the
+    operation is the failure this trail exists to prevent, and a warning in a log
+    nobody reads is how a high-risk action ends up saying nothing happened. A
+    simulation logs instead, because nothing occurred that the case has to
+    account for.
+
+    It derives from :class:`DfsError` rather than ``RuntimeError`` so the CLI's
+    own handler turns it into a Click error carrying this message, instead of the
+    generic "Unexpected error while running …" a bare runtime error produced
+    while the record — and the fact the action ran — went unsaid.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, error_code="DF-4007")
+
+
 class RuntimeInstrumentationError(DfsError):
     """Frida/runtime instrumentation errors."""
 

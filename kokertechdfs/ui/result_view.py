@@ -370,9 +370,13 @@ class ResultView(QWidget):
         self.evidenceFlagged.emit(payload)
 
     def _on_filter_changed(self, text: str) -> None:
-        """Filter table rows or tree items based on search query."""
+        """Filter the table rows and the tree, which is the default view.
+
+        The handler used to hide table rows only, while ``show_result`` selects
+        the tree view; typing a term therefore changed nothing on screen (UI-5).
+        The hex inspector is raw bytes, so it is deliberately not filtered.
+        """
         query = text.strip().lower()
-        # Filter table
         for row in range(self.data_table.rowCount()):
             matched = False
             for col in range(self.data_table.columnCount()):
@@ -381,6 +385,30 @@ class ResultView(QWidget):
                     matched = True
                     break
             self.data_table.setRowHidden(row, not matched if query else False)
+        model = self.data_tree.model()
+        root = model.invisibleRootItem() if hasattr(model, "invisibleRootItem") else None
+        if root is not None:
+            self._filter_tree_rows(root, self.data_tree.rootIndex(), query)
+
+    def _filter_tree_rows(self, parent, parent_index, query: str) -> bool:
+        """Hide rows with no match in their cells or anywhere beneath them.
+
+        Returns True when any row at this level stayed visible, so a parent whose
+        only match is a descendant keeps its row instead of hiding its children.
+        """
+        visible = False
+        for row in range(parent.rowCount()):
+            key_item = parent.child(row, 0)
+            value_item = parent.child(row, 1)
+            cells = [item.text() for item in (key_item, value_item) if item is not None]
+            own_text = " ".join(cells).lower()
+            child_visible = False
+            if key_item is not None and key_item.rowCount():
+                child_visible = self._filter_tree_rows(key_item, key_item.index(), query)
+            row_visible = (not query) or (query in own_text) or child_visible
+            self.data_tree.setRowHidden(row, parent_index, not row_visible)
+            visible = visible or row_visible
+        return visible
 
     def clear(self) -> None:
         self.show_banner("Running...", COLORS["warning"])

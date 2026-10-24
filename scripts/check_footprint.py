@@ -52,6 +52,16 @@ MAX_SOURCE_BYTES = 40 * 1024 * 1024
 #: code; everything else in the source tree is text and fixtures.
 MAX_SOURCE_FILE_BYTES = 1024 * 1024
 
+#: The delivered PyInstaller bundle must fit in this. The source budget above
+#: excludes ``dist`` as build output, which left the one artifact users download
+#: unmeasured (REL-10): an accidentally bundled dependency tree could double it
+#: without a decision. 1 GiB is a ceiling, not a target — it sits well above
+#: today's bundle and well below "someone added a second Qt".
+MAX_BUNDLE_BYTES = 1024 * 1024 * 1024
+
+#: Where ``pyinstaller packaging/kokertechdfs.spec`` writes the onedir bundle.
+BUNDLE_DIR = REPO_ROOT / "dist" / "kokertechdfs"
+
 #: Files allowed to exceed :data:`MAX_SOURCE_FILE_BYTES`, each with its reason.
 #: One entry: a generated bundle whose provenance is pinned beside it. It is 474 KB
 #: today, so this is a standing exception rather than an active one — a rebuild that
@@ -310,6 +320,32 @@ def mib(value: int) -> str:
     return f"{value / (1024 * 1024):.1f} MiB"
 
 
+def bundle_footprint(directory: pathlib.Path | None = None) -> int | None:
+    """Return the onedir bundle's size in bytes, or None when it is not built.
+
+    ``None`` is not ``0``: an unbuilt bundle is a measurement that did not
+    happen, and reporting it as zero would read as a pass.
+    """
+    root = directory if directory is not None else BUNDLE_DIR
+    if not root.is_dir():
+        return None
+    total = 0
+    for item in root.rglob("*"):
+        if item.is_file():
+            total += item.stat().st_size
+    return total
+
+
+def bundle_problems(size: int | None) -> list[str]:
+    """Return the budget violations for a measured bundle size."""
+    if size is None or size <= MAX_BUNDLE_BYTES:
+        return []
+    relative = BUNDLE_DIR.relative_to(REPO_ROOT).as_posix()
+    return [
+        f"delivered bundle {mib(size)} exceeds the {mib(MAX_BUNDLE_BYTES)} ceiling ({relative})"
+    ]
+
+
 def local_only_footprint() -> list[tuple[str, int]]:
     """Return the size of each local-only top-level tree, largest first.
 
@@ -370,6 +406,12 @@ def report() -> dict[str, Any]:
         f"in {measurement['source_files']} files"
     )
     print(f"Budget:           {mib(MAX_SOURCE_BYTES)} total, {mib(MAX_SOURCE_FILE_BYTES)} per file")
+    bundle_size = bundle_footprint()
+    if bundle_size is None:
+        print("Bundle footprint: not built (dist/kokertechdfs absent)")
+    else:
+        print(f"Bundle footprint: {mib(bundle_size)} (ceiling {mib(MAX_BUNDLE_BYTES)})")
+    measurement["bundle_bytes"] = bundle_size
     for relative, size in measurement["oversize"]:
         print(f"  oversized: {mib(size)} {relative}")
     if measurement["missing_from_gitignore"]:
@@ -415,6 +457,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     problems: list[str] = []
     if int(measurement["source_bytes"]) > MAX_SOURCE_BYTES:
         problems.append(f"source footprint {mib(measurement['source_bytes'])} exceeds the budget")
+    problems += bundle_problems(measurement.get("bundle_bytes"))
     problems += [
         f"undersized allowance broken by oversized file: {relative} ({mib(size)})"
         for relative, size in measurement["oversize"]

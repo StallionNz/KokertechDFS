@@ -202,3 +202,83 @@ def test_list_packages_skips_malformed_lines(tmp_path: Path) -> None:
         side_effect=RuntimeError("adb unavailable"),
     ):
         assert extractor.list_packages("device") == []
+
+
+def _adb_pull_directory(files: dict[str, bytes], returncode: int) -> Any:
+    """Model ``adb pull <dir> <destination>``: write a tree into the destination."""
+
+    def run(cmd: list[str], **_kwargs: Any) -> ProcessResult:
+        if "pull" in cmd:
+            destination = Path(cmd[-1])
+            destination.mkdir(parents=True, exist_ok=True)
+            for name, content in files.items():
+                target = destination / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content)
+        return ProcessResult(tuple(cmd), returncode, "", "adb: error: failed to copy")
+
+    return run
+
+
+def test_a_failed_directory_pull_leaves_no_partial_tree(tmp_path: Path) -> None:
+    """An interrupted directory pull must not leave a tree at the destination.
+
+    ``pull_file`` publishes a ``.part`` only on success; ``pull_directory``
+    handed adb the final path, so the caller counted whatever half-arrived.
+    """
+    extractor = DataExtractor(output_dir=tmp_path)
+    destination = tmp_path / "fs" / "sdcard"
+
+    with patch(
+        "dfs.modules.exploitation.adb_tcp.extractor.run_process",
+        side_effect=_adb_pull_directory({"a.txt": b"half a tree"}, returncode=1),
+    ):
+        success, local_path = extractor.pull_directory("device", "/sdcard/", destination)
+
+    assert success is False
+    assert local_path is None
+    assert not destination.exists()
+    assert list(destination.parent.iterdir()) == []
+
+
+def test_a_completed_directory_pull_publishes_the_tree(tmp_path: Path) -> None:
+    """The destination appears only after a finished directory transfer."""
+    extractor = DataExtractor(output_dir=tmp_path)
+    destination = tmp_path / "fs" / "sdcard"
+
+    with patch(
+        "dfs.modules.exploitation.adb_tcp.extractor.run_process",
+        side_effect=_adb_pull_directory(
+            {"a.txt": b"a whole tree", "nested/b.bin": b"payload"}, returncode=0
+        ),
+    ):
+        success, local_path = extractor.pull_directory("device", "/sdcard/", destination)
+
+    assert success is True
+    assert local_path == destination
+    assert (destination / "a.txt").read_bytes() == b"a whole tree"
+    assert (destination / "nested" / "b.bin").read_bytes() == b"payload"
+    assert sorted(path.name for path in destination.parent.iterdir()) == ["sdcard"]
+
+
+def test_a_publish_failure_removes_the_partial_tree(tmp_path: Path) -> None:
+    """When the rename fails, the finished transfer is not left as a ``.part``."""
+    extractor = DataExtractor(output_dir=tmp_path)
+    destination = tmp_path / "fs" / "sdcard"
+
+    with (
+        patch(
+            "dfs.modules.exploitation.adb_tcp.extractor.run_process",
+            side_effect=_adb_pull_directory({"a.txt": b"a whole tree"}, returncode=0),
+        ),
+        patch(
+            "dfs.modules.exploitation.adb_tcp.extractor.os.replace",
+            side_effect=OSError("destination busy"),
+        ),
+    ):
+        success, local_path = extractor.pull_directory("device", "/sdcard/", destination)
+
+    assert success is False
+    assert local_path is None
+    assert not destination.exists()
+    assert list(destination.parent.iterdir()) == []

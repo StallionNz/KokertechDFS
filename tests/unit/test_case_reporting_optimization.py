@@ -14,7 +14,7 @@ from dfs.core._case_reporting import (
     generate_case_chain_of_custody,
     summarize_case_manifest,
 )
-from dfs.core.case import create_case_workspace, load_case_manifest
+from dfs.core.case import create_case_workspace, load_case_manifest, register_case_artifact
 
 
 def _create_case(case_dir: pathlib.Path, case_id: str = "TEST-001") -> None:
@@ -108,3 +108,70 @@ def test_report_functions_standalone_without_manifest_kwarg(
 
     custody = generate_case_chain_of_custody(case_dir)
     assert isinstance(custody, str)
+
+
+def test_build_report_context_loads_the_manifest_once(
+    monkeypatch: Any, tmp_path: pathlib.Path
+) -> None:
+    """PERF-2: one store read serves the summary, the inventory and the verdict."""
+    from dfs.core import _case_reporting as reporting_mod
+    from dfs.modules.reporting import context as context_mod
+
+    case_dir = tmp_path / "case"
+    _create_case(case_dir)
+    artifact = case_dir / "evidence" / "capture.bin"
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    artifact.write_bytes(b"evidence")
+    register_case_artifact(
+        case_dir=case_dir, path=artifact, category="forensics-dump", source_command="demo"
+    )
+
+    loads: list[str] = []
+    real_context_load = context_mod.load_case_manifest
+    real_reporting_load = reporting_mod.load_case_manifest
+
+    def counting_context_load(path: pathlib.Path) -> Any:
+        loads.append(f"context:{path}")
+        return real_context_load(path)
+
+    def counting_reporting_load(path: pathlib.Path) -> Any:
+        loads.append(f"reporting:{path}")
+        return real_reporting_load(path)
+
+    monkeypatch.setattr(context_mod, "load_case_manifest", counting_context_load)
+    monkeypatch.setattr(reporting_mod, "load_case_manifest", counting_reporting_load)
+
+    context_mod.build_report_context(case_id=None, artifacts=[], case_dir=case_dir)
+
+    assert len(loads) == 1, f"expected one manifest load, saw {loads}"
+
+
+def test_bundle_export_hashes_each_artifact_once(monkeypatch: Any, tmp_path: pathlib.Path) -> None:
+    """PERF-3: the export reads each artifact's bytes once, not twice."""
+    from dfs.core import _case_reporting as reporting_mod
+
+    case_dir = tmp_path / "case"
+    _create_case(case_dir)
+    for index in range(3):
+        artifact = case_dir / "evidence" / f"capture-{index}.bin"
+        artifact.parent.mkdir(parents=True, exist_ok=True)
+        artifact.write_bytes(b"evidence")
+        register_case_artifact(
+            case_dir=case_dir,
+            path=artifact,
+            category="forensics-dump",
+            source_command="demo",
+        )
+
+    hashed: list[str] = []
+    real_hash = reporting_mod.sha256_file
+
+    def counting_hash(path: pathlib.Path) -> Any:
+        hashed.append(str(path))
+        return real_hash(path)
+
+    monkeypatch.setattr(reporting_mod, "sha256_file", counting_hash)
+
+    export_case_bundle(case_dir=case_dir, output_path=tmp_path / "bundle.zip")
+
+    assert len(hashed) == 3, f"each artifact must be hashed once, saw {hashed}"

@@ -47,6 +47,35 @@ def test_the_rulebook_is_shipped_source_not_ignored_state() -> None:
     assert policy.gitignored_source_entries() == []
 
 
+def test_the_delivered_bundle_is_measured(tmp_path) -> None:
+    """The source budget excludes ``dist``, so the shipped bundle needs its own."""
+    bundle = tmp_path / "kokertechdfs"
+    (bundle / "_internal").mkdir(parents=True)
+    (bundle / "dfs.exe").write_bytes(b"x" * 10)
+    (bundle / "_internal" / "lib.dll").write_bytes(b"y" * 40)
+
+    assert policy.bundle_footprint(bundle) == 50
+
+
+def test_an_unbuilt_bundle_is_not_measured_as_zero(tmp_path) -> None:
+    """A measurement that did not happen must not read as a pass."""
+    assert policy.bundle_footprint(tmp_path / "absent") is None
+    assert policy.bundle_problems(None) == []
+
+
+def test_an_oversized_bundle_fails_the_budget(monkeypatch, tmp_path) -> None:
+    bundle = tmp_path / "kokertechdfs"
+    bundle.mkdir()
+    (bundle / "dfs.exe").write_bytes(b"x" * 2048)
+    monkeypatch.setattr(policy, "MAX_BUNDLE_BYTES", 100)
+
+    problems = policy.bundle_problems(policy.bundle_footprint(bundle))
+
+    assert len(problems) == 1
+    assert "delivered bundle" in problems[0]
+    assert "ceiling" in problems[0]
+
+
 def test_build_output_is_excluded_and_source_is_not() -> None:
     excluded = (
         "dfs/dfs_core.pdb",

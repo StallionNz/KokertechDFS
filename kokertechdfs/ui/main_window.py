@@ -59,7 +59,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QDockWidget,
@@ -98,6 +98,7 @@ from kokertechdfs.ui.module_card import ModuleCard
 from kokertechdfs.ui.module_window import ModuleWindow
 from kokertechdfs.ui.record_verifier import RecordVerifier
 from kokertechdfs.ui.status_bar import StatusBar
+from kokertechdfs.workers import WorkerScheduler
 
 
 def write_evidence_bookmark(case_dir: Path, case_id: str, evidence: dict[str, Any]) -> str:
@@ -603,6 +604,23 @@ class MainWindow(QMainWindow):
         self._current_theme = "matrix"
         self._current_zoom = 1.0
         self._active_job_map: dict[str, str] = {}
+        #: Distinguishes two runs of the same action id, which used to share one
+        #: job row (`_active_job_map[action_id]`) and mark each other complete.
+        self._job_seq = 0
+
+        # Device-panel quick actions run on the same worker lane module actions
+        # use: the slot used to call the engine callback directly, freezing the
+        # window (and the poller) until ADB returned.
+        # A proxy, not the bound value: ``set_callback`` replaces
+        # ``self._callback`` after construction and the lane must follow it.
+        self._quick_scheduler = WorkerScheduler(
+            lambda action_id, params: self._callback(action_id, params), parent=self
+        )
+        self._quick_scheduler.signals.resultReady.connect(self._on_quick_action_result)
+        self._quick_scheduler.signals.busyChanged.connect(self._on_quick_busy)
+        self._quick_poll_timer = QTimer(self)
+        self._quick_poll_timer.setInterval(25)
+        self._quick_poll_timer.timeout.connect(self._quick_scheduler.check_idle)
 
         # The trail verdict is read off the event-loop thread: the read streams
         # and re-hashes the whole log, and doing it inline froze a case switch
@@ -818,28 +836,49 @@ class MainWindow(QMainWindow):
             include_hidden=self._advanced_mode,
         )
         window.destroyed.connect(lambda: self._forget_module_window(window))
-        window.action_started.connect(self._on_job_started)
-        window.action_finished.connect(self._on_job_finished)
+        # Carry the window identity with the signal: two windows can run the same
+        # action id at once, and a map keyed by the action alone attributed both
+        # results to whichever run registered last.
+        window.action_started.connect(
+            lambda action_id, w=window: self._on_job_started(action_id, str(id(w)))
+        )
+        window.action_finished.connect(
+            lambda action_id, result, w=window: self._on_job_finished(action_id, result, str(id(w)))
+        )
         window.result_view.evidenceFlagged.connect(self._on_evidence_flagged)
         self._module_windows.append(window)
         window.show()
         window.raise_()
         window.activateWindow()
 
-    def _on_job_started(self, action_id: str) -> None:
+    def _on_job_started(self, action_id: str, window_key: str | None = None) -> None:
         import time
 
-        job_id = f"{action_id.split('.')[-1]}_{int(time.time() * 1000) % 100000}"
-        self._active_job_map[action_id] = job_id
+        self._job_seq += 1
+        job_id = f"{action_id.split('.')[-1]}_{int(time.time() * 1000) % 100000}_{self._job_seq}"
+        self._active_job_map[self._job_run_key(action_id, window_key)] = job_id
         target = self._device_panel.selected_serial or "local"
         self._job_monitor_dock.monitor.register_job(job_id, action_id, target)
         self._context.register_job(job_id, action_id, target)
 
-    def _on_job_finished(self, action_id: str, result: dict[str, Any]) -> None:
-        job_id = self._active_job_map.pop(action_id, action_id)
+    def _on_job_finished(
+        self, action_id: str, result: dict[str, Any], window_key: str | None = None
+    ) -> None:
+        key = self._job_run_key(action_id, window_key)
+        job_id = self._active_job_map.pop(key, None)
+        if job_id is None:
+            # No row was registered for this run (a finished signal without a
+            # start): never guess a job id, which used to pop the action id and
+            # mark no row at all.
+            return
         ok = bool(result.get("ok", False))
         self._job_monitor_dock.monitor.update_job(job_id, ok, result)
         self._context.finish_job(job_id, ok, result)
+
+    @staticmethod
+    def _job_run_key(action_id: str, window_key: str | None) -> str:
+        """Identify one run: the window that dispatched it plus the action."""
+        return action_id if window_key is None else f"{window_key}:{action_id}"
 
     def _on_evidence_flagged(self, evidence: dict[str, Any]) -> None:
         """File the flagged result in the active case, or say it was not filed."""
@@ -886,8 +925,21 @@ class MainWindow(QMainWindow):
         )
         dlg.exec()
 
+    #: Status text for the quick actions the device panel can trigger.
+    _QUICK_ACTION_TEXT = {
+        "device.screenshot": ("Screenshot saved", "Screenshot failed"),
+        "device.logcat": ("Logcat snapshot dumped", "Logcat failed"),
+        "device.reboot": ("Reboot requested", "Reboot failed"),
+    }
+
     def _handle_device_quick_action(self, action_name: str, serial: str) -> None:
-        """Execute a quick forensic action triggered from the device panel."""
+        """Dispatch a device-panel quick action to the worker lane.
+
+        This slot used to call the engine callback directly, so a slow or
+        unauthorised device froze the window, the poller and the job monitor
+        until ADB returned. The confirmation dialog stays here — it is a UI
+        question — but the work does not.
+        """
         import time
 
         if action_name == "screenshot":
@@ -897,23 +949,11 @@ class MainWindow(QMainWindow):
                 out_path = str(self._active_case.case_dir / filename)
             else:
                 out_path = filename
-            res = self._callback("device.screenshot", {"serial": serial, "output_path": out_path})
-            if res.get("ok"):
-                self._status_bar.set_message(f"Screenshot saved: {filename}", duration_ms=3000)
-            else:
-                self._status_bar.set_error(
-                    f"Screenshot failed: {res.get('error', 'unknown error')}", duration_ms=3000
-                )
+            self._start_quick_action(
+                "device.screenshot", {"serial": serial, "output_path": out_path}, serial
+            )
         elif action_name == "logcat":
-            res = self._callback("device.logcat", {"serial": serial, "lines": 500})
-            if res.get("ok"):
-                self._status_bar.set_message(
-                    f"Logcat snapshot dumped for {serial}", duration_ms=3000
-                )
-            else:
-                self._status_bar.set_error(
-                    f"Logcat failed: {res.get('error', 'unknown error')}", duration_ms=3000
-                )
+            self._start_quick_action("device.logcat", {"serial": serial, "lines": 500}, serial)
         elif action_name.startswith("reboot_"):
             target = action_name.replace("reboot_", "")
             from PySide6.QtWidgets import QMessageBox
@@ -926,15 +966,37 @@ class MainWindow(QMainWindow):
                 QMessageBox.StandardButton.No,
             )
             if ans == QMessageBox.StandardButton.Yes:
-                res = self._callback("device.reboot", {"serial": serial, "target": target})
-                if res.get("ok"):
-                    self._status_bar.set_message(
-                        f"Rebooting {serial} ({target})...", duration_ms=3000
-                    )
-                else:
-                    self._status_bar.set_error(
-                        f"Reboot failed: {res.get('error', 'unknown error')}", duration_ms=3000
-                    )
+                self._start_quick_action(
+                    "device.reboot", {"serial": serial, "target": target}, serial
+                )
+
+    def _start_quick_action(self, action_id: str, params: dict[str, Any], serial: str) -> None:
+        """Enqueue one quick action and show that it is running."""
+        label = action_id.split(".")[-1]
+        self._device_panel._quick_actions_widget.setEnabled(False)
+        self._status_bar.set_message(f"{label.capitalize()} running…", duration_ms=3000)
+        if not self._quick_poll_timer.isActive():
+            self._quick_poll_timer.start()
+        self._quick_scheduler.enqueue(action_id, params, target_key=serial)
+
+    def _on_quick_action_result(self, action_id: str, result: dict[str, Any]) -> None:
+        """Report a quick action's outcome on the status bar."""
+        ok_text, fail_text = self._QUICK_ACTION_TEXT.get(
+            action_id, ("Quick action finished", "Quick action failed")
+        )
+        if result.get("ok"):
+            self._status_bar.set_message(ok_text, duration_ms=3000)
+        else:
+            self._status_bar.set_error(
+                f"{fail_text}: {result.get('error', 'unknown error')}", duration_ms=3000
+            )
+
+    def _on_quick_busy(self, busy: bool) -> None:
+        """Re-enable the quick actions when the lane drains."""
+        if busy:
+            return
+        self._quick_poll_timer.stop()
+        self._device_panel._quick_actions_widget.setEnabled(True)
 
     @staticmethod
     def _unavailable_callback(action_id: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -1385,6 +1447,8 @@ class MainWindow(QMainWindow):
             return
         self._shutdown_started = True
         self._record_verifier.stop()
+        self._quick_poll_timer.stop()
+        self._quick_scheduler.shutdown()
         self._device_panel.stop()
         for popup in tuple(self._module_windows):
             popup.close()

@@ -85,6 +85,20 @@ class TestDocsGuard:
         _run_guard(_extract_guard(spec), ROOT / "docs")
 
 
+def test_the_gui_package_declares_the_engine_it_imports() -> None:
+    """A clean ``pip install kokertechdfs`` must bring the engine with it.
+
+    The GUI imports ``dfs`` at module scope, so without the dependency the
+    console script installed and then failed on its first import (REL-6).
+    """
+    import tomllib
+
+    manifest = tomllib.loads((ROOT / "kokertechdfs" / "pyproject.toml").read_text(encoding="utf-8"))
+
+    dependencies = manifest["project"]["dependencies"]
+    assert any(dependency.startswith("dfs") for dependency in dependencies), dependencies
+
+
 def _load_clean_dist():
     """Import `packaging/clean_dist.py` by path; there is no package import."""
     module_spec = importlib.util.spec_from_file_location(

@@ -285,12 +285,30 @@ class DevicePanel(QWidget):
         reboot_recovery = menu.addAction("Reboot to Recovery")
         reboot_bootloader = menu.addAction("Reboot to Bootloader")
         action = menu.exec(self._reboot_btn.mapToGlobal(self._reboot_btn.rect().bottomLeft()))
-        if action == reboot_system:
-            self.quickActionTriggered.emit("reboot_system", self._selected_serial)
-        elif action == reboot_recovery:
-            self.quickActionTriggered.emit("reboot_recovery", self._selected_serial)
-        elif action == reboot_bootloader:
-            self.quickActionTriggered.emit("reboot_bootloader", self._selected_serial)
+        targets = {
+            reboot_system: ("reboot_system", "the system"),
+            reboot_recovery: ("reboot_recovery", "recovery mode"),
+            reboot_bootloader: ("reboot_bootloader", "the bootloader"),
+        }
+        target = targets.get(action)
+        if target is None:
+            return
+        operation, destination = target
+        # A reboot drops the device out of whatever it was doing, so it asks
+        # first and names both the device and the target mode (UI-10). The
+        # dialog is the same one ``_enter_demo_mode`` uses for a change of this
+        # size; declining sends nothing.
+        answer = QMessageBox.question(
+            self,
+            "Confirm reboot",
+            f"Reboot device {self._selected_serial} into {destination}?\n\n"
+            "Any pull, triage or extraction running on this device will be interrupted.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.quickActionTriggered.emit(operation, self._selected_serial)
 
     def _update_guidance(self) -> None:
         if self._demo_mode:

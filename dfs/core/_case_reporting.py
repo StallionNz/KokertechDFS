@@ -508,13 +508,20 @@ def generate_case_chain_of_custody(
     notes: str | None = None,
     artifacts: Sequence[CaseArtifact] | None = None,
     _manifest: Any | None = None,
+    _inventory: Sequence[dict[str, Any]] | None = None,
 ) -> str:
+    """Build the chain-of-custody text for a case.
+
+    Pass ``_inventory`` when the caller already has one: the inventory re-hashes
+    every artifact, and the bundle export used to build it twice — once for the
+    verdict, once here — so each artifact was read twice per export (PERF-3).
+    """
     manifest = _manifest or load_case_manifest(case_dir)
     return generate_chain_of_custody(
         case_id=manifest.case_id,
         examiner=manifest.examiner,
         notes=notes,
-        evidence=case_chain_of_custody_items(case_dir, artifacts=artifacts),
+        evidence=case_chain_of_custody_items(case_dir, artifacts=artifacts, _inventory=_inventory),
     )
 
 
@@ -675,6 +682,9 @@ def export_case_bundle(
         notes="Generated automatically during case bundle export.",
         artifacts=selected_artifacts,
         _manifest=manifest,
+        # The integrity report above already re-hashed the bytes; hand its
+        # inventory over instead of making the chain builder read them again.
+        _inventory=integrity["artifacts"],
     )
     # The store's event chain is the case's audit trail, and the store itself is
     # not in the zip. Shipping the checked chain keeps the record of who did what

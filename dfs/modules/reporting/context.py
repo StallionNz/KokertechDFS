@@ -67,11 +67,30 @@ def build_report_context(
     generated = generated_at or time.strftime("%Y-%m-%d %H:%M:%S %z")
     manifest = load_case_manifest(case_dir) if case_dir else None
     resolved_case_id = case_id or (manifest.case_id if manifest else "CASE")
-    case_summary = summarize_case_manifest(case_dir) if case_dir else None
-    evidence_inventory = case_evidence_inventory(case_dir) if case_dir else []
+    # One manifest load serves the summary, the inventory and the integrity
+    # report. Each of them used to re-read the store, so generating a report for
+    # a 2,000-artifact case decoded the same rows four times (PERF-2).
+    case_artifacts = manifest.artifacts if manifest is not None else None
+    case_summary = (
+        summarize_case_manifest(case_dir, _manifest=manifest, _artifacts=case_artifacts)
+        if case_dir
+        else None
+    )
+    evidence_inventory = (
+        case_evidence_inventory(case_dir, artifacts=case_artifacts) if case_dir else []
+    )
     # Reuse the inventory just built: the integrity report re-hashes every
     # artifact, and hashing the whole case twice per report is the dominant cost.
-    integrity = case_integrity_report(case_dir, _inventory=evidence_inventory) if case_dir else None
+    integrity = (
+        case_integrity_report(
+            case_dir,
+            artifacts=case_artifacts,
+            _manifest=manifest,
+            _inventory=evidence_inventory,
+        )
+        if case_dir
+        else None
+    )
     mastg = mastg_summary(artifacts)
     evidence_summary = summarize_evidence_inventory(evidence_inventory, artifacts)
     pdf_status = pdf_backend_status()

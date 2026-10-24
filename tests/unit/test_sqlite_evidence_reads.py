@@ -65,6 +65,86 @@ def test_every_reader_in_the_evidence_packages_opens_through_the_helper() -> Non
     assert offenders == []
 
 
+def _wal_evidence(tmp_path: pathlib.Path, *, in_case: bool) -> pathlib.Path:
+    """Create a WAL-mode database, copy it aside with its log, return the copy.
+
+    The copy is made while the writing connection is still open, so the rows
+    exist only in the log: closing the writer first would checkpoint the log
+    into the database and the read would never need the sidecar path.
+    """
+    case_dir = tmp_path / "case" if in_case else tmp_path
+    evidence_dir = case_dir / "evidence"
+    evidence_dir.mkdir(parents=True)
+    if in_case:
+        (case_dir / "case_manifest.json").write_text("{}", encoding="utf-8")
+    live = tmp_path / "live.db"
+    con = sqlite3.connect(live)
+    try:
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute("CREATE TABLE messages (body TEXT)")
+        con.executemany("INSERT INTO messages VALUES (?)", [(f"m{i}",) for i in range(50)])
+        con.commit()
+        # Copy while the log is still open: the rows live only in the wal.
+        for suffix in ("", "-wal"):
+            source = pathlib.Path(str(live) + suffix)
+            (evidence_dir / ("app.db" + suffix)).write_bytes(source.read_bytes())
+    finally:
+        con.close()
+    return evidence_dir / "app.db"
+
+
+def test_a_private_copy_stays_inside_the_case(tmp_path: pathlib.Path) -> None:
+    """Evidence copied for a WAL read must not land in the system temp directory.
+
+    A killed parse left a cleartext copy of the evidence in ``%TEMP%``: outside
+    the case, the manifest and the bundle, and readable by another local user.
+    """
+    evidence = _wal_evidence(tmp_path, in_case=True)
+    temp_root = pathlib.Path(tempfile.gettempdir())
+    before = set(temp_root.glob("dfs-evidence-*"))
+
+    connection = open_evidence_db(evidence)
+    created = set(temp_root.glob("dfs-evidence-*")) - before
+    try:
+        assert connection.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 50
+        assert created == set(), f"evidence copy escaped to temp: {created}"
+        scratch = tmp_path / "case" / ".dfs-evidence"
+        assert scratch.is_dir()
+        assert list(scratch.iterdir()), "no private copy was made inside the case"
+    finally:
+        connection.close()
+
+    assert not (tmp_path / "case" / ".dfs-evidence").exists()
+
+
+def test_a_private_copy_is_registered_for_crash_cleanup(
+    tmp_path: pathlib.Path, monkeypatch
+) -> None:
+    """The copy is registered on creation and unregistered on close.
+
+    ``close`` covers the normal path; the registration is what covers a process
+    that dies mid-parse, which is the path that used to leave the copy behind.
+    """
+    from dfs.core import sqlite_io
+
+    evidence = _wal_evidence(tmp_path, in_case=False)
+    registered: list[pathlib.Path] = []
+    unregistered: list[pathlib.Path] = []
+    monkeypatch.setattr(sqlite_io, "register_temp_path", registered.append)
+    monkeypatch.setattr(sqlite_io, "unregister_temp_path", unregistered.append)
+
+    connection = open_evidence_db(evidence)
+    assert len(registered) == 1
+    assert registered[0].is_dir()
+    try:
+        assert connection.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 50
+    finally:
+        connection.close()
+
+    assert unregistered == registered
+    assert not registered[0].exists()
+
+
 def test_a_private_copy_is_removed_when_the_connection_is_closed(
     tmp_path: pathlib.Path,
 ) -> None:

@@ -424,3 +424,57 @@ def test_scan_status_flickers_only_on_error_change(qapp) -> None:
     wait_for_refresh(panel, qapp, lambda: not panel.refresh_in_flight)
     assert panel.scan_status.text() == ready_text
     assert panel.scan_status.styleSheet() == ready_style
+
+
+def test_a_reboot_asks_before_it_sends(qapp, monkeypatch) -> None:
+    """A reboot aborts whatever the device was doing, so it is confirm-gated."""
+    from kokertechdfs.ui import device_panel as panel_module
+
+    class _Action:
+        def __init__(self, text: str) -> None:
+            self._text = text
+
+    class _Menu:
+        """Stands in for QMenu so the test can pick Bootloader without a mouse."""
+
+        def __init__(self, _parent=None) -> None:
+            self.actions: list[_Action] = []
+
+        def addAction(self, text: str) -> _Action:  # noqa: N802 — Qt's spelling
+            action = _Action(text)
+            self.actions.append(action)
+            return action
+
+        def exec(self, *_args, **_kwargs) -> _Action:
+            return self.actions[2]
+
+    class _Box:
+        class StandardButton:
+            # Ints, because the caller combines them with ``|``.
+            Yes = 1
+            No = 0
+
+        answer = 0
+
+        @staticmethod
+        def question(*_args, **_kwargs):
+            return _Box.answer
+
+    panel = panel_module.DevicePanel(device_provider=FakeProvider([_DEVICES[0]]))
+    try:
+        panel._selected_serial = "authorized-1"
+        sent: list[tuple[str, str]] = []
+        panel.quickActionTriggered.connect(lambda *args: sent.append(args))
+        monkeypatch.setattr(panel_module, "QMenu", _Menu)
+        monkeypatch.setattr(panel_module, "QMessageBox", _Box)
+
+        _Box.answer = _Box.StandardButton.No
+        panel._on_reboot_clicked()
+        assert sent == []
+
+        _Box.answer = _Box.StandardButton.Yes
+        panel._on_reboot_clicked()
+        assert sent == [("reboot_bootloader", "authorized-1")]
+    finally:
+        panel.stop()
+        panel.close()

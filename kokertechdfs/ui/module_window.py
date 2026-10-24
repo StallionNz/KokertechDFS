@@ -119,6 +119,11 @@ class ModuleWindow(FadeInDialogMixin, QDialog):
                 action for action in module.get("actions", []) if not action.get("hidden", False)
             ]
         self._current_action: dict[str, Any] | None = None
+        #: The action dict captured when Run was pressed. The selection stays
+        #: clickable while an action runs, so ``_current_action`` can point at a
+        #: different action by the time the result arrives; the authorization
+        #: record must describe the action that actually ran.
+        self._running_action: dict[str, Any] | None = None
         self._last_result: dict[str, Any] | None = None
         self._demo_mode = False
         self._scheduler = WorkerScheduler(callback, parent=self)
@@ -471,6 +476,7 @@ class ModuleWindow(FadeInDialogMixin, QDialog):
         self._set_run_enabled(False)
         self._run_button.setText("Running…")
         self._run_button.setAccessibleName("Action running")
+        self._running_action = action
         self.action_started.emit(action_id)
         self._scheduler.enqueue(action_id, params, target_key=self._device_serial)
 
@@ -557,8 +563,11 @@ class ModuleWindow(FadeInDialogMixin, QDialog):
         # High-risk auth persistence: a confirm-gated action always leaves an
         # authorization record. With a case active it is written inside the case
         # (<case>/logs/auth.jsonl) so it travels with the bundle; otherwise it
-        # falls back to the per-user session log.
-        if self._current_action is not None and self._current_action.get("confirm"):
+        # falls back to the per-user session log. The gate reads the dispatched
+        # action, not the live selection: switching selection mid-run used to
+        # drop the record for a confirm-gated action that had already run.
+        dispatched = self._running_action or self._current_action
+        if dispatched is not None and dispatched.get("confirm"):
             case_dir: pathlib.Path | None = None
             if self._case_id is not None and self._case_dir:
                 candidate = pathlib.Path(self._case_dir)
@@ -608,6 +617,7 @@ class ModuleWindow(FadeInDialogMixin, QDialog):
                     "ok": True,
                     "path": str(written_path),
                 }
+        self._running_action = None
         self.action_finished.emit(action_id, result)
 
     def closeEvent(self, event) -> None:  # noqa: N802 — Qt naming
