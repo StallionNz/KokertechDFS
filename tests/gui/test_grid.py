@@ -284,22 +284,36 @@ class TestGridNoRebuildLoop:
         assert window.get_device_panel() is first_panel
 
     def test_no_transient_top_level_windows_on_reapply(self, qapp):
-        """Re-applying the catalog leaves no stray top-level windows."""
+        """Re-applying the catalog leaves no card as a top-level window.
+
+        Counted by type rather than by identity: ``topLevelWidgets()`` holds
+        every window in the process, so comparing ``id()`` sets also asserted
+        that no unrelated widget was collected between the two reads — and a
+        collected widget's id can be reused. A card that becomes top-level is
+        the regression itself: it happens when a rebuild detaches the old cards
+        before deleting them, which is what flashed as a popup.
+        """
 
         from kokertechdfs.ui.main_window import MainWindow
+        from kokertechdfs.ui.module_card import ModuleCard
 
         catalog = {"modules": _SAMPLE_MODULES}
         window = MainWindow(catalog=catalog)
         window.show()
         qapp.processEvents()
-        before = {id(w) for w in QApplication.topLevelWidgets()}
 
+        def stray_cards() -> list[str]:
+            return [
+                widget.module_id
+                for widget in QApplication.topLevelWidgets()
+                if isinstance(widget, ModuleCard)
+            ]
+
+        assert stray_cards() == []
         window.set_full_catalog(catalog)
         # Inspect before deferred deletes run: a rebuild would leave the
         # old cards as transient top-level windows right now.
-        after = {id(w) for w in QApplication.topLevelWidgets()}
-
-        assert after == before
+        assert stray_cards() == []
 
 
 class TestMainWindowIntegration:

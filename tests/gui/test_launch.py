@@ -176,7 +176,14 @@ class TestCatalogPollStops:
             lambda ctx: lambda action_id, params: {"ok": True},
         )
 
-    def test_catalog_applied_exactly_once(self, qapp, monkeypatch):
+    def _drive_launcher_until_applied(self, qapp, monkeypatch, *, settle_ms: int) -> list[dict]:
+        """Run ``main([])`` until the catalog applies, then idle *settle_ms*.
+
+        Returns every ``set_full_catalog`` call. A condition, not a deadline,
+        decides when to quit: a fixed one-shot quit measured how fast the loader
+        thread ran on the day, so on a loaded machine ``main([])`` returned
+        before the catalog arrived and the assertion failed with an empty list.
+        """
         from PySide6.QtCore import QTimer
 
         import kokertechdfs.ui.main_window as mw_mod
@@ -184,7 +191,7 @@ class TestCatalogPollStops:
 
         self._stub_bridge(monkeypatch)
 
-        calls: list = []
+        calls: list[dict] = []
         original = mw_mod.MainWindow.set_full_catalog
 
         def spy(self, catalog):
@@ -193,50 +200,65 @@ class TestCatalogPollStops:
 
         monkeypatch.setattr(mw_mod.MainWindow, "set_full_catalog", spy)
 
-        # A repeating timer, not `singleShot`: under load the launcher's own
-        # startup can outlast the deadline, so a one-shot quit fires while no
-        # event loop is running yet and is discarded — `main([])` then blocks in
-        # `app.exec()` forever, which is how this test hung whole-tree runs.
-        # Timer ticks are delivered by the loop, so the next one lands inside it.
-        quit_timer = QTimer(qapp)
-        quit_timer.timeout.connect(qapp.quit)
-        quit_timer.start(1500)
+        settle = QTimer(qapp)
+        settle.setSingleShot(True)
+        settle.timeout.connect(qapp.quit)
+
+        def check() -> None:
+            # The settle window starts on the first application, so the quit is
+            # tied to the event under test rather than to the loader's speed.
+            if calls and not settle.isActive():
+                settle.start(settle_ms)
+
+        poll = QTimer(qapp)
+        poll.timeout.connect(check)
+        poll.start(20)
+
+        # Hard stop: a launcher whose catalog never arrives would otherwise run
+        # `app.exec()` for the rest of the session.
+        deadline = QTimer(qapp)
+        deadline.setSingleShot(True)
+        deadline.timeout.connect(qapp.quit)
+        deadline.start(20_000)
+
         try:
             main([])
         finally:
-            quit_timer.stop()
+            for timer in (poll, settle, deadline):
+                timer.stop()
+        return calls
 
+    def test_catalog_applied_exactly_once(self, qapp, monkeypatch):
+        calls = self._drive_launcher_until_applied(qapp, monkeypatch, settle_ms=300)
+
+        assert calls, (
+            "the catalog never applied: main() returned before the loader thread "
+            "finished, or the poll never fired"
+        )
         # With the fix the poll applies the catalog once and stops; the old
         # loop called set_full_catalog ~20x/s for as long as the app ran.
-        assert len(calls) == 1
+        assert len(calls) == 1, (
+            f"the catalog was applied {len(calls)} times in the 300 ms after the "
+            "first (a poll that keeps applying rebuilds the grid every 50 ms)"
+        )
 
     @_requires_gui_loop
     def test_launcher_idles_after_startup(self, qapp, monkeypatch):
-        """After the catalog applies, the launcher must not burn CPU.
+        """After the catalog applies, the launcher must not keep applying it.
 
-        Regression guard for the same loop: the poll timer used to rebuild
-        the whole grid every 50 ms forever, keeping the main thread near
-        100% CPU. An idle launcher should consume a small fraction of the
-        wall time (measured ~0.2 CPU/wall ratio; the rebuild loop ~0.7+).
+        Regression guard for the same loop: the poll timer used to rebuild the
+        whole grid every 50 ms forever. This test used to compare process CPU
+        time against wall time, which measured the machine rather than the
+        launcher — a worker thread left behind by another test pushed a healthy
+        build past the 0.75 ratio. An idle launcher applies the catalog once and
+        stops, so any further application in a second of idling is the failure.
         """
-        import time
+        calls = self._drive_launcher_until_applied(qapp, monkeypatch, settle_ms=1000)
 
-        from PySide6.QtCore import QTimer
-
-        from kokertechdfs.launcher import main
-
-        self._stub_bridge(monkeypatch)
-
-        QTimer.singleShot(1500, qapp.quit)
-        cpu_start = time.process_time()
-        wall_start = time.monotonic()
-        main([])
-        cpu_used = time.process_time() - cpu_start
-        wall_used = time.monotonic() - wall_start
-
-        assert cpu_used < wall_used * 0.75, (
-            f"launcher not idle after startup: cpu={cpu_used:.2f}s "
-            f"wall={wall_used:.2f}s (rebuild-loop regression?)"
+        assert calls, "the catalog never applied within 20 s"
+        assert len(calls) == 1, (
+            f"the launcher re-applied the catalog {len(calls) - 1} times in the "
+            "second after startup (rebuild-loop regression?)"
         )
 
 
