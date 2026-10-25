@@ -290,3 +290,244 @@ jobs:
       # recorded provenance. This fails if it changes without a deliberate re-pin.
       - name: Frida bridge bundle matches its provenance
         run: uv run python scripts/pin_frida_bridge.py --check
+
+      # REL-5: this job built the wheel and inspected its contents, and nothing
+      # ever installed it or started its console script — so a change that drops a
+      # package from `[tool.maturin].python-packages` or breaks
+      # `[project.scripts]` passed every gate and reached users as an
+      # ImportError. The venv is throwaway and the commands run from
+      # `$RUNNER_TEMP`, a directory with no checkout in it, so the source tree
+      # cannot stand in for the wheel that was built.
+      - name: Install the built wheel in a clean environment and run it
+        run: |
+          set -euo pipefail
+          uv venv "$RUNNER_TEMP/wheel-smoke"
+          uv pip install --python "$RUNNER_TEMP/wheel-smoke/bin/python" dist/dfs-*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/wheel-smoke/bin/dfs" --version
+          "$RUNNER_TEMP/wheel-smoke/bin/dfs" case init \
+            --case-id WHEEL-SMOKE --examiner CI --title "Wheel smoke" \
+            --output "$RUNNER_TEMP/wheel-smoke-case"
+          "$RUNNER_TEMP/wheel-smoke/bin/dfs" case manifest \
+            --case-dir "$RUNNER_TEMP/wheel-smoke-case" --format text
+
+  # REL-2: the artifact users actually download was built by no gate at all. The
+  # specs were only checked for their docs guard, so the ModuleNotFoundError that
+  # shipped in a rebuilt bundle was found by running it by hand while CI reported
+  # the same commit green. Both specs are built here and both executables are
+  # started. Windows, because both specs are Windows builds.
+  bundle:
+    name: bundle (windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec  # stable
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a  # v2
+      - uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081  # v5
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.13
+        run: uv python install 3.13
+
+      - name: Sync environment
+        run: uv sync --locked --python 3.13 ${{ env.DFS_SYNC_EXTRAS }}
+
+      # PyInstaller is a build tool, not a runtime dependency, so it lives here
+      # rather than in pyproject. Installing it as its own step means a failed
+      # install fails by name instead of turning the build into a skip.
+      - name: Install PyInstaller
+        run: uv pip install --python .venv/Scripts/python.exe "pyinstaller>=6"
+
+      # The GUI spec cleans `dist/kokertechdfs` itself, and the engine-only spec
+      # writes `dist/dfs`; build the GUI first so its clean step cannot touch the
+      # engine-only output.
+      # `python -m PyInstaller`, not the console script: it runs in the same
+      # interpreter the step above installed into, so a missing package cannot be
+      # masked by a different `pyinstaller` earlier on PATH.
+      - name: Build the GUI bundle
+        run: uv run python -m PyInstaller packaging/kokertechdfs.spec --noconfirm --log-level WARN
+
+      - name: Build the engine-only bundle
+        run: uv run python -m PyInstaller packaging/dfs.spec --noconfirm --log-level WARN
+
+      - name: Both frozen executables answer --version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($exe in @('dist/kokertechdfs/dfs.exe', 'dist/dfs/dfs.exe')) {
+            if (-not (Test-Path $exe)) { throw "$exe was not built" }
+            $version = & $exe --version
+            if ($LASTEXITCODE -ne 0) { throw "$exe --version exited $LASTEXITCODE" }
+            Write-Host "$exe -> $version"
+          }
+
+      # The GUI is a windowed binary: it has no console and does not exit on its
+      # own, so the pass condition is that it is still running after the wait.
+      # Exiting first is exactly the failure the old bundle produced — a missing
+      # module that nobody could see without a console.
+      - name: The windowed executable starts
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:QT_QPA_PLATFORM = 'offscreen'
+          $exe = 'dist/kokertechdfs/KokertechDFS.exe'
+          if (-not (Test-Path $exe)) { throw "$exe was not built" }
+          $process = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 10
+          if ($process.HasExited) {
+            throw "$exe exited with code $($process.ExitCode) within 10 s; a started GUI keeps running"
+          }
+          Stop-Process -Id $process.Id -Force
+
+      # REL-10's ceiling, applied by the build that produces the artifact: the
+      # measurement is skipped (not passed) when the bundle is absent, and a
+      # bundle above `MAX_BUNDLE_BYTES` fails here.
+      - name: Delivered bundle is inside its size budget
+        run: uv run python scripts/check_footprint.py --check
+
+      - name: Upload the bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: kokertechdfs-bundle
+          path: dist/kokertechdfs/
+          if-no-files-found: error
+
+  # REL-4: a tag used to produce nothing — every build stayed on the runner and
+  # no checksum was written, so a downloaded artifact could not be told from a
+  # locally modified one. `needs` is the provenance: a tag cannot publish a build
+  # whose commit did not pass every other job, and nothing is rebuilt from a
+  # different tree. Windows, because the bundle it ships is a Windows build.
+  release:
+    name: release (tag)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [python, rust, windows, packaging, bundle]
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          # The tag's own commit, not the branch head the runner defaulted to.
+          ref: ${{ github.ref }}
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec  # stable
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a  # v2
+      - uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081  # v5
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.13
+        run: uv python install 3.13
+
+      - name: Sync environment
+        run: uv sync --locked --python 3.13 ${{ env.DFS_SYNC_EXTRAS }}
+
+      - name: Build wheel and sdist
+        run: uv build
+
+      - name: Install PyInstaller
+        run: uv pip install --python .venv/Scripts/python.exe "pyinstaller>=6"
+
+      - name: Build the GUI bundle
+        run: uv run python -m PyInstaller packaging/kokertechdfs.spec --noconfirm --log-level WARN
+
+      - name: Build the engine-only bundle
+        run: uv run python -m PyInstaller packaging/dfs.spec --noconfirm --log-level WARN
+
+      - name: Both frozen executables answer --version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($exe in @('dist/kokertechdfs/dfs.exe', 'dist/dfs/dfs.exe')) {
+            if (-not (Test-Path $exe)) { throw "$exe was not built" }
+            $version = & $exe --version
+            if ($LASTEXITCODE -ne 0) { throw "$exe --version exited $LASTEXITCODE" }
+            Write-Host "$exe -> $version"
+          }
+
+      - name: Delivered bundle is inside its size budget
+        run: uv run python scripts/check_footprint.py --check
+
+      # One name for the bundle: a directory cannot be attached to a release, and
+      # the engine-only tree is a subset of the GUI one, so zipping the GUI bundle
+      # ships both executables under one checksum.
+      - name: Package the bundle for release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          Compress-Archive -Path 'dist/kokertechdfs' -DestinationPath "dist/kokertechdfs-$version.zip"
+
+      # `Get-FileHash` is what Windows has; the output is written in the format
+      # `sha256sum -c` reads (lower-case hex, two spaces, bare file name), so a
+      # Linux or macOS user can verify a Windows build with the tool they have.
+      - name: Write SHA256SUMS
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $assets = @()
+          $assets += Get-ChildItem dist -Filter 'dfs-*.whl' | Select-Object -ExpandProperty FullName
+          $assets += Get-ChildItem dist -Filter 'dfs-*.tar.gz' | Select-Object -ExpandProperty FullName
+          $assets += Get-ChildItem dist -Filter 'kokertechdfs-*.zip' | Select-Object -ExpandProperty FullName
+          if ($assets.Count -ne 3) { throw "expected wheel, sdist and one bundle zip, found $($assets.Count)" }
+          $lines = foreach ($file in $assets) {
+            $hash = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLower()
+            "$hash  $(Split-Path $file -Leaf)"
+          }
+          # LF endings and no BOM, written as bytes: `sha256sum -c` on Linux reads a
+          # CRLF or a UTF-8 BOM as part of the hash and reports every line as a
+          # malformed checksum.
+          $text = ($lines -join "`n") + "`n"
+          [System.IO.File]::WriteAllText(
+            (Join-Path (Get-Location) 'dist/SHA256SUMS'),
+            $text,
+            (New-Object System.Text.UTF8Encoding($false))
+          )
+          Get-Content 'dist/SHA256SUMS'
+
+      # Checksums written by the same step that hashes the file can still be
+      # wrong (a truncated write, a stale file from an earlier build). Re-read the
+      # list and recompute, so the published sums are ones this job verified.
+      - name: SHA256SUMS matches the files it names
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Push-Location dist
+          foreach ($line in Get-Content 'SHA256SUMS') {
+            $hash, $name = $line -split '\s+', 2
+            if (-not (Test-Path $name)) { throw "SHA256SUMS names a missing file: $name" }
+            $actual = (Get-FileHash -Algorithm SHA256 -Path $name).Hash.ToLower()
+            if ($actual -ne $hash) { throw "checksum mismatch for $name" }
+            Write-Host "ok $name"
+          }
+          Pop-Location
+
+      - name: Upload the release assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+        with:
+          name: release-${{ github.ref_name }}
+          path: |
+            dist/dfs-*.whl
+            dist/dfs-*.tar.gz
+            dist/kokertechdfs-*.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+      # The assets and the sums are attached together, in one release. `--verify-tag`
+      # refuses a tag that does not exist on the remote, which is the difference
+      # between releasing a tag and releasing whatever HEAD happened to be.
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release create "${{ github.ref_name }}" `
+            --verify-tag `
+            --title "${{ github.ref_name }}" `
+            --notes "Built from ${{ github.sha }} by the gates in .github/workflows/ci.yml. Verify a download with SHA256SUMS; see docs/RELEASING.md." `
+            (Get-ChildItem dist/dfs-*.whl | Select-Object -ExpandProperty FullName) `
+            (Get-ChildItem dist/dfs-*.tar.gz | Select-Object -ExpandProperty FullName) `
+            (Get-ChildItem dist/kokertechdfs-*.zip | Select-Object -ExpandProperty FullName) `
+            dist/SHA256SUMS
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed with exit code $LASTEXITCODE" }

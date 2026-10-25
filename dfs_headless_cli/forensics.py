@@ -157,10 +157,20 @@ def snapshot_cmd(
 @click.argument("path", type=READABLE_FILE)
 @click.option("--output", type=click.Path(dir_okay=False, path_type=pathlib.Path))
 @click.option("--case-dir", type=click.Path(file_okay=False, exists=True, path_type=pathlib.Path))
+@click.option(
+    "--deep",
+    is_flag=True,
+    help="Scan every table for exact row counts and read the whole file for the "
+    "integrity check. Off by default: on a multi-gigabyte database the scan is "
+    "minutes of reads for display-only numbers.",
+)
 def sqlite_cmd(
-    path: pathlib.Path, output: pathlib.Path | None, case_dir: pathlib.Path | None
+    path: pathlib.Path,
+    output: pathlib.Path | None,
+    deep: bool,
+    case_dir: pathlib.Path | None,
 ) -> None:
-    analysis = analyze_sqlite(path)
+    analysis = analyze_sqlite(path, deep=True, count_rows=True) if deep else analyze_sqlite(path)
     payload = dataclasses.asdict(analysis)
     output, derived = _resolve_forensics_output(
         output, case_dir, area="derived", filename=f"sqlite_{path.stem}.json"
@@ -180,6 +190,8 @@ def sqlite_cmd(
         if derived:
             console.print(str(output))
         return
+    if not deep:
+        console.print("Integrity check: not run (pass --deep)")
     console.print_json(json.dumps(payload))
 
 

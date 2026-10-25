@@ -18,6 +18,7 @@ from dfs.core.case import (  # noqa: F401 — re-exported for sys.modules consum
     query_case_artifacts,
     register_case_artifact,
     register_case_artifact_with_status,
+    register_case_artifacts,
     summarize_case_manifest,
 )
 from dfs.core.cli_instrumentation import DfsGroup

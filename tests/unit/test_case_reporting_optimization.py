@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 import zipfile
@@ -10,6 +11,7 @@ from typing import Any
 from dfs.core._case_reporting import (
     case_integrity_report,
     case_lineage_graph,
+    case_record_sync_status,
     export_case_bundle,
     generate_case_chain_of_custody,
     summarize_case_manifest,
@@ -175,3 +177,75 @@ def test_bundle_export_hashes_each_artifact_once(monkeypatch: Any, tmp_path: pat
     export_case_bundle(case_dir=case_dir, output_path=tmp_path / "bundle.zip")
 
     assert len(hashed) == 3, f"each artifact must be hashed once, saw {hashed}"
+
+
+def _case_with_one_artifact(tmp_path: pathlib.Path) -> pathlib.Path:
+    case_dir = tmp_path / "case"
+    _create_case(case_dir)
+    artifact = case_dir / "evidence" / "capture.bin"
+    artifact.parent.mkdir(parents=True, exist_ok=True)
+    artifact.write_bytes(b"evidence")
+    register_case_artifact(
+        case_dir=case_dir,
+        path=artifact,
+        category="forensics-dump",
+        source_command="demo",
+        metadata={"note": "nested", "count": 3, "tags": ["a", "b"]},
+    )
+    return case_dir
+
+
+def test_the_in_memory_normalisation_matches_a_json_round_trip(
+    tmp_path: pathlib.Path,
+) -> None:
+    """PERF-9: dropping the round trip must not change what the comparison sees."""
+    from dfs.core import _case_reporting as reporting_mod
+
+    case_dir = _case_with_one_artifact(tmp_path)
+    manifest = load_case_manifest(case_dir)
+
+    round_trip = json.loads(json.dumps(dataclasses.asdict(manifest), default=str))
+
+    assert reporting_mod._jsonable(manifest) == round_trip
+
+
+def test_the_record_comparison_does_not_serialise_the_manifest(
+    monkeypatch: Any, tmp_path: pathlib.Path
+) -> None:
+    """PERF-9: the comparison normalises in memory, it does not dump and parse."""
+    from dfs.core import _case_reporting as reporting_mod
+
+    case_dir = _case_with_one_artifact(tmp_path)
+
+    def refuse(*_args: Any, **_kwargs: Any) -> str:
+        raise AssertionError("the record comparison serialised the manifest")
+
+    monkeypatch.setattr(reporting_mod.json, "dumps", refuse)
+
+    status = case_record_sync_status(case_dir)
+
+    assert status["in_sync"] is True, status
+
+
+def test_a_drifted_snapshot_is_still_out_of_sync(tmp_path: pathlib.Path) -> None:
+    """The reason and the verdict survive the normalisation change."""
+    case_dir = _case_with_one_artifact(tmp_path)
+    record_path = case_dir / "case_manifest.json"
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record["artifacts"][0]["sha256"] = "0" * 64
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+
+    status = case_record_sync_status(case_dir)
+
+    assert status["in_sync"] is False
+    assert status["reason"] == "case_manifest.json does not match the case store"
+
+
+def test_a_missing_snapshot_reports_the_missing_reason(tmp_path: pathlib.Path) -> None:
+    case_dir = _case_with_one_artifact(tmp_path)
+    (case_dir / "case_manifest.json").unlink()
+
+    status = case_record_sync_status(case_dir)
+
+    assert status["in_sync"] is False
+    assert status["reason"] == "case_manifest.json is missing"

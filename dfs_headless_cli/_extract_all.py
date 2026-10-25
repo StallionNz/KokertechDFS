@@ -415,19 +415,32 @@ def run_extract_all(
             total=total_steps,
             metadata={"path_count": len(written_paths)},
         )
-        for written_path in written_paths:
-            cli.register_case_artifact(
-                case_dir=case_dir,
-                path=written_path,
-                category="extract-all-output",
-                source_command="extract all",
-                device_serial=serial,
-                metadata={
+        # One manifest load and one snapshot write for the whole run: the loop
+        # this replaces re-read every artifact in the case and rewrote
+        # ``case_manifest.json`` for each output file (PERF-6).
+        specs = [
+            {
+                "path": written_path,
+                "category": "extract-all-output",
+                "source_command": "extract all",
+                "device_serial": serial,
+                "metadata": {
                     "dataset": written_path.stem,
                     "format": written_path.suffix.lstrip("."),
                     "limit": limit,
                 },
-            )
+            }
+            for written_path in written_paths
+        ]
+        if specs:
+            batch_register = getattr(cli, "register_case_artifacts", None)
+            if batch_register is None:
+                # An injected CLI namespace that predates the batch entry still
+                # registers every output; it just writes a snapshot per file.
+                for spec in specs:
+                    cli.register_case_artifact(**spec)
+            else:
+                batch_register(case_dir=case_dir, specs=specs)
     else:
         emit_progress(
             progress_callback,

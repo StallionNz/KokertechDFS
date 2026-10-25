@@ -226,6 +226,8 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
             area="derived",
             filename=f"sqlite_{path.stem}.json",
         )
+        # The panel shows the structure; the exact counts and the whole-file
+        # integrity check stay off so opening a 4 GB database does not hang.
         analysis = analyze_sqlite(path)
         payload = dataclasses.asdict(analysis)
         if output is not None:

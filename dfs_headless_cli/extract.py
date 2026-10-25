@@ -6,6 +6,7 @@ import click
 
 from dfs.core.case import (
     register_case_artifact,  # noqa: F401 — re-exported for sys.modules consumption
+    register_case_artifacts,  # noqa: F401 — re-exported for sys.modules consumption
 )
 from dfs.core.cli_instrumentation import DfsGroup
 from dfs.core.logging import get_logger

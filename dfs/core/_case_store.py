@@ -119,6 +119,71 @@ def _event_record(row: sqlite3.Row) -> EventRecord:
     )
 
 
+def _job_from_row(row: sqlite3.Row) -> CaseJob:
+    """Build a job from its store row.
+
+    One mapping serves both read paths — the whole-manifest load and the
+    single-row lookup — because two hand-written mappings drift, and a job that
+    reads differently through ``get_job`` than through ``load_manifest`` is the
+    kind of difference a test only notices after a resume writes the wrong row.
+    """
+    return CaseJob(
+        job_id=row["job_id"],
+        action_id=row["action_id"],
+        action_label=row["action_label"],
+        workflow_kind=row["workflow_kind"],
+        status=row["status"],
+        resumable=bool(row["resumable"]),
+        created_at_utc=row["created_at_utc"],
+        updated_at_utc=row["updated_at_utc"],
+        started_at_utc=row["started_at_utc"],
+        ended_at_utc=row["ended_at_utc"],
+        device_serial=row["device_serial"],
+        attempt_count=int(row["attempt_count"]),
+        params=_json_load(row["params_json"], {}),
+        latest_message=row["latest_message"],
+        error_message=row["error_message"],
+        recovery_hint=row["recovery_hint"],
+        logs_path=row["logs_path"],
+        result_artifact_ids=_json_load(row["result_artifact_ids_json"], []),
+        steps=[CaseJobStep(**step) for step in _json_load(row["steps_json"], [])],
+    )
+
+
+def _runtime_session_from_row(row: sqlite3.Row) -> CaseRuntimeSession:
+    """Build a runtime session from its store row (see :func:`_job_from_row`)."""
+    return CaseRuntimeSession(
+        session_id=row["session_id"],
+        name=row["name"],
+        app_id=row["app_id"],
+        session_kind=row["session_kind"],
+        attach_mode=row["attach_mode"],
+        status=row["status"],
+        created_at_utc=row["created_at_utc"],
+        updated_at_utc=row["updated_at_utc"],
+        started_at_utc=row["started_at_utc"],
+        last_connected_at_utc=row["last_connected_at_utc"],
+        ended_at_utc=row["ended_at_utc"],
+        device_id=row["device_id"],
+        pid=row["pid"],
+        connect_count=int(row["connect_count"]),
+        reload_count=int(row["reload_count"]),
+        event_count=int(row["event_count"]),
+        last_event_at_utc=row["last_event_at_utc"],
+        active_script_id=row["active_script_id"],
+        logs_path=row["logs_path"],
+        summary_path=row["summary_path"],
+        latest_message=row["latest_message"],
+        error_message=row["error_message"],
+        recovery_hint=row["recovery_hint"],
+        result_artifact_ids=_json_load(row["result_artifact_ids_json"], []),
+        script_inventory=[
+            CaseRuntimeScript(**script) for script in _json_load(row["script_inventory_json"], [])
+        ],
+        metadata=_json_load(row["metadata_json"], {}),
+    )
+
+
 def _max_sequence(ids: list[str], prefix: str) -> int:
     pattern = re.compile(rf"^{re.escape(prefix)}-(\d+)$")
     max_value = 0
@@ -195,6 +260,12 @@ class CaseStore:
     def __init__(self, case_dir: pathlib.Path) -> None:
         self.case_dir = case_dir
         self.path = _store_path(case_dir)
+        #: Depth of open :meth:`deferred_snapshot` blocks.
+        self._snapshot_defer_depth = 0
+        #: The last manifest a deferred write was asked to write, if any.
+        self._pending_snapshot: CaseManifest | None = None
+        #: True when a write was requested with no manifest, so one must be loaded.
+        self._pending_snapshot_needs_load = False
 
     @classmethod
     def exists(cls, case_dir: pathlib.Path) -> bool:
@@ -516,11 +587,59 @@ class CaseStore:
         silently lags the store is the same defect class as reporting an absence
         the tool never established.
         """
+        path = _manifest_path(self.case_dir)
+        if self._snapshot_defer_depth > 0:
+            # Inside a batch the caller is asking for several writes of one case.
+            # Writing each one re-reads every artifact, job and session and
+            # rewrites the whole file, so five registrations cost five times the
+            # case; the deferral collapses them into the last, complete snapshot.
+            # The last request wins: an explicit snapshot is the post-change
+            # state a caller already built, and a bare write means "load it".
+            if manifest is None:
+                self._pending_snapshot = None
+                self._pending_snapshot_needs_load = True
+            else:
+                self._pending_snapshot = manifest
+                self._pending_snapshot_needs_load = False
+            return path
         if manifest is None:
             manifest = self.load_manifest()
-        path = _manifest_path(self.case_dir)
         write_json(path, dataclasses.asdict(manifest))
         return path
+
+    @contextmanager
+    def deferred_snapshot(self) -> Iterator[None]:
+        """Collapse the snapshot writes of a batch into one, at the end.
+
+        A registration writes ``case_manifest.json`` so the derived file never
+        lags the store; doing that per artifact makes a pull with 200 outputs pay
+        200 full manifest reads plus 200 whole-file writes. Inside this block a
+        write is remembered instead, and the outermost exit writes once from the
+        last complete manifest the block was handed — or from a single load when
+        a caller only ever asked for the default one. A block that raises writes
+        nothing: the store transaction already rolled back, and rewriting the
+        file from the last good manifest would publish a snapshot of a batch that
+        did not happen.
+        """
+        self._snapshot_defer_depth += 1
+        try:
+            yield
+        except BaseException:
+            self._snapshot_defer_depth -= 1
+            if self._snapshot_defer_depth == 0:
+                self._pending_snapshot = None
+                self._pending_snapshot_needs_load = False
+            raise
+        self._snapshot_defer_depth -= 1
+        if self._snapshot_defer_depth > 0:
+            return
+        pending = self._pending_snapshot
+        needs_load = self._pending_snapshot_needs_load
+        self._pending_snapshot = None
+        self._pending_snapshot_needs_load = False
+        if pending is None and not needs_load:
+            return
+        self.write_manifest_snapshot(None if needs_load else pending)
 
     def _touch_case_in_tx(
         self, conn: sqlite3.Connection, *, updated_at_utc: str
@@ -660,7 +779,14 @@ class CaseStore:
         return job
 
     def get_job(self, job_id: str) -> CaseJob | None:
-        return next((job for job in self.load_manifest().jobs if job.job_id == job_id), None)
+        """Return one job from one indexed row, not from a whole-manifest load.
+
+        A workflow updates its job row at every step; reading it by rebuilding
+        every artifact, job and session first made each step cost the whole case.
+        """
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT * FROM jobs WHERE job_id = ?", (job_id,)).fetchone()
+        return None if row is None else _job_from_row(row)
 
     def _insert_runtime_session_in_tx(
         self, conn: sqlite3.Connection, session: CaseRuntimeSession
@@ -748,14 +874,12 @@ class CaseStore:
         return session
 
     def get_runtime_session(self, session_id: str) -> CaseRuntimeSession | None:
-        return next(
-            (
-                session
-                for session in self.load_manifest().runtime_sessions
-                if session.session_id == session_id
-            ),
-            None,
-        )
+        """Return one runtime session from one row (see :meth:`get_job`)."""
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT * FROM runtime_sessions WHERE session_id = ?", (session_id,)
+            ).fetchone()
+        return None if row is None else _runtime_session_from_row(row)
 
     def _sync_counters(self, conn: sqlite3.Connection, manifest: CaseManifest) -> None:
         counters = {
@@ -795,68 +919,13 @@ class CaseStore:
                 )
                 for row in conn.execute("SELECT * FROM artifacts ORDER BY artifact_id")
             ]
-            jobs = []
-            for row in conn.execute("SELECT * FROM jobs ORDER BY job_id"):
-                steps = [CaseJobStep(**step) for step in _json_load(row["steps_json"], [])]
-                jobs.append(
-                    CaseJob(
-                        job_id=row["job_id"],
-                        action_id=row["action_id"],
-                        action_label=row["action_label"],
-                        workflow_kind=row["workflow_kind"],
-                        status=row["status"],
-                        resumable=bool(row["resumable"]),
-                        created_at_utc=row["created_at_utc"],
-                        updated_at_utc=row["updated_at_utc"],
-                        started_at_utc=row["started_at_utc"],
-                        ended_at_utc=row["ended_at_utc"],
-                        device_serial=row["device_serial"],
-                        attempt_count=int(row["attempt_count"]),
-                        params=_json_load(row["params_json"], {}),
-                        latest_message=row["latest_message"],
-                        error_message=row["error_message"],
-                        recovery_hint=row["recovery_hint"],
-                        logs_path=row["logs_path"],
-                        result_artifact_ids=_json_load(row["result_artifact_ids_json"], []),
-                        steps=steps,
-                    )
-                )
-            runtime_sessions = []
-            for row in conn.execute("SELECT * FROM runtime_sessions ORDER BY session_id"):
-                scripts = [
-                    CaseRuntimeScript(**script)
-                    for script in _json_load(row["script_inventory_json"], [])
-                ]
-                runtime_sessions.append(
-                    CaseRuntimeSession(
-                        session_id=row["session_id"],
-                        name=row["name"],
-                        app_id=row["app_id"],
-                        session_kind=row["session_kind"],
-                        attach_mode=row["attach_mode"],
-                        status=row["status"],
-                        created_at_utc=row["created_at_utc"],
-                        updated_at_utc=row["updated_at_utc"],
-                        started_at_utc=row["started_at_utc"],
-                        last_connected_at_utc=row["last_connected_at_utc"],
-                        ended_at_utc=row["ended_at_utc"],
-                        device_id=row["device_id"],
-                        pid=row["pid"],
-                        connect_count=int(row["connect_count"]),
-                        reload_count=int(row["reload_count"]),
-                        event_count=int(row["event_count"]),
-                        last_event_at_utc=row["last_event_at_utc"],
-                        active_script_id=row["active_script_id"],
-                        logs_path=row["logs_path"],
-                        summary_path=row["summary_path"],
-                        latest_message=row["latest_message"],
-                        error_message=row["error_message"],
-                        recovery_hint=row["recovery_hint"],
-                        result_artifact_ids=_json_load(row["result_artifact_ids_json"], []),
-                        script_inventory=scripts,
-                        metadata=_json_load(row["metadata_json"], {}),
-                    )
-                )
+            jobs = [
+                _job_from_row(row) for row in conn.execute("SELECT * FROM jobs ORDER BY job_id")
+            ]
+            runtime_sessions = [
+                _runtime_session_from_row(row)
+                for row in conn.execute("SELECT * FROM runtime_sessions ORDER BY session_id")
+            ]
             return CaseManifest(
                 schema_version=4,
                 case_id=case_row["case_id"],

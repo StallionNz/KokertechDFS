@@ -2,7 +2,11 @@ import pathlib
 import shutil
 import sqlite3
 
+import pytest
+from click.testing import CliRunner
+
 from dfs.core.hashing import sha256_file
+from dfs.modules.forensics import sqlite_analyzer
 from dfs.modules.forensics.sqlite_analyzer import analyze_sqlite
 
 
@@ -17,10 +21,15 @@ def test_analyze_sqlite_tables(tmp_path: pathlib.Path) -> None:
         con.close()
     analysis = analyze_sqlite(db)
     table = next(t for t in analysis.tables if t.name == "t")
-    assert table.row_count == 1
+    # Structure without a scan: an unanalysed database has no recorded count,
+    # and zero would be a claim the analyzer never made.
+    assert table.row_count is None
+    assert table.row_count_source == "not computed"
     assert table.columns[0].name == "id"
     assert analysis.summary["table_count"] == 1
     assert analysis.wal["exists"] is False
+    assert analysis.integrity_check is None
+    assert analysis.integrity_check_status == "not run"
 
 
 def _wal_evidence(tmp_path: pathlib.Path) -> pathlib.Path:
@@ -94,7 +103,7 @@ def test_reading_a_checkpointed_wal_database_creates_nothing_beside_it(
     evidence = _checkpointed_wal_database(tmp_path)
     before = sha256_file(evidence)
 
-    analysis = analyze_sqlite(evidence)
+    analysis = analyze_sqlite(evidence, count_rows=True)
 
     assert next(table for table in analysis.tables if table.name == "t").row_count == 1
     assert sha256_file(evidence) == before
@@ -130,7 +139,7 @@ def test_a_wal_without_its_shm_is_still_read_and_creates_nothing(
     before = sha256_file(evidence)
     recorded = sorted(path.name for path in evidence.parent.iterdir())
 
-    analysis = analyze_sqlite(evidence)
+    analysis = analyze_sqlite(evidence, count_rows=True)
 
     assert next(t for t in analysis.tables if t.name == "messages").row_count == 50
     assert sha256_file(evidence) == before
@@ -172,3 +181,126 @@ def test_a_small_database_is_not_reported_as_truncated(tmp_path: pathlib.Path) -
     assert analysis.summary["truncated"] is False
     assert analysis.summary["hidden_count"] == 0
     assert analysis.summary["table_count"] == 3
+
+
+def test_the_default_analysis_runs_no_integrity_check_or_table_scan(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 4 GB database must not be read whole for numbers that are displayed.
+
+    ``PRAGMA integrity_check`` reads every page and ``SELECT COUNT(*)`` scans
+    every table, so opening ``msgstore.db`` used to look like a hang. The
+    default path must issue neither, and must still report the structure.
+    """
+    db = _database_with_tables(tmp_path / "default.db", 1)
+    seen: list[str] = []
+    real_open = sqlite_analyzer.open_evidence_db
+
+    class Guarded:
+        """A connection that records SQL and refuses the expensive reads."""
+
+        def __init__(self, conn: sqlite3.Connection) -> None:
+            self.__dict__["_conn"] = conn
+
+        def __getattr__(self, name: str):
+            return getattr(self.__dict__["_conn"], name)
+
+        def __setattr__(self, name: str, value) -> None:
+            setattr(self.__dict__["_conn"], name, value)
+
+        def execute(self, sql: str, *args, **kwargs):
+            seen.append(sql)
+            if "integrity_check" in sql:
+                raise AssertionError(f"the default analysis ran {sql}")
+            # The per-table count is the one that scans; the sqlite_master count
+            # is one indexed read and is allowed through.
+            if 'COUNT(*) FROM "' in sql.upper():
+                raise AssertionError(f"the default analysis ran {sql}")
+            return self.__dict__["_conn"].execute(sql, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite_analyzer, "open_evidence_db", lambda path: Guarded(real_open(path)))
+
+    analysis = analyze_sqlite(db)
+
+    table = next(t for t in analysis.tables if t.name == "t0")
+    assert [column.name for column in table.columns] == ["id"]
+    assert table.row_count is None
+    assert table.row_count_source == "not computed"
+    assert analysis.integrity_check is None
+    assert analysis.integrity_check_status == "not run"
+    assert seen, "the guarded connection never saw a query"
+
+
+def test_the_deep_check_still_reports_what_it_did(tmp_path: pathlib.Path) -> None:
+    db = tmp_path / "deep.db"
+    con = sqlite3.connect(str(db))
+    try:
+        con.execute("CREATE TABLE t (id INTEGER)")
+        con.execute("INSERT INTO t VALUES (1)")
+        con.commit()
+    finally:
+        con.close()
+
+    analysis = analyze_sqlite(db, deep=True, count_rows=True)
+
+    assert analysis.integrity_check == "ok"
+    assert analysis.integrity_check_status == "ok"
+    table = next(t for t in analysis.tables if t.name == "t")
+    assert table.row_count == 1
+    assert table.row_count_source == "counted"
+
+
+def test_row_counts_come_from_sqlite_stat1_when_it_has_them(tmp_path: pathlib.Path) -> None:
+    """``ANALYZE`` records counts for free; the analyzer should use them."""
+    db = tmp_path / "analysed.db"
+    con = sqlite3.connect(str(db))
+    try:
+        con.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, body TEXT)")
+        con.executemany("INSERT INTO t (body) VALUES (?)", [(f"b{i}",) for i in range(7)])
+        con.commit()
+        con.execute("ANALYZE")
+        con.commit()
+    finally:
+        con.close()
+
+    analysis = analyze_sqlite(db)
+
+    table = next(t for t in analysis.tables if t.name == "t")
+    assert table.row_count == 7
+    assert table.row_count_source == "sqlite_stat1"
+    # Reading the recorded number is not an integrity check.
+    assert analysis.integrity_check_status == "not run"
+
+
+def test_the_cli_reports_the_check_it_did_not_run(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``dfs forensics sqlite`` must say ``not run``, not imply a clean file."""
+    from dfs_headless_cli import forensics as forensics_cli
+
+    db = _database_with_tables(tmp_path / "cli.db", 1)
+    result = CliRunner().invoke(forensics_cli.forensics, ["sqlite", str(db)])
+
+    assert result.exit_code == 0, result.output
+    assert "Integrity check: not run (pass --deep)" in result.output
+    assert '"integrity_check_status": "not run"' in result.output
+
+
+def test_the_deep_flag_reaches_the_analyzer(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dfs_headless_cli import forensics as forensics_cli
+
+    db = _database_with_tables(tmp_path / "deep-cli.db", 1)
+    calls: list[dict[str, object]] = []
+
+    def fake(path, **kwargs):
+        calls.append(kwargs)
+        return analyze_sqlite(path)
+
+    monkeypatch.setattr(forensics_cli, "analyze_sqlite", fake)
+
+    result = CliRunner().invoke(forensics_cli.forensics, ["sqlite", str(db), "--deep"])
+
+    assert result.exit_code == 0, result.output
+    assert calls == [{"deep": True, "count_rows": True}]

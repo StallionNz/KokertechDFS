@@ -207,6 +207,8 @@ def interactive(app: Any, serial: str | None) -> None:
             continue
         if choice == "11":
             sqlite_path = pathlib.Path(Prompt.ask("SQLite path"))
+            # Structure only: an interactive prompt must not block for minutes
+            # reading every page of a multi-gigabyte evidence database.
             analysis = analyze_sqlite(sqlite_path)
             console.print(f"Tables: {len(analysis.tables)}")
             continue

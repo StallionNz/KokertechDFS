@@ -9,6 +9,7 @@ from dfs.core._case_artifacts import (
     query_case_artifacts,
     register_case_artifact,
     register_case_artifact_with_status,
+    register_case_artifacts,
 )
 from dfs.core._case_common import (
     case_output_path,
@@ -80,6 +81,7 @@ __all__ = [
     "case_artifact_lineage",
     "register_case_artifact",
     "register_case_artifact_with_status",
+    "register_case_artifacts",
     "start_case_job",
     "complete_case_job",
     "fail_case_job",

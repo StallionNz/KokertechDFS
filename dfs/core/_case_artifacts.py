@@ -3,6 +3,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import pathlib
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from dfs.core._case_common import (
@@ -337,6 +338,35 @@ def register_case_artifact(
     ).artifact
 
 
+def register_case_artifacts(
+    *, case_dir: pathlib.Path, specs: Iterable[Mapping[str, Any]]
+) -> list[CaseArtifactRegistration]:
+    """Register several artifacts with one manifest load and one snapshot write.
+
+    ``extract all`` registers its outputs in a loop, and each registration used
+    to read the whole manifest for its conflict check and write
+    ``case_manifest.json`` again — 200 outputs cost 200 full reads and 200
+    whole-file writes of a case that already holds thousands of artifacts. Here
+    the manifest is carried from one registration to the next and the snapshot
+    is written once, after the last one, by :meth:`CaseStore.deferred_snapshot`.
+
+    Each spec is a keyword mapping for :func:`register_case_artifact_with_status`
+    (``path``, ``category``, ``source_command`` and their options). A registration
+    that raises leaves the batch half-done in the store and writes no snapshot,
+    which is the same outcome the caller would get from the loop it replaces.
+    """
+    store = CaseStore.open(case_dir)
+    manifest = store.load_manifest()
+    registrations: list[CaseArtifactRegistration] = []
+    with store.deferred_snapshot():
+        for spec in specs:
+            registration, manifest = _register_case_artifact_in(
+                store=store, manifest=manifest, case_dir=case_dir, **dict(spec)
+            )
+            registrations.append(registration)
+    return registrations
+
+
 def register_case_artifact_with_status(
     *,
     case_dir: pathlib.Path,
@@ -350,14 +380,46 @@ def register_case_artifact_with_status(
     description: str | None = None,
     on_conflict: str = "auto",
 ) -> CaseArtifactRegistration:
-    if on_conflict not in {"auto", "replace", "duplicate", "error"}:
-        raise ValueError(f"Unsupported on_conflict mode: {on_conflict}")
-
     # One store instance for the whole registration: the conflict check, the id
     # allocation and the persist all used to open their own, and each open
     # re-created the schema (see CaseStore._schema_is_current).
     store = CaseStore.open(case_dir)
-    manifest = store.load_manifest()
+    registration, _manifest = _register_case_artifact_in(
+        store=store,
+        manifest=store.load_manifest(),
+        case_dir=case_dir,
+        path=path,
+        category=category,
+        source_command=source_command,
+        device_serial=device_serial,
+        input_paths=input_paths,
+        parent_artifact_ids=parent_artifact_ids,
+        metadata=metadata,
+        description=description,
+        on_conflict=on_conflict,
+    )
+    return registration
+
+
+def _register_case_artifact_in(
+    *,
+    store: CaseStore,
+    manifest: CaseManifest,
+    case_dir: pathlib.Path,
+    path: pathlib.Path,
+    category: str,
+    source_command: str,
+    device_serial: str | None = None,
+    input_paths: list[str] | None = None,
+    parent_artifact_ids: list[str] | None = None,
+    metadata: dict[str, Any] | None = None,
+    description: str | None = None,
+    on_conflict: str = "auto",
+) -> tuple[CaseArtifactRegistration, CaseManifest]:
+    """Register one artifact against *manifest* and return the manifest after it."""
+    if on_conflict not in {"auto", "replace", "duplicate", "error"}:
+        raise ValueError(f"Unsupported on_conflict mode: {on_conflict}")
+
     resolved = path.resolve()
     case_root = case_dir.resolve()
     try:
@@ -420,7 +482,10 @@ def register_case_artifact_with_status(
                 metadata=resolved_metadata,
                 description=resolved_description,
             ):
-                return CaseArtifactRegistration(artifact=existing_artifact, action="reused")
+                return (
+                    CaseArtifactRegistration(artifact=existing_artifact, action="reused"),
+                    manifest,
+                )
 
             updated_artifact = dataclasses.replace(
                 existing_artifact,
@@ -450,7 +515,10 @@ def register_case_artifact_with_status(
                 event_type="artifact.updated",
                 snapshot=updated_manifest,
             )
-            return CaseArtifactRegistration(artifact=updated_artifact, action="updated")
+            return (
+                CaseArtifactRegistration(artifact=updated_artifact, action="updated"),
+                updated_manifest,
+            )
 
     artifact = CaseArtifact(
         artifact_id=store.allocate_id("artifact", prefix="artifact"),
@@ -466,15 +534,16 @@ def register_case_artifact_with_status(
         metadata=resolved_metadata,
         description=resolved_description,
     )
+    created_manifest = dataclasses.replace(
+        manifest, updated_at_utc=created_at, artifacts=[*manifest.artifacts, artifact]
+    )
     store.persist_artifact(
         artifact,
         case_updated_at_utc=created_at,
         event_type="artifact.created",
-        snapshot=dataclasses.replace(
-            manifest, updated_at_utc=created_at, artifacts=[*manifest.artifacts, artifact]
-        ),
+        snapshot=created_manifest,
     )
-    return CaseArtifactRegistration(artifact=artifact, action="created")
+    return CaseArtifactRegistration(artifact=artifact, action="created"), created_manifest
 
 
 # Category prefix -> human-readable summary used when a caller registers an

@@ -84,6 +84,13 @@ _IDENTITY_KEYS = (
 _SUMMARY_KEYS = ("status", "state", "action_label", "kind", "category", "label")
 
 
+#: Most bytes the hex inspector renders. A 50,000-record extraction serialises to
+#: 54 MB of JSON, and dumping all of it built a 54-million-character document for
+#: a panel a few lines tall; the inspector is a peek at the bytes, and the export
+#: carries the rest (PERF-4).
+_HEX_DUMP_MAX_BYTES = 16 * 1024
+
+
 def _format_hex_dump(data: Any) -> str:
     """Format data into a standard 16-byte forensic hex dump with offsets and ASCII decoded text."""
     if data is None:
@@ -100,6 +107,10 @@ def _format_hex_dump(data: Any) -> str:
     if not raw_bytes:
         return ""
 
+    truncated = len(raw_bytes) > _HEX_DUMP_MAX_BYTES
+    if truncated:
+        raw_bytes = raw_bytes[:_HEX_DUMP_MAX_BYTES]
+
     lines: list[str] = []
     for i in range(0, len(raw_bytes), 16):
         chunk = raw_bytes[i : i + 16]
@@ -108,7 +119,40 @@ def _format_hex_dump(data: Any) -> str:
         hex_part = f"{hex1:<23}  {hex2:<23}" if hex2 else f"{hex1:<48}"
         ascii_part = "".join(chr(b) if 32 <= b <= 126 else "." for b in chunk)
         lines.append(f"{i:08x}  {hex_part}  |{ascii_part}|")
+    if truncated:
+        # Say what was left out: a dump that stops at a page boundary without a
+        # word reads as the whole record, which is the claim-without-evidence
+        # defect this view exists to avoid.
+        lines.append(f"… truncated at {_HEX_DUMP_MAX_BYTES} bytes — export for the full record")
     return "\n".join(lines)
+
+
+#: Most rows the table grid will build cells for. A browser-history or SMS
+#: extraction can return tens of thousands of records, and one ``QTableWidgetItem``
+#: per cell for all of them froze the window at the moment the examiner expects
+#: results. The full list stays in ``ResultView._tabular_records`` (the export
+#: writes that payload, not this grid), and the grid says how many it hides.
+_GRID_ROW_CAP = 500
+
+
+def _cell_text(value: Any) -> str:
+    """Render one grid cell the way the table does, so the filter matches it."""
+    return json.dumps(value) if isinstance(value, (dict, list)) else str(value)
+
+
+def _record_matches(record: dict[str, Any], query: str) -> bool:
+    """True when *record* holds *query* in a key name or a cell value.
+
+    Read by the filter over the whole record set rather than the rendered page:
+    the grid caps its rows (PERF-4), and searching only the drawn rows would
+    report "no matches" for a hit it never built a cell for.
+    """
+    if not query:
+        return True
+    for key, value in record.items():
+        if query in str(key).lower() or query in _cell_text(value).lower():
+            return True
+    return False
 
 
 def _extract_tabular_records(data: Any) -> list[dict[str, Any]] | None:
@@ -193,6 +237,16 @@ class ResultView(QWidget):
         self.data_table.setSortingEnabled(True)
         self.data_table.setAccessibleName("Result tabular grid")
         self.data_table.setToolTip("Tabular view of list records. Click headers to sort columns.")
+
+        # Says how many rows the grid is not showing, so a capped page is never
+        # mistaken for the whole result (PERF-4).
+        self.grid_cap_note = QLabel()
+        self.grid_cap_note.setObjectName("resultGridCapNote")
+        self.grid_cap_note.setStyleSheet(
+            f"color: {COLORS['text_dim']}; font-size: {FONT_SIZE_SM}px; padding: 2px 4px;"
+        )
+        self.grid_cap_note.setAccessibleName("Grid row cap")
+        self.grid_cap_note.setVisible(False)
 
         # ── Hex & payload inspector ───────────────────────────
         self.hex_view = QPlainTextEdit()
@@ -326,6 +380,7 @@ class ResultView(QWidget):
         layout.addLayout(banner_row)
         layout.addLayout(view_control_row)
         layout.addLayout(export_row)
+        layout.addWidget(self.grid_cap_note)
         layout.addWidget(splitter, 1)
         self.show_banner("Ready", COLORS["text_secondary"])
 
@@ -375,20 +430,32 @@ class ResultView(QWidget):
         The handler used to hide table rows only, while ``show_result`` selects
         the tree view; typing a term therefore changed nothing on screen (UI-5).
         The hex inspector is raw bytes, so it is deliberately not filtered.
+
+        The grid renders one page (:data:`_GRID_ROW_CAP`), so hiding drawn rows
+        would also hide a match that sits beyond the page: a result longer than a
+        page is searched whole and the first page of the matches is rendered,
+        which keeps the note's count honest (PERF-4). A result that fits the page
+        keeps the hide-in-place path, which does not rebuild any widget.
         """
         query = text.strip().lower()
-        for row in range(self.data_table.rowCount()):
-            matched = False
-            for col in range(self.data_table.columnCount()):
-                item = self.data_table.item(row, col)
-                if item and query in item.text().lower():
-                    matched = True
-                    break
-            self.data_table.setRowHidden(row, not matched if query else False)
+        if self._tabular_records is not None and len(self._tabular_records) > _GRID_ROW_CAP:
+            self._populate_table_grid(
+                [record for record in self._tabular_records if _record_matches(record, query)]
+            )
+        else:
+            for row in range(self.data_table.rowCount()):
+                matched = False
+                for col in range(self.data_table.columnCount()):
+                    item = self.data_table.item(row, col)
+                    if item and query in item.text().lower():
+                        matched = True
+                        break
+                self.data_table.setRowHidden(row, not matched if query else False)
         model = self.data_tree.model()
-        root = model.invisibleRootItem() if hasattr(model, "invisibleRootItem") else None
-        if root is not None:
-            self._filter_tree_rows(root, self.data_tree.rootIndex(), query)
+        # The view always installs a QStandardItemModel; the isinstance guard is
+        # the typed way to say so, and keeps a foreign model from being walked.
+        if isinstance(model, QStandardItemModel):
+            self._filter_tree_rows(model.invisibleRootItem(), self.data_tree.rootIndex(), query)
 
     def _filter_tree_rows(self, parent, parent_index, query: str) -> bool:
         """Hide rows with no match in their cells or anywhere beneath them.
@@ -429,6 +496,7 @@ class ResultView(QWidget):
         self.data_table.clear()
         self.data_table.setRowCount(0)
         self.data_table.setColumnCount(0)
+        self._set_grid_cap_note(0, 0)
         self.hex_view.clear()
         self._tree_stack.setCurrentIndex(0)
         self.log_stream.clear()
@@ -481,6 +549,7 @@ class ResultView(QWidget):
                 self.data_table.clear()
                 self.data_table.setRowCount(0)
                 self.data_table.setColumnCount(0)
+                self._set_grid_cap_note(0, 0)
                 self.mode_table_btn.setEnabled(False)
 
             # 3. Populate Forensic Hex Inspector
@@ -503,11 +572,20 @@ class ResultView(QWidget):
             self._tree_stack.setCurrentIndex(0)
 
     def _populate_table_grid(self, records: list[dict[str, Any]]) -> None:
-        """Populate the QTableWidget with extracted record keys and row cells."""
+        """Populate the QTableWidget with at most :data:`_GRID_ROW_CAP` rows.
+
+        The cap bounds the widgets built on the UI thread, not the result: the
+        caller keeps the whole list in ``_tabular_records``, which is what the
+        export writes, and the note above the grid says how many rows it hides
+        so a bounded page is never read as the complete set (PERF-4).
+        """
+        shown = records[:_GRID_ROW_CAP]
         self.data_table.setSortingEnabled(False)
         self.data_table.clear()
 
-        # Extract unique ordered keys across all rows
+        # Extract unique ordered keys across all rows: a column that only appears
+        # in a later record must still be offered, and the scan is cheap next to
+        # the per-cell widgets the cap removes.
         headers: list[str] = []
         for r in records:
             for k in r.keys():
@@ -516,18 +594,26 @@ class ResultView(QWidget):
 
         self.data_table.setColumnCount(len(headers))
         self.data_table.setHorizontalHeaderLabels([h.replace("_", " ").title() for h in headers])
-        self.data_table.setRowCount(len(records))
+        self.data_table.setRowCount(len(shown))
 
-        for row_idx, record in enumerate(records):
+        for row_idx, record in enumerate(shown):
             for col_idx, header_key in enumerate(headers):
-                raw_val = record.get(header_key, "")
-                cell_text = (
-                    json.dumps(raw_val) if isinstance(raw_val, (dict, list)) else str(raw_val)
-                )
-                item = QTableWidgetItem(cell_text)
+                item = QTableWidgetItem(_cell_text(record.get(header_key, "")))
                 self.data_table.setItem(row_idx, col_idx, item)
 
         self.data_table.setSortingEnabled(True)
+        self._set_grid_cap_note(len(shown), len(records))
+
+    def _set_grid_cap_note(self, shown: int, total: int) -> None:
+        """Say how many rows the grid hides, and hide the note when it hides none."""
+        if total > shown:
+            self.grid_cap_note.setText(f"showing {shown} of {total} rows — export for all rows")
+            self.grid_cap_note.setVisible(True)
+            self.grid_cap_note.setAccessibleName(f"Grid row cap: showing {shown} of {total} rows")
+            return
+        self.grid_cap_note.setText("")
+        self.grid_cap_note.setVisible(False)
+        self.grid_cap_note.setAccessibleName("Grid row cap")
 
     def _set_exports_enabled(self, enabled: bool) -> None:
         for button in self._export_buttons.values():
@@ -603,9 +689,18 @@ class ResultView(QWidget):
             for child_key, child_value in value.items():
                 self._populate_model(key_item, child_value, str(child_key))
         elif isinstance(value, list):
-            for index, child_value in enumerate(value):
+            # The tree is a view, not the payload: rendering every row of a
+            # 50,000-record extraction built 400,000 items and froze the window
+            # for ~9 s after the action finished (PERF-4). The page is bounded
+            # like the grid's, and the extra row says where the rest is.
+            shown = value[:_GRID_ROW_CAP]
+            for index, child_value in enumerate(shown):
                 label, summary = self._list_row_label(index, child_value)
                 self._populate_model(key_item, child_value, label, display_value=summary)
+            if len(value) > len(shown):
+                self._populate_model(
+                    key_item, f"{len(value) - len(shown)} more rows", "export for all rows"
+                )
         else:
             value_item.setText(str(value))
 

@@ -6,7 +6,7 @@ import pathlib
 import sqlite3
 import zipfile
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from dfs.core._case_artifacts import _artifact_filter_payload, _select_case_artifacts
@@ -216,6 +216,43 @@ def case_evidence_inventory(
     return rows
 
 
+def _json_key(key: Any) -> str:
+    """Return *key* spelled the way ``json.dumps`` writes a mapping key."""
+    if isinstance(key, str):
+        return key
+    if key is True:
+        return "true"
+    if key is False:
+        return "false"
+    if key is None:
+        return "null"
+    return str(key)
+
+
+def _jsonable(value: Any) -> Any:
+    """Return *value* in the shape ``json.loads`` would read it back as.
+
+    The record comparison used to normalise the manifest by dumping it to JSON
+    text and parsing it again — three full serialisations of a 5 MB manifest on
+    every integrity report (PERF-9). This walks the dataclasses instead, and
+    reproduces exactly what that round trip produced: arrays for sequences,
+    mappings with string keys, and ``str()`` for a leaf JSON cannot carry, which
+    is what the old ``default=str`` did. The comparison is the same or it is a
+    bug; the difference is only that nothing is serialised.
+    """
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return {
+            field.name: _jsonable(getattr(value, field.name)) for field in dataclasses.fields(value)
+        }
+    if isinstance(value, Mapping):
+        return {_json_key(key): _jsonable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(item) for item in value]
+    if value is None or isinstance(value, (str, int, float)):
+        return value
+    return str(value)
+
+
 def case_record_sync_status(
     case_dir: pathlib.Path, *, manifest: Any | None = None
 ) -> dict[str, Any]:
@@ -227,10 +264,13 @@ def case_record_sync_status(
     operation — a mismatch means a write was interrupted, or something edited
     the file, and a bundle exported now would carry a record that disagrees
     with the evidence index.
+
+    The comparison reads the file once and normalises the store-side manifest
+    in memory; it never serialises the manifest to text (PERF-9).
     """
     manifest = manifest or load_case_manifest(case_dir)
     path = _manifest_path(case_dir)
-    expected = json.loads(json.dumps(dataclasses.asdict(manifest), default=str))
+    expected = _jsonable(manifest)
     if not path.is_file():
         return {
             "in_sync": False,

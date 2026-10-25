@@ -5,5 +5,5 @@
   "created_at": "2026-10-25T00:00:00Z",
   "updated_at": "2026-10-25T00:00:00Z",
   "description": "The result view builds a QTableWidgetItem per cell for every extracted row, so 50,000 rows become up to 400,000 widgets on the UI thread.",
-  "notes": "Scaffolded from audit finding PERF-4 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md; cost is unmeasured."
+  "notes": "Scaffolded from audit finding PERF-4 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md. Changed 2026-10-25: the grid renders at most _GRID_ROW_CAP = 500 rows and says how many it hides, the full list stays in _tabular_records for the export, and the filter searches every record before re-rendering. The 50,000-row timings are still to be recorded."
 }

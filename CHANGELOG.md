@@ -76,6 +76,62 @@ completes (see `conductor/workflow.md`).
   `tests/gui/test_bundle_export_banner.py`, both failing against the previous
   wrapper.
 
+### Changed
+
+- **A large result renders one page instead of building a widget per cell.**
+  `ResultView.show_result` built a tree item for every key and value, a table
+  cell for every field of every record, and a hex dump of the whole payload: a
+  50,000-row, 8-column result took 23.6 s and produced 450,002 tree items and a
+  71.6-million-character hex view. The grid now renders 500 rows with a
+  `showing 500 of 50000 rows — export for all rows` note, the tree and hex panes
+  are bounded the same way, and the same fixture finishes in **0.33 s** (334 ms)
+  with 4,503 tree items. The full payload is kept: exports still write every row
+  and the filter searches every record, so a hit beyond the rendered page is
+  found rather than reported missing.
+
+- **`dfs forensics sqlite` checks integrity only when asked.** The default
+  analysis ran `PRAGMA integrity_check` and a `COUNT(*)` per table on every
+  database, which on a 48.5 MB fixture cost 246.4 ms against **74.9 ms** now.
+  `--deep` restores both (255.0 ms on the same fixture, `Integrity check: ok`);
+  without it the output says `Integrity check: not run (pass --deep)`, and row
+  counts come from `sqlite_stat1` when `ANALYZE` has run, otherwise they read
+  `not computed` instead of scanning.
+
+- **A registration batch writes the case manifest once.** `extract all`
+  registered each output in its own call, and every call re-read the whole
+  manifest and rewrote `case_manifest.json`: 200 outputs meant 200 writes and
+  17.5 s on a 2,000-artifact case. `register_case_artifacts` carries the manifest
+  through the batch and writes once — **1 write, 4.9 s** for the same 200 files —
+  and a batch that raises writes nothing, so a failed run cannot publish a
+  half-registered snapshot. Single registrations still write once each.
+
+- **One job, one runtime session, one query.** `CaseStore.get_job` and
+  `get_runtime_session` rebuilt every artifact, job and session in the case to
+  return one row: 81 ms and 4 statements per call on a 5,000-artifact case, at
+  every workflow step and every runtime metadata write. Both now select the row
+  by id (**1.9 ms, 1 statement**) and share their column mapping with
+  `load_manifest`, so the two read paths cannot drift.
+
+- **The case-record comparison no longer re-serialises the manifest.**
+  `case_record_sync_status` wrote the store's manifest to JSON and parsed it back
+  to compare it with `case_manifest.json`; it now normalises the dataclasses
+  in memory, with the same key spelling and `default=str` behaviour. Zero
+  `json.dumps` calls where there were three, and the drift verdict and its
+  reasons are unchanged.
+
+### Added
+
+- **A tag now produces a verifiable release.** Pushing a `v*` tag runs a
+  `release` job that builds the wheel, the sdist and the frozen bundle, writes
+  `SHA256SUMS` in `sha256sum` format, re-verifies every hash, and attaches the
+  four assets to a GitHub release with `--verify-tag`. `docs/RELEASING.md`
+  documents what a release carries, how to verify a download on both platforms,
+  the 1 GiB bundle ceiling and what the gates do not cover (no code signing, no
+  branch release). The bundle is now built and started by CI too — both specs,
+  both `--version`s, and the windowed executable must still be running after ten
+  seconds — and the packaging job installs the built wheel into a clean venv and
+  runs its console script from outside the checkout.
+
 ## [1.2.0] - 2026-10-24
 
 ### Added

@@ -497,12 +497,13 @@ dfs --cli forensics snapshot \
 ```
 *Note: Generates `snapshot_<serial>.tar.meta.json` and `snapshot_<serial>.tar.key` containing cryptographic metadata and decryption keys.*
 
-#### 2. SQLite Deep Inspection
+#### 2. SQLite Inspection
 Analyzes internal database structure, page usage, schema tables, row counts, and unallocated page space:
 ```bash
 dfs --cli forensics sqlite "/cases/CASE-2026-001/evidence/mmssms.db" \
   --case-dir "/cases/CASE-2026-001"
 ```
+*The default reads the schema, a sample row per table and the row counts `ANALYZE` recorded (`sqlite_stat1`); it does not read the whole file, so the output says `Integrity check: not run (pass --deep)`. Add `--deep` to scan every table for exact counts and run `PRAGMA integrity_check` — minutes on a multi-gigabyte database.*
 
 #### 3. Deleted Record Recovery (SQLite & WAL)
 Carves deleted row records from database free pages and write-ahead logs (`.wal`):
@@ -1285,7 +1286,7 @@ dfs --cli extract all -s <SERIAL>             # Run full automated extraction sw
 # FORENSICS & RECONSTRUCTION
 # ==========================================
 dfs --cli forensics snapshot -s <SERIAL> ...  # Create raw or AES-256-GCM snapshot
-dfs --cli forensics sqlite <PATH>             # Deep inspection of SQLite database
+dfs --cli forensics sqlite <PATH>             # SQLite structure (--deep: exact counts + integrity check)
 dfs --cli forensics recover <PATH>            # Carve deleted rows from SQLite/WAL
 dfs --cli forensics timeline --case-dir <DIR> # Compile unified chronological timeline
 dfs --cli forensics artifacts --dir <DIR>     # Ingest and parse directory (ALEAPP)
