@@ -5,17 +5,23 @@
 
 ## Phase 1: Reproduce
 
-- [ ] Write the failing GUI test named in the finding's `Verify` line and confirm it fails for the stated reason.
+- [x] Write the failing GUI test named in the finding's `Verify` line and confirm it fails for the stated reason.
 
 ## Phase 2: Change
 
-- [ ] Ask for confirmation with `QMessageBox.question`, naming the device serial and target mode, before emitting `quickActionTriggered`.
+- [x] Ask for confirmation with `QMessageBox.question`, naming the device serial and target mode, before emitting `quickActionTriggered`.
 
 ## Phase 3: Verify
 
-- [ ] Re-run the test: it passes.
-- [ ] Run the covering test file(s), then `ruff check`, `ruff format --check` and `ty check`; GUI tests need `QT_QPA_PLATFORM=offscreen`.
+- [x] Re-run the test: it passes.
+- [x] Run the covering test file(s), then `ruff check`, `ruff format --check` and `ty check`; GUI tests need `QT_QPA_PLATFORM=offscreen`.
 
 ## Risks
 
 - The other quick actions in the same menu must keep firing without a prompt; only the reboot entries gain one.
+
+## Phase log (2026-10-26)
+
+Landed in `9fb585d` and never ticked. The device panel asks first — a `QMessageBox.question` naming the serial and the target mode — and only emits `quickActionTriggered` on Yes.
+
+Pinned by `tests/gui/test_device_panel.py`: `test_a_reboot_asks_before_it_sends`.

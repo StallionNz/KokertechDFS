@@ -10,13 +10,21 @@
 
 ## Phase 2: Change
 
-- [ ] Give `generate_case_chain_of_custody` an `_inventory` parameter and pass `integrity["artifacts"]` from `export_case_bundle`, as `case_integrity_report` already does internally.
+- [x] Give `generate_case_chain_of_custody` an `_inventory` parameter and pass `integrity["artifacts"]` from `export_case_bundle`, as `case_integrity_report` already does internally.
 
 ## Phase 3: Verify
 
 - [ ] Re-run the same three-artifact export; record the after count beside the before count.
-- [ ] Run the bundle-export and chain-of-custody tests, then `ruff check`, `ruff format --check` and `ty check`.
+- [x] Run the bundle-export and chain-of-custody tests, then `ruff check`, `ruff format --check` and `ty check`.
 
 ## Risks
 
 - The chain builder may rely on a digest it computes itself for artifacts whose recorded digest is missing; reuse must keep the `unverified`/`external` handling identical.
+
+## Phase log (2026-10-26)
+
+Landed in `9fb585d` and never ticked. `export_case_bundle` passes `integrity["artifacts"]` into `generate_case_chain_of_custody` as `_inventory`, so each artifact is hashed once for the report and the chain uses the same inventory the bundle export already holds.
+
+Pinned by `tests/unit/test_case_reporting_optimization.py`: `test_bundle_export_hashes_each_artifact_once`.
+
+Phase 1 and the re-time box stay open: the `sha256_file` count is pinned by that test, but the before/after wall time of a three-artifact export was not measured here.

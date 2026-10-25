@@ -357,6 +357,42 @@ class TestTriageWizardDialog:
         finally:
             dlg.close()
 
+    def test_a_registration_failure_is_reported_not_logged_as_saved(
+        self, qapp, tmp_path, monkeypatch
+    ) -> None:
+        """A summary that never reached the manifest must not claim it did."""
+        import dfs.core._case_artifacts as artifacts
+        from dfs.core.case import create_case_workspace
+
+        case_dir = tmp_path / "case"
+        create_case_workspace(
+            case_dir=case_dir, case_id="CASE-TRIAGE-FAIL", examiner="Examiner", title="Triage"
+        )
+
+        def refuse(**kwargs):
+            raise OSError("manifest is read-only")
+
+        monkeypatch.setattr(artifacts, "register_case_artifact", refuse)
+        dlg = TriageWizardDialog(
+            lambda action_id, params: {"ok": True},
+            "TARGET_05",
+            case_dir=str(case_dir),
+        )
+        try:
+            dlg._start_triage()
+            assert dlg._worker is not None
+            dlg._worker.wait(5000)
+            QCoreApplication.processEvents()
+
+            log_text = dlg._log_terminal.toPlainText()
+            assert "could not register" in log_text
+            assert "manifest is read-only" in log_text
+            assert "Auto-saved and registered" not in log_text
+            # The file itself is still written: the operator has the summary.
+            assert (case_dir / "triage_summary_TARGET_05.json").is_file()
+        finally:
+            dlg.close()
+
 
 class TestJobMonitor:
     """Tests for central background job queue monitor."""
