@@ -379,6 +379,9 @@ def test_cli_forensics_and_network(monkeypatch, tmp_path: pathlib.Path) -> None:
         path: str
         tables: list[_Row]
         objects: list[dict] = dataclasses.field(default_factory=list)
+        #: Mirrors ``SqliteAnalysis.summary``; the CLI reads the truncation
+        #: marker from it, so a double without it is not the production shape.
+        summary: dict[str, object] = dataclasses.field(default_factory=dict)
 
     @dataclasses.dataclass
     class _ParsedReport:

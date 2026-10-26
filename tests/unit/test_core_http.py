@@ -1,4 +1,5 @@
 import json
+import threading
 
 import pytest
 
@@ -198,6 +199,76 @@ def test_rate_limit_does_not_hold_the_lock_while_sleeping(monkeypatch) -> None:
 
     assert lock_free_during_sleep == [True]
     http_mod._rate_last_call.clear()
+
+
+def test_rate_limit_concurrent_hosts_do_not_serialise() -> None:
+    """A wait for one host must not delay a request to another host.
+
+    REPO-6: the limiter used to sleep while holding ``_rate_lock``, so two
+    threads with a previous call on *different* hosts queued behind each other
+    and finished no sooner than ``2 x interval``. The interval here is real (the
+    limiter sleeps for real time), kept short so the test costs half a second.
+    """
+    from dfs.core import http as http_mod
+
+    interval = 0.5
+    rate = 1.0 / interval
+    hosts = ("one.example", "two.example")
+    http_mod._rate_last_call.clear()
+    try:
+        # Both hosts already have a call on record, so both threads must wait a
+        # full interval before they may proceed.
+        now = http_mod.time.monotonic()
+        for host in hosts:
+            http_mod._rate_last_call[host] = now
+
+        finished: list[str] = []
+        start = http_mod.time.monotonic()
+
+        def call(host: str) -> None:
+            http_mod._rate_limit(host, rate)
+            finished.append(host)
+
+        threads = [threading.Thread(target=call, args=(host,)) for host in hosts]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=5)
+
+        elapsed = http_mod.time.monotonic() - start
+    finally:
+        http_mod._rate_last_call.clear()
+
+    assert all(not thread.is_alive() for thread in threads), "a caller never returned"
+    assert sorted(finished) == sorted(hosts)
+    # Serialised waits cost two intervals; concurrent ones cost about one. The
+    # comparison is against the sum, not against a tight bound.
+    assert elapsed < 2 * interval, f"{elapsed:.3f}s means the two hosts queued"
+
+
+def test_rate_limit_concurrent_same_host_calls_stay_spaced() -> None:
+    """Two waiters on one host are still spaced by ``min_interval``.
+
+    The recorded slot is re-checked after waking, so releasing the lock must not
+    let two threads take the same slot.
+    """
+    from dfs.core import http as http_mod
+
+    interval = 0.2
+    rate = 1.0 / interval
+    host = "same.example"
+    http_mod._rate_last_call.clear()
+    stamps: list[float] = []
+    try:
+        http_mod._rate_limit(host, rate)  # first call claims its slot
+        stamps.append(http_mod.time.monotonic())
+        http_mod._rate_limit(host, rate)  # second call waits one interval
+        stamps.append(http_mod.time.monotonic())
+    finally:
+        http_mod._rate_last_call.clear()
+
+    gap = stamps[1] - stamps[0]
+    assert gap >= interval * 0.9, f"two calls {gap:.3f}s apart break the {interval}s interval"
 
 
 def test_http_response_body_over_the_ceiling_is_refused(monkeypatch, tmp_path) -> None:

@@ -65,6 +65,26 @@ def test_feed_sync_keeps_the_earliest_first_seen(tmp_path: pathlib.Path) -> None
     assert [row.first_seen for row in rows] == [1_700_000_000.0]
 
 
+def test_a_reimport_refreshes_kind_and_source_but_not_first_seen(tmp_path: pathlib.Path) -> None:
+    """The newest payload still updates the labels; only the sighting stays put."""
+    db = tmp_path / "iocs.db"
+    add_iocs(
+        db,
+        [IocRecord(ioc="evil.example", kind="domain", source="feed-a", first_seen=1_700_000_000.0)],
+    )
+    add_iocs(
+        db,
+        [IocRecord(ioc="evil.example", kind="url", source="feed-b", first_seen=1_700_500_000.0)],
+    )
+
+    rows = list_iocs(db, limit=10)
+
+    assert len(rows) == 1, rows
+    assert rows[0].kind == "url"
+    assert rows[0].source == "feed-b"
+    assert rows[0].first_seen == 1_700_000_000.0
+
+
 def test_otx_records_use_the_pulse_timestamp(monkeypatch, tmp_path: pathlib.Path) -> None:
     """The pulse says when it was created; the import time is not that."""
     from dfs.modules.intelligence import ioc_db

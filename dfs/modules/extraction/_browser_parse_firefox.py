@@ -86,6 +86,7 @@ def _parse_firefox_places_history(db_path: pathlib.Path, limit: int) -> list[Bro
                     title=title,
                     last_visit_time_raw=int(lvt) if lvt is not None else None,
                     visit_count=int(vc) if vc is not None else None,
+                    missing_columns=missing,
                 )
             )
         return out
@@ -120,6 +121,7 @@ def _parse_firefox_places_bookmarks(
                     title=title,
                     folder=None,
                     date_added_raw=int(added) if added is not None else None,
+                    missing_columns=missing,
                 )
             )
         return out

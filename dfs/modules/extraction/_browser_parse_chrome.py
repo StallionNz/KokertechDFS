@@ -132,6 +132,7 @@ def _parse_chrome_downloads(db_path: pathlib.Path, limit: int) -> list[BrowserDo
                     start_time_raw=int(start) if start is not None else None,
                     end_time_raw=int(end) if end is not None else None,
                     received_bytes=int(recv) if recv is not None else None,
+                    missing_columns=missing,
                 )
             )
         return out
@@ -166,6 +167,7 @@ def _parse_chrome_cookies(db_path: pathlib.Path, limit: int) -> list[BrowserCook
                     encrypted_value_b64=enc_b64,
                     expires_utc_raw=int(exp) if exp is not None else None,
                     last_access_utc_raw=int(last) if last is not None else None,
+                    missing_columns=missing,
                 )
             )
         return out
@@ -208,6 +210,7 @@ def _parse_chrome_logins(db_path: pathlib.Path, limit: int) -> list[BrowserLogin
                     username=str(username) if username is not None else None,
                     password_value=password,
                     password_encrypted_b64=encrypted_b64,
+                    missing_columns=missing,
                 )
             )
         return out

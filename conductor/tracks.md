@@ -20,9 +20,12 @@ order within that mode.
 ## Active Tracks
 
 Sixty-nine tracks, one per finding in the 2026-10-25 all-modes audit. Each
-carries `spec.md`, `plan.md` and `metadata.json`; every checkbox is unticked
-because nothing has been implemented. Severity is the audit's, not a priority
-order across modes.
+carries `spec.md`, `plan.md` and `metadata.json`. A plan's checkboxes are the
+record of what has landed, and a ticked box names the test that pins it. As of
+2026-10-26, 29 of the 69 plans are fully ticked; the rest carry a phase log
+saying which boxes remain and why — work not started, a measurement not taken,
+or a runner this repository does not have. Severity is the audit's, not a
+priority order across modes.
 
 Three root causes appear in two modes each. They stayed as separate tracks
 because each mode's finding is its own claim, but they must land as one change:

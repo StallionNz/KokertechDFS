@@ -9,6 +9,10 @@ class BrowserHistoryEntry:
     title: str | None
     last_visit_time_raw: int | None
     visit_count: int | None
+    #: Columns the database did not expose, so a NULL value on this row is
+    #: unreadable rather than stored. A schema ladder fills the gaps with NULL;
+    #: this field is what keeps the two apart.
+    missing_columns: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -17,6 +21,7 @@ class BrowserBookmarkEntry:
     title: str | None
     folder: str | None
     date_added_raw: int | None = None
+    missing_columns: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -26,6 +31,7 @@ class BrowserDownloadEntry:
     start_time_raw: int | None
     end_time_raw: int | None
     received_bytes: int | None
+    missing_columns: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -36,6 +42,7 @@ class BrowserCookieEntry:
     encrypted_value_b64: str | None
     expires_utc_raw: int | None
     last_access_utc_raw: int | None
+    missing_columns: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -44,3 +51,4 @@ class BrowserLoginEntry:
     username: str | None
     password_value: str | None
     password_encrypted_b64: str | None
+    missing_columns: tuple[str, ...] = ()

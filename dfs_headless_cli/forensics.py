@@ -172,6 +172,17 @@ def sqlite_cmd(
 ) -> None:
     analysis = analyze_sqlite(path, deep=True, count_rows=True) if deep else analyze_sqlite(path)
     payload = dataclasses.asdict(analysis)
+    # A capped table list must say so on the text surface too: the JSON carries
+    # ``truncated``/``hidden_count``, and a human reading the console line above
+    # it must not take the visible count for the total.
+    summary = analysis.summary
+    hidden_count = int(summary.get("hidden_count") or 0)
+    if summary.get("truncated"):
+        console.print(
+            f"Table list truncated: showing {len(analysis.tables)} of "
+            f"{len(analysis.tables) + hidden_count} tables "
+            f"({hidden_count} omitted)"
+        )
     output, derived = _resolve_forensics_output(
         output, case_dir, area="derived", filename=f"sqlite_{path.stem}.json"
     )
@@ -185,7 +196,12 @@ def sqlite_cmd(
             source_command="forensics sqlite",
             input_paths=input_paths,
             parent_artifact_ids=_parent_artifact_ids(case_dir, input_paths),
-            metadata={"table_count": len(analysis.tables), "object_count": len(analysis.objects)},
+            metadata={
+                "table_count": len(analysis.tables),
+                "truncated": bool(summary.get("truncated")),
+                "hidden_count": hidden_count,
+                "object_count": len(analysis.objects),
+            },
         )
         if derived:
             console.print(str(output))

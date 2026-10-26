@@ -183,6 +183,38 @@ def test_a_small_database_is_not_reported_as_truncated(tmp_path: pathlib.Path) -
     assert analysis.summary["table_count"] == 3
 
 
+def test_the_cli_says_a_capped_table_list_is_truncated(tmp_path: pathlib.Path) -> None:
+    """The console text must not print the visible count as the total.
+
+    The JSON payload already carried ``truncated``; the line a human reads did
+    not, so a 205-table database looked like a 200-table one.
+    """
+    from dfs_headless_cli import forensics as forensics_cli
+
+    db = _database_with_tables(tmp_path / "cli-many.db", 205)
+    result = CliRunner().invoke(forensics_cli.forensics, ["sqlite", str(db)])
+
+    assert result.exit_code == 0, result.output
+    assert "Table list truncated: showing 200 of 205 tables (5 omitted)" in result.output
+
+
+def test_the_tui_message_says_a_capped_table_list_is_truncated(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The TUI panel's one-line answer is the table count, so it must say the cap."""
+    from tests.unit.test_tui_callback import DummyApp, build_tui_callback
+
+    db = _database_with_tables(tmp_path / "tui-many.db", 205)
+    callback = build_tui_callback(DummyApp())
+
+    result = callback("forensics.sqlite", {"path": str(db)})
+
+    assert result is not None
+    assert result["ok"] is True, result
+    assert "showing 200 of 205" in result["message"]
+    assert "5 omitted" in result["message"]
+
+
 def test_the_default_analysis_runs_no_integrity_check_or_table_scan(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

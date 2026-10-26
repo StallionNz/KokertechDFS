@@ -486,3 +486,65 @@ def test_extract_firefox_saved_logins_retries_after_pull_failure(
     rows = extract_firefox_saved_logins(devices, "SERIAL")
     assert rows[0].origin_url == "https://fallback.example"
     assert attempts["count"] == 2
+
+
+def test_a_missing_download_column_is_reported_on_the_row(tmp_path: pathlib.Path) -> None:
+    """A downloads table without `received_bytes` must say so on each row.
+
+    The ladder falls to the third rung, which selects ``NULL as
+    received_bytes``. Before the projection travelled with the rows, a stored
+    NULL and an unreadable column were the same JSON.
+    """
+    db = tmp_path / "History"
+    con = sqlite3.connect(str(db))
+    try:
+        con.execute(
+            "CREATE TABLE downloads (target_path TEXT, start_time INTEGER, end_time INTEGER)"
+        )
+        con.execute("INSERT INTO downloads VALUES ('/sdcard/x', 1, 2)")
+        con.commit()
+    finally:
+        con.close()
+
+    rows = _parse_chrome_downloads(db, 10)
+
+    assert [row.target_path for row in rows] == ["/sdcard/x"]
+    assert rows[0].url is None
+    assert set(rows[0].missing_columns) == {"tab_url", "received_bytes"}
+
+
+def test_a_missing_history_column_is_reported_on_the_firefox_row(tmp_path: pathlib.Path) -> None:
+    db = tmp_path / "places.sqlite"
+    con = sqlite3.connect(str(db))
+    try:
+        con.execute(
+            "CREATE TABLE moz_places (id INTEGER PRIMARY KEY, url TEXT, last_visit_date INTEGER)"
+        )
+        con.execute("INSERT INTO moz_places(id, url, last_visit_date) VALUES (1, 'https://a', 2)")
+        con.commit()
+    finally:
+        con.close()
+
+    rows = _parse_firefox_places_history(db, 10)
+
+    assert [row.url for row in rows] == ["https://a"]
+    assert rows[0].title is None
+    assert set(rows[0].missing_columns) == {"title", "visit_count"}
+
+
+def test_a_complete_schema_reports_no_missing_column(tmp_path: pathlib.Path) -> None:
+    """The marker must stay empty when every column was read."""
+    db = tmp_path / "History"
+    con = sqlite3.connect(str(db))
+    try:
+        con.execute(
+            "CREATE TABLE downloads (tab_url TEXT, target_path TEXT, start_time INTEGER, end_time INTEGER, received_bytes INTEGER)"
+        )
+        con.execute("INSERT INTO downloads VALUES ('https://x', '/sdcard/x', 1, 2, 3)")
+        con.commit()
+    finally:
+        con.close()
+
+    rows = _parse_chrome_downloads(db, 10)
+
+    assert rows[0].missing_columns == ()

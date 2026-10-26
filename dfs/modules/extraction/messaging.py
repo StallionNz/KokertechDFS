@@ -27,6 +27,10 @@ class TelegramMessage:
     date_s: int | None
     outgoing: int | None
     data_b64: str | None = None
+    #: Columns the database did not expose. The ladder below substitutes NULL
+    #: for these, so without the marker an unreadable payload is byte-identical
+    #: to a message stored with none.
+    missing_columns: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -34,6 +38,7 @@ class SignalMessage:
     thread_id: int | None
     date_ms: int | None
     body: str | None
+    missing_columns: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -132,29 +137,57 @@ def _parse_telegram_cache(db_path: pathlib.Path, limit: int) -> list[TelegramMes
         cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?", (table,))
         if cur.fetchone() is None:
             return []
-        q_list: list[str]
+        # ``ORDER BY date DESC`` is kept on every rung: ``date`` is selected by
+        # all of them, so no fallback silently changes the row order.
+        every = ("uid", "mid", "date", "out", "data")
         if table == "messages_v2":
-            q_list = [
-                "SELECT uid, mid, date, out, data FROM messages_v2 ORDER BY date DESC LIMIT ?",
-                "SELECT uid, mid, date, out, NULL as data FROM messages_v2 ORDER BY date DESC LIMIT ?",
-                "SELECT uid, mid, date, NULL as out, NULL as data FROM messages_v2 ORDER BY date DESC LIMIT ?",
-            ]
+            ladder = (
+                (
+                    every,
+                    "SELECT uid, mid, date, out, data FROM messages_v2 ORDER BY date DESC LIMIT ?",
+                ),
+                (
+                    ("uid", "mid", "date", "out"),
+                    "SELECT uid, mid, date, out, NULL as data FROM messages_v2 ORDER BY date DESC LIMIT ?",
+                ),
+                (
+                    ("uid", "mid", "date"),
+                    "SELECT uid, mid, date, NULL as out, NULL as data FROM messages_v2 ORDER BY date DESC LIMIT ?",
+                ),
+            )
         else:
-            q_list = [
-                "SELECT uid, mid, date, out, data FROM messages ORDER BY date DESC LIMIT ?",
-                "SELECT uid, mid, date, out, NULL as data FROM messages ORDER BY date DESC LIMIT ?",
-                "SELECT uid, mid, date, NULL as out, NULL as data FROM messages ORDER BY date DESC LIMIT ?",
-            ]
+            ladder = (
+                (
+                    every,
+                    "SELECT uid, mid, date, out, data FROM messages ORDER BY date DESC LIMIT ?",
+                ),
+                (
+                    ("uid", "mid", "date", "out"),
+                    "SELECT uid, mid, date, out, NULL as data FROM messages ORDER BY date DESC LIMIT ?",
+                ),
+                (
+                    ("uid", "mid", "date"),
+                    "SELECT uid, mid, date, NULL as out, NULL as data FROM messages ORDER BY date DESC LIMIT ?",
+                ),
+            )
         rows = None
-        for q in q_list:
+        missing: tuple[str, ...] = ()
+        for selected, command in ladder:
             try:
-                cur.execute(q, (limit,))
+                cur.execute(command, (limit,))
                 rows = cur.fetchall()
+                missing = tuple(name for name in every if name not in selected)
                 break
             except sqlite3.Error:
                 rows = None
         if rows is None:
             return []
+        if missing:
+            log.warning(
+                "telegram_columns_unavailable",
+                columns=list(missing),
+                database=str(db_path),
+            )
         out: list[TelegramMessage] = []
         for uid, mid, date_s, out_flag, data in rows:
             blob_b64 = None
@@ -167,6 +200,7 @@ def _parse_telegram_cache(db_path: pathlib.Path, limit: int) -> list[TelegramMes
                     date_s=int(date_s) if date_s is not None else None,
                     outgoing=int(out_flag) if out_flag is not None else None,
                     data_b64=blob_b64,
+                    missing_columns=missing,
                 )
             )
         return out
@@ -181,20 +215,36 @@ def _parse_signal_db(db_path: pathlib.Path, limit: int) -> list[SignalMessage]:
         cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='sms'")
         if cur.fetchone() is None:
             return []
+        every = ("thread_id", "date", "body")
+        ladder = (
+            (every, "SELECT thread_id, date, body FROM sms ORDER BY date DESC LIMIT ?"),
+            (
+                ("date", "body"),
+                "SELECT NULL as thread_id, date, body FROM sms ORDER BY date DESC LIMIT ?",
+            ),
+            (
+                ("date",),
+                "SELECT NULL as thread_id, date, NULL as body FROM sms ORDER BY date DESC LIMIT ?",
+            ),
+        )
         rows = None
-        for q in [
-            "SELECT thread_id, date, body FROM sms ORDER BY date DESC LIMIT ?",
-            "SELECT NULL as thread_id, date, body FROM sms ORDER BY date DESC LIMIT ?",
-            "SELECT NULL as thread_id, date, NULL as body FROM sms ORDER BY date DESC LIMIT ?",
-        ]:
+        missing: tuple[str, ...] = ()
+        for selected, command in ladder:
             try:
-                cur.execute(q, (limit,))
+                cur.execute(command, (limit,))
                 rows = cur.fetchall()
+                missing = tuple(name for name in every if name not in selected)
                 break
             except sqlite3.Error:
                 rows = None
         if rows is None:
             return []
+        if missing:
+            log.warning(
+                "signal_columns_unavailable",
+                columns=list(missing),
+                database=str(db_path),
+            )
         out: list[SignalMessage] = []
         for thread_id, date_ms, body in rows:
             out.append(
@@ -202,6 +252,7 @@ def _parse_signal_db(db_path: pathlib.Path, limit: int) -> list[SignalMessage]:
                     thread_id=int(thread_id) if thread_id is not None else None,
                     date_ms=int(date_ms) if date_ms is not None else None,
                     body=body,
+                    missing_columns=missing,
                 )
             )
         return out

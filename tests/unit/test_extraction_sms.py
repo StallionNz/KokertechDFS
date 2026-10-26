@@ -39,3 +39,29 @@ def test_a_missing_column_is_reported_not_rendered_as_null(tmp_path: pathlib.Pat
 
     assert msgs[0].msg_type is None
     assert msgs[0].missing_columns == ("type",)
+
+
+def test_a_missing_date_column_is_reported_not_presented_as_undated(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A database without `date` must not look like messages stored with no date.
+
+    The last rung of the ladder drops the ``ORDER BY date DESC`` because the
+    column it sorted on is gone, so the row order changes too. The difference is
+    only honest while the missing column is carried on the rows: with `date` in
+    ``missing_columns`` the reader knows the order is not a sighting order.
+    """
+    db = tmp_path / "mmssms-no-date.db"
+    con = sqlite3.connect(str(db))
+    try:
+        con.execute("CREATE TABLE sms (address TEXT, body TEXT)")
+        con.execute("INSERT INTO sms(address, body) VALUES ('+123', 'hi')")
+        con.commit()
+    finally:
+        con.close()
+
+    msgs = _parse_mmssms_db(db, limit=10)
+
+    assert [m.address for m in msgs] == ["+123"]
+    assert msgs[0].date_ms is None
+    assert "date" in msgs[0].missing_columns

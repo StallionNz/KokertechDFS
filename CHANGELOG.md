@@ -12,6 +12,55 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A wallet lookup that failed is no longer reported as an address with no
+  funds.** `lookup_wallet_address` caught every provider exception and returned
+  `balance=None, tx_count=None, raw={}`, and `list_wallet_transactions` returned
+  `[]` from the same handler, so a timeout, a rate-limit answer and a genuine
+  zero-balance address produced the same object — the failed-versus-empty
+  confusion this tool exists to avoid. `WalletLookup` now carries `status`
+  (`ok` / `empty` / `failed`) and `error`, an unsupported coin is `failed` with
+  its reason, and the transaction call returns `WalletTransactions` (a `list`
+  subclass, so the TUI payload stays a JSON list) carrying the same status. The
+  TUI reports the failure as an error instead of "no transactions". Pinned by
+  `tests/unit/test_wallet_lookup.py`.
+
+- **A feed sync no longer resets an indicator's `first_seen`.** The IOC upsert
+  used `INSERT OR REPLACE`, which deletes the conflicting row and inserts the
+  current sync time, so `first_seen` held the last import and `list_iocs`'s
+  `ORDER BY first_seen DESC` was an import order. The upsert is now
+  `ON CONFLICT(ioc) DO UPDATE SET kind = excluded.kind, source =
+  excluded.source, first_seen = MIN(iocs.first_seen, excluded.first_seen)`:
+  labels refresh, the earliest sighting survives, and an earlier stamp in a new
+  payload still improves the record. Pinned by `tests/unit/test_ioc_db.py`.
+
+- **`dfs forensics sqlite` says when the table list was capped.** The analysis
+  reads `sqlite_master` with a limit, so a 500-table database was printed as a
+  200-table one with nothing to distinguish the missing 300 from tables that
+  never existed. The summary now carries `truncated` and `hidden_count`, and the
+  console line and the TUI panel say `showing 200 of 205 tables (5 omitted)`
+  instead of the visible count alone; the registered analysis metadata records
+  both keys beside `table_count`. Uncapped databases print exactly what they did
+  before. Pinned by `tests/unit/test_forensics_sqlite_analyzer.py`.
+
+- **An extraction row names the columns its database did not expose.** Every
+  parser's schema ladder substitutes `NULL` for a column it cannot select, and
+  only the SMS and contacts rows said so. Browser history, downloads, cookies,
+  saved logins and bookmarks, and Telegram and Signal messages now carry
+  `missing_columns`, so an unreadable payload or title is distinguishable from a
+  stored NULL in the JSON and in the report. Every ladder keeps its
+  `ORDER BY date DESC`, and where a rung has to drop the sort key the missing
+  column is in `missing_columns`, so the reordering is visible. Pinned by
+  `tests/unit/test_extraction_sms.py`, `test_extraction_browser.py` and
+  `test_extraction_messaging.py`.
+
+- **The HTTP rate limiter no longer serialises requests to different hosts.**
+  The per-host wait is computed under the lock, the slot is reserved, the lock is
+  released, and only then does the caller sleep, so one host's interval no longer
+  queues every other host's request behind it; two same-host calls still start at
+  least `min_interval` apart. Pinned by
+  `tests/unit/test_core_http.py::test_rate_limit_concurrent_hosts_do_not_serialise`
+  and its same-host twin.
+
 - **The default report shows the case-record verdict.** `dfs report generate`
   writes the technical template unless `--template executive` is asked for, and
   while the executive report's evidence-chain tab gained a `Case record:` badge

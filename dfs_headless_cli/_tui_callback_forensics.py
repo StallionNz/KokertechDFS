@@ -230,6 +230,18 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
         # integrity check stay off so opening a 4 GB database does not hang.
         analysis = analyze_sqlite(path)
         payload = dataclasses.asdict(analysis)
+        # The panel's one-line answer used to be the visible table count, which a
+        # capped analysis made look like the whole database.
+        summary = getattr(analysis, "summary", {}) or {}
+        hidden_count = int(summary.get("hidden_count") or 0)
+        shown_tables = len(analysis.tables)
+        if summary.get("truncated"):
+            tables_message = (
+                f"SQLite tables: showing {shown_tables} of {shown_tables + hidden_count} "
+                f"({hidden_count} omitted by the table cap)"
+            )
+        else:
+            tables_message = f"SQLite tables: {shown_tables}"
         if output is not None:
             write_json(output, payload)
             input_paths = [str(path)]
@@ -241,12 +253,14 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
                 input_paths=input_paths,
                 parent_artifact_ids=_parent_artifact_ids(case_dir, input_paths),
                 metadata={
-                    "table_count": len(analysis.tables),
+                    "table_count": shown_tables,
+                    "truncated": bool(summary.get("truncated")),
+                    "hidden_count": hidden_count,
                     "object_count": len(getattr(analysis, "objects", [])),
                 },
             )
             return _ok(payload, f"SQLite analysis saved to {output}")
-        return _ok(payload, f"SQLite tables: {len(analysis.tables)}")
+        return _ok(payload, tables_message)
 
     if action == "forensics.timeline":
         sms_path = _path_param(params.get("sms"))
