@@ -1,9 +1,0 @@
-{
-  "track_id": "reject_a_non_positive_capture_window_20261025",
-  "type": "bugfix",
-  "status": "active",
-  "created_at": "2026-10-25T00:00:00Z",
-  "updated_at": "2026-10-25T00:00:00Z",
-  "description": "A capture window that has already elapsed reports a handshake failure after a deauthentication that was never sent.",
-  "notes": "Scaffolded from audit finding DIFF-7 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md."
-}

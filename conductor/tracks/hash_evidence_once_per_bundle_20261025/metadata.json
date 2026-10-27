@@ -1,9 +1,0 @@
-{
-  "track_id": "hash_evidence_once_per_bundle_20261025",
-  "type": "refactor",
-  "status": "active",
-  "created_at": "2026-10-25T00:00:00Z",
-  "updated_at": "2026-10-25T00:00:00Z",
-  "description": "A bundle export hashes every registered artifact twice, because the chain builder builds its own inventory instead of reusing the integrity report's.",
-  "notes": "Scaffolded from audit finding PERF-3 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md; cost is unmeasured."
-}

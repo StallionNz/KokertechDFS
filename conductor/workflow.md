@@ -100,11 +100,11 @@ When reaching a manual verification checkpoint task:
 - Record every user-facing change under `## [Unreleased]` in `CHANGELOG.md`
   (`Added` / `Changed` / `Fixed` / `Removed`). The file exists and has since
   2026-10-17; `[Unreleased]` carries every change made since the last release
-  (`1.2.0`, 2026-10-24).
+  (`1.3.0`, 2026-10-28).
 - When a track completes and is archived, move `[Unreleased]` entries under a
   `## [x.y.z] - YYYY-MM-DD` heading, bump the version in all four manifests
   (`pyproject.toml`, `dfs-core/Cargo.toml`, `dfs-tui/Cargo.toml`,
-  `kokertechdfs/pyproject.toml` — they are consistent at `1.2.0` today), and
+  `kokertechdfs/pyproject.toml` — they are consistent at `1.3.0` today), and
   update `conductor/tracks.md`.
 - **The four manifests are not the whole version.** `dfs/__init__.py` is what
   `version.py check` and `dfs --version` read; `kokertechdfs/__init__.py`, the

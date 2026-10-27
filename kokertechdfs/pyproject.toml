@@ -18,7 +18,7 @@ kokertechdfs = ["resources/*", "resources/fonts/*"]
 
 [project]
 name = "kokertechdfs"
-version = "1.2.0"
+version = "1.3.0"
 description = "GUI for the Dfs DFS forensic device analysis engine"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -30,7 +30,7 @@ dependencies = [
     # exports.py), so a clean ``pip install kokertechdfs`` without it starts the
     # console script and dies with ModuleNotFoundError (REL-6). The two ship at
     # the same version; the range keeps a 1.x engine compatible.
-    "dfs>=1.2.0,<2.0",
+    "dfs>=1.3.0,<2.0",
 ]
 
 [project.optional-dependencies]

@@ -1,0 +1,9 @@
+{
+  "track_id": "publish_directory_pulls_atomically_20261025",
+  "type": "bugfix",
+  "status": "completed",
+  "created_at": "2026-10-25T00:00:00Z",
+  "updated_at": "2026-10-28T00:00:00Z",
+  "description": "An interrupted directory pull leaves a partially populated tree at the destination the caller treats as a completed extraction.",
+  "notes": "Scaffolded from audit finding DIFF-2 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md. Archived 2026-10-28 after its plan was fully ticked."
+}

@@ -1,9 +1,0 @@
-{
-  "track_id": "write_the_manifest_without_reloading_it_20261025",
-  "type": "refactor",
-  "status": "active",
-  "created_at": "2026-10-25T00:00:00Z",
-  "updated_at": "2026-10-25T00:00:00Z",
-  "description": "Every job, session and artifact write reloads the entire manifest before rewriting it, so bookkeeping costs files times case size on a 2,000-artifact case.",
-  "notes": "Scaffolded from audit finding PERF-6 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md; cost is unmeasured."
-}

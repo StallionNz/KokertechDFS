@@ -1,0 +1,9 @@
+{
+  "track_id": "feed_sync_must_not_reset_first_seen_20261025",
+  "type": "bugfix",
+  "status": "completed",
+  "created_at": "2026-10-25T00:00:00Z",
+  "updated_at": "2026-10-28T00:00:00Z",
+  "description": "INSERT OR REPLACE on the IOC table rewrites first_seen with each sync time, so an indicator's stored first sighting is always the latest import.",
+  "notes": "Scaffolded from audit finding REPO-3 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md. Archived 2026-10-28 after its plan was fully ticked."
+}

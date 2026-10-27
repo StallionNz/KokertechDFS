@@ -1,0 +1,9 @@
+{
+  "track_id": "unrooted_fallback_must_not_report_root_required_for_an_empty_provider_20261025",
+  "type": "bugfix",
+  "status": "completed",
+  "created_at": "2026-10-25T00:00:00Z",
+  "updated_at": "2026-10-28T00:00:00Z",
+  "description": "An empty or refused content-provider query is raised as \"Root required\" by the SMS, call-log and contacts extractors, so an empty source and an unreadable one read the same.",
+  "notes": "Scaffolded from audit finding REPO-2 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md. Archived 2026-10-28 after its plan was fully ticked."
+}

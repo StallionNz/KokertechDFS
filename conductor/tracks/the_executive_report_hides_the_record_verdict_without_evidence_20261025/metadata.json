@@ -1,9 +1,0 @@
-{
-  "track_id": "the_executive_report_hides_the_record_verdict_without_evidence_20261025",
-  "type": "bugfix",
-  "status": "active",
-  "created_at": "2026-10-25T00:00:00Z",
-  "updated_at": "2026-10-25T00:00:00Z",
-  "description": "The executive report renders `Case record:` only inside a non-empty evidence-chain card, so a case with no artifacts and a broken event chain shows no record verdict while the technical report prints `Case record: invalid`.",
-  "notes": "Scaffolded from audit finding SPEC-9 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md; axis: spec."
-}

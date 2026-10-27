@@ -19,115 +19,82 @@ order within that mode.
 
 ## Active Tracks
 
-Sixty-nine tracks, one per finding in the 2026-10-25 all-modes audit. Each
-carries `spec.md`, `plan.md` and `metadata.json`. A plan's checkboxes are the
-record of what has landed, and a ticked box names the test that pins it. As of 2026-10-28, 46 of the 69 plans are fully ticked; the rest carry a phase log
-saying which boxes remain and why — work not started, a measurement not taken,
-or a runner this repository does not have. Severity is the audit's, not a
-priority order across modes.
+Twenty-three of the sixty-nine tracks from the 2026-10-25 all-modes audit remain
+open; the other forty-six are archived below. Each carries `spec.md`, `plan.md`
+and `metadata.json`. A plan's checkboxes are the record of what has landed, and
+a ticked box names the test that pins it. Nineteen of the twenty-three have not
+started; the four partial ones carry a phase log saying which box remains and
+why — a release tag or CI job this repository cannot produce, or the 3.12 GUI
+race. Severity is the audit's, not a priority order across modes.
 
-Three root causes appear in two modes each. They stayed as separate tracks
-because each mode's finding is its own claim, but they must land as one change:
-`DIFF-1`/`REL-1` (the engine-only PyInstaller spec), `DIFF-10`/`REL-7` (the
-spec's unexplained setup failure), and `DIFF-9`/`SPEC-3` (the changelog's
-test count).
+Three root causes appeared in two modes each. They stayed as separate tracks
+because each mode's finding is its own claim: `DIFF-1`/`REL-1` (the engine-only
+PyInstaller spec) and `DIFF-9`/`SPEC-3` (the changelog's test count) are still
+open, and of the third pair `REL-7` landed and is archived while `DIFF-10`
+waits for it.
 
-### diff mode — 10 tracks
+### diff mode — 4 open of 10
 
 | Finding | Track | Type | Severity |
 |---|---|---|---|
 | DIFF-1 | [Bundle the lazy CLI groups in the engine-only spec too](./tracks/bundle_lazy_cli_groups_in_engine_spec_20261025/) | bugfix | high |
-| DIFF-2 | [Give a directory pull the same partial-then-publish rule](./tracks/publish_directory_pulls_atomically_20261025/) | bugfix | medium |
-| DIFF-3 | [Keep the private evidence copy inside the case, not the system temp directory](./tracks/keep_evidence_copies_inside_the_case_20261025/) | refactor | medium |
-| DIFF-4 | [Do not turn an arbitrary directory into a case store when a scope is created](./tracks/refuse_a_scope_outside_a_case_20261025/) | bugfix | medium |
 | DIFF-5 | [Say the trail write failed instead of "Unexpected error"](./tracks/name_a_failed_audit_trail_write_20261025/) | bugfix | medium |
-| DIFF-6 | [Record an operation in the case even when its scope came from another manager](./tracks/record_operations_for_unknown_scopes_20261025/) | bugfix | medium |
-| DIFF-7 | [Do not claim a deauthentication that never ran](./tracks/reject_a_non_positive_capture_window_20261025/) | bugfix | low |
-| DIFF-8 | [Remove the partial when publishing fails](./tracks/discard_the_partial_when_publish_fails_20261025/) | bugfix | low |
 | DIFF-9 | [Correct the executive-seal test count in the changelog](./tracks/correct_the_executive_seal_test_count_20261025/) | docs | low |
 | DIFF-10 | [Fail the bundle build with a named message when the engine is missing](./tracks/name_the_missing_engine_in_the_bundle_build_20261025/) | refactor | low |
 
-### repo mode — 10 tracks
+### repo mode — 4 open of 10
 
 | Finding | Track | Type | Severity |
 |---|---|---|---|
-| REPO-1 | [Stop reporting a failed wallet lookup as an address with no funds](./tracks/wallet_lookup_failure_must_not_look_unfunded_20261025/) | bugfix | medium |
-| REPO-2 | [Stop asserting a root requirement when the provider query merely found nothing](./tracks/unrooted_fallback_must_not_report_root_required_for_an_empty_provider_20261025/) | bugfix | medium |
-| REPO-3 | [Stop resetting an indicator's first_seen on every feed sync](./tracks/feed_sync_must_not_reset_first_seen_20261025/) | bugfix | medium |
-| REPO-4 | [Report a missing column instead of silently selecting NULL for it](./tracks/missing_columns_must_not_be_silent_nulls_20261025/) | bugfix | medium |
-| REPO-5 | [Report a capped SQLite analysis as truncated](./tracks/sqlite_analysis_must_report_truncation_20261025/) | bugfix | medium |
-| REPO-6 | [Stop holding the HTTP rate-limit lock while sleeping](./tracks/rate_limit_must_not_hold_the_lock_across_sleep_20261025/) | bugfix | medium |
 | REPO-7 | [Stop inventing first_seen for indicators taken from a feed snapshot](./tracks/feed_records_must_not_invent_first_seen_20261025/) | bugfix | low |
 | REPO-8 | [Report a TAXII parse failure instead of mining the broken body as text](./tracks/parse_failure_must_not_fall_back_to_text_mining_20261025/) | bugfix | low |
 | REPO-9 | [Do not promote a child whose parent fell outside the chain cap to a root](./tracks/chain_cap_must_not_promote_children_to_roots_20261025/) | bugfix | low |
 | REPO-10 | [Stop stat-ing the whole HTTP cache directory on every cache write](./tracks/cache_eviction_must_not_scan_on_every_write_20261025/) | refactor | low |
 
-### security mode — 10 tracks
+### security mode — 1 open of 10
 
 | Finding | Track | Type | Severity |
 |---|---|---|---|
-| SEC-1 | [Quote for the su -c wrapper, not only for a bare shell](./tracks/quote_for_the_su_wrapper_20261025/) | bugfix | medium |
-| SEC-2 | [Write the snapshot key with owner-only permissions](./tracks/restrict_snapshot_key_permissions_20261025/) | bugfix | medium |
-| SEC-3 | [Redact secret-bearing CLI options before they are logged](./tracks/redact_secret_cli_params_20261025/) | bugfix | medium |
-| SEC-4 | [Cap the response body the threat-intel client reads](./tracks/cap_http_response_body_20261025/) | bugfix | medium |
-| SEC-5 | [Bound the number of archive members, not only their bytes](./tracks/cap_archive_member_count_20261025/) | bugfix | medium |
-| SEC-6 | [Reject Windows device names and trailing dots in archive members](./tracks/reject_windows_device_names_20261025/) | bugfix | low |
-| SEC-7 | [Create the HTTP cache key with its final mode, not chmod after](./tracks/create_http_cache_key_exclusively_20261025/) | bugfix | low |
-| SEC-8 | [Stream the unencrypted snapshot instead of reading it whole](./tracks/stream_unencrypted_snapshot_20261025/) | refactor | low |
 | NV-1 | [Render manifest text as plain text in the viewer](./tracks/render_manifest_text_plain_20261025/) | bugfix | needs validation |
-| NV-2 | [Put a total deadline on threat-intel exchanges](./tracks/bound_total_http_deadline_20261025/) | bugfix | medium |
 
-### spec mode — 9 tracks
+### spec mode — 6 open of 9
 
 | Finding | Track | Type | Axis | Severity |
 |---|---|---|---|---|
 | SPEC-1 | [Tick the archived acceptance criteria, or move the open ones to limitations](./tracks/archived_specs_must_show_which_criteria_were_met_20261025/) | refactor | standards | low |
-| SPEC-2 | [Rewrite the rulebook's track-scaffolding rule for the registry that exists](./tracks/the_rulebook_names_a_script_that_is_gone_20261025/) | refactor | standards | low |
 | SPEC-3 | [Say five executive-seal tests, or name them](./tracks/the_changelog_counts_five_executive_tests_as_six_20261025/) | refactor | standards | info |
-| SPEC-4 | [Document `report integrity --check` in the shipped manual](./tracks/the_manual_omits_the_gating_flag_20261025/) | refactor | standards | low |
 | SPEC-5 | [Quote the gate result the command produces today, or drop the transcript](./tracks/the_documented_gate_totals_are_stale_20261025/) | refactor | standards | info |
 | SPEC-6 | [Classify every Python version the CI matrix proves](./tracks/python_classifiers_must_match_the_ci_matrix_20261025/) | refactor | spec | low |
 | SPEC-7 | [State the DNS adjacency rule in the docstring the spec names](./tracks/dns_adjacency_rule_belongs_in_the_named_docstring_20261025/) | refactor | spec | low |
 | SPEC-8 | [Give `report integrity --check` one meaning for exit 1, or document both](./tracks/one_meaning_for_the_integrity_check_exit_status_20261025/) | refactor | spec | low |
-| SPEC-9 | [Show the case-record verdict in the executive report when there is no evidence chain](./tracks/the_executive_report_hides_the_record_verdict_without_evidence_20261025/) | bugfix | spec | medium |
 
-### perf mode — 10 tracks
+### perf mode — 0 open of 10
+
+All 10 were archived 2026-10-28; see [Archived Tracks](#archived-tracks).
+
+| Finding | Track | Type | Severity |
+|---|---|---|---|
 
 Every perf track is blocked on a measurement: none of these costs was measured,
 so each plan opens with a Measure phase and no speed-up is claimed.
 
 | Finding | Track | Type | Severity |
 |---|---|---|---|
-| PERF-1 | [Hash evidence off the GUI thread in the manifest viewer](./tracks/hash_evidence_off_the_ui_thread_20261025/) | bugfix | high |
-| PERF-2 | [Load the case manifest once per report, not four times](./tracks/load_the_manifest_once_per_report_20261025/) | refactor | medium |
-| PERF-3 | [Hash each artifact once per bundle export](./tracks/hash_evidence_once_per_bundle_20261025/) | refactor | medium |
-| PERF-4 | [Cap the result grid before it builds a widget per cell](./tracks/cap_the_result_view_grid_20261025/) | refactor | medium |
-| PERF-5 | [Make the SQLite deep check opt-in](./tracks/make_the_sqlite_integrity_check_opt_in_20261025/) | refactor | medium |
-| PERF-6 | [Write the manifest without reloading it first](./tracks/write_the_manifest_without_reloading_it_20261025/) | refactor | medium |
-| PERF-7 | [Cap the manifest viewer's artifact table](./tracks/cap_the_manifest_viewer_table_20261025/) | refactor | medium |
-| PERF-8 | [Fetch one job with one query](./tracks/fetch_one_job_with_one_query_20261025/) | refactor | low |
-| PERF-9 | [Compare the record without re-serialising the whole manifest](./tracks/compare_the_record_without_reserialising_it_20261025/) | refactor | medium |
-| PERF-10 | [Fetch one runtime session with one query](./tracks/fetch_one_runtime_session_with_one_query_20261025/) | refactor | low |
 
-### ui mode — 10 tracks
+### ui mode — 0 open of 10
+
+All 10 were archived 2026-10-28; see [Archived Tracks](#archived-tracks).
+
+| Finding | Track | Type | Severity |
+|---|---|---|---|
 
 Reviewed statically: no window was opened, so visual, contrast and screen-reader
 claims are not part of these tracks.
 
 | Finding | Track | Type | Severity |
 |---|---|---|---|
-| UI-1 | [Report the triage outcome from the stage results, not a fixed success](./tracks/triage_reports_a_failed_run_as_completed_20261025/) | bugfix | high |
-| UI-2 | [Stop the acquisition when the triage dialog is closed](./tracks/closing_triage_leaves_acquisition_running_20261025/) | bugfix | medium |
-| UI-3 | [Register the triage summary it writes into the case](./tracks/triage_summary_is_written_unregistered_20261025/) | bugfix | medium |
-| UI-4 | [Key the authorization record to the action that ran, not the current selection](./tracks/auth_record_follows_the_selection_not_the_run_20261025/) | bugfix | medium |
-| UI-5 | [Make the result filter filter what the view actually shows](./tracks/result_filter_does_not_filter_the_tree_20261025/) | bugfix | medium |
-| UI-6 | [Tie each job row to its own run, not to its action id](./tracks/concurrent_same_action_jobs_misattribute_20261025/) | bugfix | medium |
-| UI-7 | [Run device quick actions off the GUI thread](./tracks/quick_actions_block_the_gui_thread_20261025/) | bugfix | medium |
-| UI-8 | [Show the case-record verdict in the manifest viewer's integrity tab](./tracks/manifest_viewer_hides_the_record_verdict_20261025/) | bugfix | medium |
-| UI-9 | [Say the manifest is unreadable instead of rendering an empty case](./tracks/corrupt_manifest_reads_as_an_empty_case_20261025/) | bugfix | medium |
-| UI-10 | [Confirm a reboot before the panel sends it](./tracks/reboot_has_no_confirmation_20261025/) | bugfix | medium |
 
-### release mode — 10 tracks
+### release mode — 8 open of 10
 
 The release gate in the audit is `ship with conditions`: REL-1 and REL-2 are the
 conditions.
@@ -139,8 +106,6 @@ conditions.
 | REL-3 | [Run cargo with --locked so the committed lockfile pins the build](./tracks/the_rust_build_must_use_the_committed_lockfile_20261025/) | bugfix | medium |
 | REL-4 | [Produce a checksummed release artifact from a tag](./tracks/a_release_must_ship_a_verifiable_artifact_20261025/) | feature | medium |
 | REL-5 | [Install the built wheel and run its entry point](./tracks/the_built_wheel_must_be_installed_and_run_20261025/) | feature | medium |
-| REL-6 | [Declare the engine as a dependency of the GUI package](./tracks/the_gui_package_must_declare_the_engine_it_imports_20261025/) | bugfix | medium |
-| REL-7 | [Name the setup step when the engine is missing](./tracks/the_spec_must_name_its_setup_when_the_engine_is_missing_20261025/) | bugfix | low |
 | REL-8 | [Keep the 80% coverage floor in the config](./tracks/the_coverage_floor_must_live_in_the_config_20261025/) | bugfix | low |
 | REL-9 | [Stop the bundle build deleting unrelated dist/ artifacts](./tracks/the_bundle_build_must_not_delete_release_wheels_20261025/) | bugfix | low |
 | REL-10 | [Budget the size of the delivered bundle](./tracks/the_delivered_bundle_needs_a_size_budget_20261025/) | feature | low |
@@ -151,6 +116,65 @@ conditions.
 
 The spec, phase log, and `metadata.json` (including any limitation the track
 recorded) travel with the directory.
+
+### Archived 2026-10-28 (2026-10-25 audit)
+
+The forty-six tracks from that audit whose plans were fully ticked, archived in one
+pass after re-reading each plan's phase log against the tree. The directory is the
+record: `plan.md` carries the red state the finding was reproduced from, the test
+that pins it, and any limitation the track chose to leave open. Four tracks from the
+same audit stay active — three need a release tag or a CI job, which this
+repository, with no remote, cannot produce, and the fourth waits on the 3.12 GUI
+race recorded in `AGENTS.md`.
+
+| Finding | Track | Type | Phases | Verification record |
+|---------|-------|------|--------|---------------------|
+| DIFF-2 | [Give a directory pull the same partial-then-publish rule](./archive/publish_directory_pulls_atomically_20261025/) | bugfix | 3 | `pull_directory` transfers into `.<name>.part` beside the destination and publishes with one `os.replace` only after adb reports success; a non-zero exit or an exception discards the partial and leaves an earlier tree alone. Pinned by `tests/unit/test_adb_tcp_extractor_paths.py::test_a_failed_directory_pull_leaves_no_partial_tree` and `test_a_completed_directory_pull_publishes_the_tree`. |
+| DIFF-3 | [Keep the private evidence copy inside the case, not the system temp directory](./archive/keep_evidence_copies_inside_the_case_20261025/) | refactor | 3 | `dfs/core/sqlite_io.py` makes the private copy under `<case>/.dfs-evidence/` and registers it with `dfs.core.cleanup.register_temp_path`, so a WAL read never writes evidence into the system temp directory. `test_a_killed_read_leaves_no_evidence_copy_in_the_temp_directory` kills a reader mid-read and asserts `%TEMP%` gains nothing; forced back to the temp form it fails on the leaked `dfs-evidence-*` name. |
+| DIFF-4 | [Do not turn an arbitrary directory into a case store when a scope is created](./archive/refuse_a_scope_outside_a_case_20261025/) | bugfix | 3 | `create_scope` now requires `CaseStore.exists(case_dir)` or an existing manifest before it writes, and raises `AuditTrailError` naming the path otherwise, so a mistyped `--case-dir` cannot become a case store; `CaseStore.open` keeps its creating behaviour for the lifecycle that owns it. Pinned by `tests/unit/test_exploit_case_audit.py`: `test_a_scope_refuses_a_directory_that_is_not_a_case`. |
+| DIFF-6 | [Record an operation in the case even when its scope came from another manager](./archive/record_operations_for_unknown_scopes_20261025/) | bugfix | 3 | A scope id the manager never created is resolved against the case's own event chain keyed by the case directory, and the operation is written as an `exploit.operation` event; a scope that exists nowhere raises instead of being skipped, and a dry run stays in memory. Pinned by `tests/unit/test_exploit_case_audit.py`: `test_an_unknown_scope_refuses_or_writes_the_case_it_is_given` and `test_an_unknown_scope_dry_run_stays_in_memory`. |
+| DIFF-7 | [Do not claim a deauthentication that never ran](./archive/reject_a_non_positive_capture_window_20261025/) | bugfix | 3 | `dfs_headless_cli/exploit/wifi.py` refuses a non-positive `--timeout` at the Click boundary, and `dfs/modules/exploitation/wifi/handshake.py` uses the deauthentication wording only when `deauth_sent` is true, so a window that never ran is never described as one that did. Pinned by `tests/unit/test_wifi_handshake_paths.py`: `test_deauth_capture_refuses_a_non_positive_window`. |
+| DIFF-8 | [Remove the partial when publishing fails](./archive/discard_the_partial_when_publish_fails_20261025/) | bugfix | 3 | The publish is wrapped in `try: … except BaseException: discard_partial_transfer(partial); raise`, so a failed rename removes only the `.part` path and never the destination an earlier pull wrote. Pinned by `test_a_publish_failure_removes_the_partial_tree` in `tests/unit/test_adb_tcp_extractor_paths.py`. |
+| REPO-1 | [Stop reporting a failed wallet lookup as an address with no funds](./archive/wallet_lookup_failure_must_not_look_unfunded_20261025/) | bugfix | 3 | `WalletLookup` carries `status` (`ok` / `empty` / `failed`) and `error`, filled on the answered, empty and raising paths; an unsupported kind is `failed` with its reason, not a zero balance. `list_wallet_transactions` returns `WalletTransactions`, a `list` subclass that keeps the TUI payload a JSON list while carrying `status`/`error`, so a failed request is no longer the same `[]` as an empty one. Pinned by six tests in `tests/unit/test_wallet_lookup.py`, including `test_a_failed_lookup_is_not_reported_as_an_unfunded_address`. |
+| REPO-2 | [Stop asserting a root requirement when the provider query merely found nothing](./archive/unrooted_fallback_must_not_report_root_required_for_an_empty_provider_20261025/) | bugfix | 3 | `provider_query_result` returns a `ProviderQuery(rows, failed, error)`, and `_rows_or_raise` raises `ProviderReadError`, a `DeviceError`, only when the query never ran, naming the data ("Unable to read SMS messages from the content provider"). An empty provider answer is a successful empty extraction, and the SMS, call-log and contacts extractors all go through it. Pinned by five tests in `tests/unit/test_provider_fallback.py`, including `test_provider_query_result_separates_an_empty_answer_from_a_failed_query`; the covering run was 46 passed, exit 0. |
+| REPO-3 | [Stop resetting an indicator's first_seen on every feed sync](./archive/feed_sync_must_not_reset_first_seen_20261025/) | bugfix | 3 | `add_iocs` now writes `ON CONFLICT(ioc) DO UPDATE SET kind=excluded.kind, source=excluded.source, first_seen=MIN(iocs.first_seen, excluded.first_seen)`, so a re-import refreshes the labels and keeps the earliest sighting, and `list_iocs`'s `ORDER BY first_seen DESC` is a sighting order again. Pinned by `test_feed_sync_keeps_the_earliest_first_seen` and `test_a_reimport_refreshes_kind_and_source_but_not_first_seen`. |
+| REPO-4 | [Report a missing column instead of silently selecting NULL for it](./archive/missing_columns_must_not_be_silent_nulls_20261025/) | bugfix | 3 | Browser entries and Telegram and Signal messages carry `missing_columns`, naming the columns a fallback ladder substituted, so an unreadable payload, title or date is no longer indistinguishable from a stored NULL; every rung keeps its `ORDER BY date DESC`. Pinned by `test_a_missing_date_column_is_reported_not_presented_as_undated` in `tests/unit/test_extraction_sms.py` and the browser and messaging row tests. |
+| REPO-5 | [Report a capped SQLite analysis as truncated](./archive/sqlite_analysis_must_report_truncation_20261025/) | bugfix | 3 | `analyze_sqlite` counts `sqlite_master` separately from the capped object read and reports `truncated` and `hidden_count` in `summary`, leaving `table_count` and `object_count` as they were; 205 tables at `max_tables=200` yields `hidden_count == 5`. The CLI and the TUI panel now print `showing 200 of 205`, and the case registration metadata records both fields. Pinned by four tests in `tests/unit/test_forensics_sqlite_analyzer.py`. |
+| REPO-6 | [Stop holding the HTTP rate-limit lock while sleeping](./archive/rate_limit_must_not_hold_the_lock_across_sleep_20261025/) | bugfix | 3 | No code changed: `_rate_limit` in `dfs/core/http.py` already computed the wait under `_rate_lock` and slept after leaving the block. `tests/unit/test_core_http.py` pins both halves — `test_rate_limit_concurrent_hosts_do_not_serialise` requires two hosts to finish inside `2 x interval`, `test_rate_limit_concurrent_same_host_calls_stay_spaced` requires one host's second call to start at least `0.9 x interval` after the first. |
+| SEC-1 | [Quote for the su -c wrapper, not only for a bare shell](./archive/quote_for_the_su_wrapper_20261025/) | bugfix | 6 | One two-level helper in `dfs/core/shell.py` (`shell_quote`, `su_shell`, `su_argv`, `su_cp_command`, `su_copy_command` with its `cat` fallback, `su_remove_command`) serves all five call sites, so `su -c` receives exactly one script argument. `tests/unit/test_sh_quote.py` (13 passed, `-k wrapper` 4) parses the built command for a path containing a double quote and `$(id)`, and scans `dfs/**/*.py` for a second quote helper, finding only `core/shell.py`. |
+| SEC-2 | [Write the snapshot key with owner-only permissions](./archive/restrict_snapshot_key_permissions_20261025/) | bugfix | 3 | `_write_private_key` opens the key with `os.O_WRONLY \| os.O_CREAT \| os.O_TRUNC \| os.O_BINARY` at mode `0o600` and writes through that descriptor, chmod'ing only to narrow a key an earlier run left wider. `tests/unit/test_forensics_snapshot.py` records the flags and mode of the open, which a final-mode check cannot distinguish, and `test_snapshot_key_is_owner_only_and_narrows_an_existing_key` pins the end-to-end behaviour. The POSIX mode assertion is skipped on Windows. |
+| SEC-3 | [Redact secret-bearing CLI options before they are logged](./archive/redact_secret_cli_params_20261025/) | bugfix | 6 | `_SECRET_PARAM_RE` in `dfs/core/cli_instrumentation.py` now covers `pin`, `passphrase` and `psk` beside the names the plan listed, and both the `cli_start` params and the crash report's `extra` use the filtered copy while the command still receives the real value. A secret that was never supplied stays `None` rather than reading `***`. `tests/unit/test_cli_instrumentation.py` (4 passed) pins the log, the formatted report and the non-secret case. |
+| SEC-4 | [Cap the response body the threat-intel client reads](./archive/cap_http_response_body_20261025/) | bugfix | 3 | `_read_capped` prefers `read1`, then asks `read(_RESPONSE_READ_CHUNK)`, so a one-byte-forever body is stopped at the 32 MiB ceiling however it is read; only a reader that accepts no amount at all is read whole and bounded afterwards. The refusal is an `HttpError` naming the cap rather than the generic `HTTP GET failed`. Pinned by `test_core_http.py`: the `read`-amount double, a body under the ceiling, and the existing `read1` path. |
+| SEC-5 | [Bound the number of archive members, not only their bytes](./archive/cap_archive_member_count_20261025/) | bugfix | 3 | `MAX_EXTRACT_ENTRIES` (100,000) is checked before each member is written, and the tar branch of the USB backup extractor — which bounded bytes and counted nothing — now stops at `MAX_BACKUP_ENTRIES` (1,000,000). Both are raisable per call (`max_entries`, and `--max-entries` on `exploit usb backup-extract`), the constant remaining the default. Pinned by `test_archive_extraction_limits.py` and `test_usb_backup_content_paths.py`. |
+| SEC-6 | [Reject Windows device names and trailing dots in archive members](./archive/reject_windows_device_names_20261025/) | bugfix | 3 | `validate_archive_member` refuses a component whose stem is a reserved device name case-insensitively and any component ending in a dot or a space. `_member_name_text` normalises separators without stripping, because `validate_user_path_text`'s strip had erased the trailing space and returned `assets/x` for a member named `assets/x `; the check runs on every platform, not behind `os.name`. Pinned by `tests/unit/test_path_safety_phase4.py`: `test_windows_names_are_refused_in_archive_members` and `test_windows_names_trailing_space_is_refused_not_stripped`. |
+| SEC-7 | [Create the HTTP cache key with its final mode, not chmod after](./archive/create_http_cache_key_exclusively_20261025/) | bugfix | 3 | Creation uses `O_WRONLY\|O_CREAT\|O_EXCL` with `0o600` instead of chmod after, plus `O_BINARY`: without it a key containing `0x0a` was written longer than 32 bytes and every cache write failed. A bad key now raises `HttpError` naming the path and the 32-byte expectation. Pinned by `test_a_key_containing_a_newline_byte_is_written_verbatim` and `test_a_corrupt_key_length_is_named_not_swallowed`. |
+| SEC-8 | [Stream the unencrypted snapshot instead of reading it whole](./archive/stream_unencrypted_snapshot_20261025/) | refactor | 3 | `_copy_streamed` copies with `shutil.copyfile` and unlinks the destination on any `BaseException`, so a 32 MiB archive copies with a `tracemalloc` peak below 4 MiB (`test_snapshot_streams_a_large_archive_with_flat_memory`). The `.meta.json` sidecar is written only once the artifact exists, so a failed copy leaves no metadata describing a snapshot never produced (`test_a_failed_snapshot_leaves_no_metadata_behind`). Recorded limitation: `dfs/core/security.py::encrypt_file` still reads the whole file, so the encrypted branch still peaks at the archive's size. |
+| NV-2 | [Put a total deadline on threat-intel exchanges](./archive/bound_total_http_deadline_20261025/) | bugfix | 6 | `MAX_EXCHANGE_SECONDS = 300.0` is checked at the top of every attempt and before every chunk read in `_read_capped`, so a 20 s socket timeout can no longer leave a drip-feed unbounded; the refusal names the ceiling in force. `http_get` and `http_post_json` take `deadline_s`, and six `intel` commands expose `--deadline`, refusing 0, negative, `inf` and `nan` with exit 2. Pinned by `tests/unit/test_core_http.py` and `tests/unit/test_intel_cli_commands.py`. |
+| SPEC-2 | [Rewrite the rulebook's track-scaffolding rule for the registry that exists](./archive/the_rulebook_names_a_script_that_is_gone_20261025/) | refactor | 3 | Rule 8 is now written around the registry that exists, and its check matches the `tracks/<slug>/` link rather than the bare slug, so a track named only in prose no longer passes. The loop prints nothing against `conductor/tracks.md` and `missing: keep_evidence_copies_inside_the_case_20261025` against a copy with that row removed; `test -f scripts/scaffold_track.py` exits 1. |
+| SPEC-4 | [Document `report integrity --check` in the shipped manual](./archive/the_manual_omits_the_gating_flag_20261025/) | refactor | 3 | `docs/USER_MANUAL.md:954` carries the `--check` invocation and its exit-code table, matching `dfs_headless_cli/report.py:454`: `verified` exits 0, `invalid` exits 2, anything else 1, with the verdict and an `advisory:` on stderr and nothing written or registered. Three cases run through `dfs report integrity --case-dir <case> --check` produced 0, 1 and 2 with the documented output, and the manifest still held one artifact afterwards. |
+| SPEC-9 | [Show the case-record verdict in the executive report when there is no evidence chain](./archive/the_executive_report_hides_the_record_verdict_without_evidence_20261025/) | bugfix | 3 | `dfs/templates/executive_report.html` renders the `Chain of custody:` and `Case record:` badges beside the seal from `integrity.summary`, so an empty evidence chain no longer hides a record verdict; `test_the_executive_seal_carries_the_record_verdict_without_an_evidence_chain` pins the template. `dfs report generate --template executive` on an empty case with its first store event deleted exits 0 and writes a page with exactly one `Case record: unverified` badge beside `No Chain of Custody to Verify`. |
+| PERF-1 | [Hash evidence off the GUI thread in the manifest viewer](./archive/hash_evidence_off_the_ui_thread_20261025/) | bugfix | 3 | `_compute_integrity_report` runs on a worker that never holds the dialog, `_deliver_integrity` collects it on a 25 ms timer, and `reject`/`closeEvent` join the thread; the five states keep a failed report's reason. A 2 GiB case: 8,366.6 ms to a blocked constructor before, 27.5 ms to a `checking` dialog after, the report landing 7,976 ms later. |
+| PERF-2 | [Load the case manifest once per report, not four times](./archive/load_the_manifest_once_per_report_20261025/) | refactor | 3 | `build_report_context` loads the manifest once and passes it to `summarize_case_manifest`, `case_evidence_inventory` and `case_integrity_report` through their existing `_manifest`/`_inventory` parameters. On a seeded 2,000-artifact case: 4 manifest loads and 5714.4 ms became 1 and 4090.3 ms. Pinned by `tests/unit/test_case_reporting_optimization.py::test_build_report_context_loads_the_manifest_once`. |
+| PERF-3 | [Hash each artifact once per bundle export](./archive/hash_evidence_once_per_bundle_20261025/) | refactor | 3 | `export_case_bundle` passes `integrity["artifacts"]` into `generate_case_chain_of_custody` as `_inventory`, so the chain reuses the inventory the export already holds. Measured on three 8 MiB artifacts: 6 `sha256_file` calls and 216.1 ms became 3 and 109.3 ms. Pinned by `tests/unit/test_case_reporting_optimization.py::test_bundle_export_hashes_each_artifact_once`. |
+| PERF-4 | [Cap the result grid before it builds a widget per cell](./archive/cap_the_result_view_grid_20261025/) | refactor | 3 | `result_view` renders at most `_GRID_ROW_CAP = 500` rows, keeps every record in `_tabular_records` for the export, and shows `showing <shown> of <total> rows — export for all rows` when it truncates; `_on_filter_changed` searches all records, so a hit past the page is found. 50,000 rows offscreen: 23.6 s and 450,002 tree items before, 0.33 s and 4,503 after. Pinned by `tests/gui/test_result_view_payloads.py`. |
+| PERF-5 | [Make the SQLite deep check opt-in](./archive/make_the_sqlite_integrity_check_opt_in_20261025/) | refactor | 3 | `analyze_sqlite(..., count_rows=False, deep=False)` reports the integrity check as not run unless `--deep` asks for the pragma, and reads counts from `sqlite_stat1`, marking them `not computed` when absent. On a 48.5 MB fixture the default fell from 246.4 ms to 74.9 ms; `--deep` costs 255.0 ms. Pinned by `tests/unit/test_forensics_sqlite_analyzer.py::test_the_default_analysis_runs_no_integrity_check_or_table_scan`. |
+| PERF-6 | [Write the manifest without reloading it first](./archive/write_the_manifest_without_reloading_it_20261025/) | refactor | 3 | `CaseStore.deferred_snapshot()` writes once on the outermost exit, and `register_case_artifacts` is the batch entry point used by `dfs_headless_cli/_extract_all.py`; single registrations still write one snapshot each. Measured on a 2,000-artifact case with 200 new outputs: 17,475 ms and 200 snapshot writes before, 4,907 ms and 1 write through the batch call. Pinned by `tests/unit/test_manifest_write_batching.py`. |
+| PERF-7 | [Cap the manifest viewer's artifact table](./archive/cap_the_manifest_viewer_table_20261025/) | refactor | 3 | `ARTIFACT_ROW_CAP = 500` bounds `_populate_artifacts`, which receives the already-filtered list, so `_filter_artifacts` still searches every artifact and the count reads `min(matches, cap) of <matches> matching (<total> total) artifact(s)`. Measured on a 5,000-artifact manifest: dialog construction 1,709.7 ms and 5,000 rows before, 139.8 ms and 500 rows after. Pinned by `tests/gui/test_manifest_viewer_integrity.py`. |
+| PERF-8 | [Fetch one job with one query](./archive/fetch_one_job_with_one_query_20261025/) | refactor | 3 | `get_job` is one indexed row (`SELECT * FROM jobs WHERE job_id = ?`) mapped by `_job_from_row`, the helper `load_manifest` also uses, and it leaves the id counters untouched. Measured on a 5,000-artifact store: 81.1 ms and 4 statements before, 1.9 ms and 1 statement after. Pinned by `tests/unit/test_case_store_queries.py`. |
+| PERF-9 | [Compare the record without re-serialising the whole manifest](./archive/compare_the_record_without_reserialising_it_20261025/) | refactor | 3 | `case_record_sync_status` no longer dumps or loads the store manifest: `_jsonable` walks the dataclasses into the shapes `json.loads` produced, keys through `_json_key`, and uses `str()` for a leaf JSON cannot carry — what `default=str` did. On 5,000 artifacts: 182.5 ms and 3 `json.dumps` calls before, 159.7 ms and 0 after. Pinned by `test_case_reporting_optimization.py`, which patches `json.dumps` to raise. |
+| PERF-10 | [Fetch one runtime session with one query](./archive/fetch_one_runtime_session_with_one_query_20261025/) | refactor | 3 | `get_runtime_session` is one indexed row mapped by `_runtime_session_from_row`, which `load_manifest` also uses; `script_inventory_json` and `metadata_json` go through the same `_json_load`. Measured on the same 5,000-artifact case: 77.6 ms and 4 statements before, 1.9 ms and 1 after. |
+| UI-1 | [Report the triage outcome from the stage results, not a fixed success](./archive/triage_reports_a_failed_run_as_completed_20261025/) | bugfix | 3 | `_on_all_completed` counts `ok=False` and unreached stages and renders the status from those counts: a run where nothing succeeded reports a failure count, a partly failed run names the stages that failed, and a cancelled run says so and writes no summary. The export button stays enabled in every outcome, so the summary of what did happen is still available. Pinned by `test_all_failed_stages_report_a_failure`, `test_partial_failure_names_the_failed_stage` and `test_a_cancelled_run_writes_no_summary` in `tests/gui/test_gui_enhancements.py`. |
+| UI-2 | [Stop the acquisition when the triage dialog is closed](./archive/closing_triage_leaves_acquisition_running_20261025/) | bugfix | 3 | The worker checks `_is_cancelled` before each stage and before each engine call inside a stage; `closeEvent` and `reject` route through the same cancel path, and a cancelled run writes no `triage_summary_*.json`. The close path still calls `worker.wait(5000)` on the GUI thread, which the plan records as a bounded wait rather than the `finished`-signal handshake its risk preferred. Pinned by `tests/gui/test_gui_enhancements.py`. |
+| UI-3 | [Register the triage summary it writes into the case](./archive/triage_summary_is_written_unregistered_20261025/) | bugfix | 3 | `kokertechdfs/ui/triage_wizard.py:432-438` registers the summary it writes through `register_case_artifact(..., category="triage-summary", source_command="gui.triage")`, so it reaches `case_manifest.json`; a registration failure is reported in the dialog rather than logged as a successful save, and a run with no case still writes the file without claiming it was filed. Pinned by `test_a_successful_run_registers_the_summary_in_the_case` and `test_a_registration_failure_is_reported_not_logged_as_saved`. |
+| UI-4 | [Key the authorization record to the action that ran, not the current selection](./archive/auth_record_follows_the_selection_not_the_run_20261025/) | bugfix | 3 | The authorization record is built from the action dict captured for the dispatched run rather than from the current selection, so changing the selection mid-run cannot attribute the record to a different action. Pinned by `tests/gui/test_module_window_auth_record.py`: `test_the_record_names_the_action_that_ran_not_the_selection`. |
+| UI-5 | [Make the result filter filter what the view actually shows](./archive/result_filter_does_not_filter_the_tree_20261025/) | bugfix | 3 | `ResultView._filter_tree_rows` hides tree rows whose own cells and children do not match, keeping a parent visible when the only match is beneath it, while the grid still filters in place for a short result. Once PERF-4 capped the rendered page, the filter searches every stored record. Pinned by `tests/gui/test_result_view_payloads.py::test_the_filter_hides_tree_rows_without_a_match` and `test_the_filter_searches_rows_beyond_the_rendered_page`. |
+| UI-6 | [Tie each job row to its own run, not to its action id](./archive/concurrent_same_action_jobs_misattribute_20261025/) | bugfix | 3 | Each dispatch carries its own run id through `action_started`/`action_finished`, and the job map is keyed by it, so two runs of one action keep their own rows. Pinned by `test_two_runs_of_one_action_get_their_own_job_rows` in `tests/gui/test_main_window_job_runs.py`. |
+| UI-7 | [Run device quick actions off the GUI thread](./archive/quick_actions_block_the_gui_thread_20261025/) | bugfix | 3 | Device quick actions run on the worker lane the module actions use, with the busy indicator set for their duration, so the event loop keeps running while one executes. Pinned by `tests/gui/test_main_window_job_runs.py::test_a_device_quick_action_does_not_block_the_event_loop`. |
+| UI-8 | [Show the case-record verdict in the manifest viewer's integrity tab](./archive/manifest_viewer_hides_the_record_verdict_20261025/) | bugfix | 3 | The integrity badge reads `Chain of custody:` and `Case record:` from `integrity.summary`, falling back to the older `custody_chain.verification.status` shape and then to `unknown`, so a case with no report still renders. Entry-hash rows keep their own `Verified`/`Modified`/`Missing`/`Unreadable` vocabulary. Pinned by `tests/gui/test_manifest_viewer_integrity.py::test_the_integrity_tab_names_the_case_record_verdict`. |
+| UI-9 | [Say the manifest is unreadable instead of rendering an empty case](./archive/corrupt_manifest_reads_as_an_empty_case_20261025/) | bugfix | 3 | `_load_manifest` keeps the reason in `_manifest_error`, sets `_integrity_state = "unreadable"` and skips the worker; the Artifacts and Jobs tabs read `Manifest unreadable — artifacts were not loaded.` and the Integrity tab prints the reason. A missing manifest still takes its own `not_loaded` path. Pinned by two tests in `tests/gui/test_manifest_viewer_integrity.py`. |
+| UI-10 | [Confirm a reboot before the panel sends it](./archive/reboot_has_no_confirmation_20261025/) | bugfix | 3 | The device panel asks with `QMessageBox.question`, naming the serial and the target mode, and emits `quickActionTriggered` only on Yes; every other quick action still fires without a prompt. Pinned by `tests/gui/test_device_panel.py`: `test_a_reboot_asks_before_it_sends`. |
+| REL-6 | [Declare the engine as a dependency of the GUI package](./archive/the_gui_package_must_declare_the_engine_it_imports_20261025/) | bugfix | 3 | `kokertechdfs/pyproject.toml` declares `dfs>=1.2.0,<2.0`, pinned by `test_the_gui_package_declares_the_engine_it_imports`. The clean install found the wheel shipped no `kokertechdfs` package at all, so the manifest now declares `package-dir` and an explicit four-package list, guarded by `test_the_gui_wheel_ships_every_package_in_the_tree`. In `.venv-gui` one install pulled the engine and `import kokertechdfs.exports` exits 0; `--version` alone passes even without the engine. |
+| REL-7 | [Name the setup step when the engine is missing](./archive/the_spec_must_name_its_setup_when_the_engine_is_missing_20261025/) | bugfix | 3 | `packaging/kokertechdfs.spec` wraps its `dfs_headless_cli.main` import in `try/except ImportError` and raises a `RuntimeError` naming `pip install -e .` and `maturin develop`, so a build without the engine stops with that sentence. `test_the_spec_names_the_setup_when_the_engine_is_missing` executes the block verbatim with `builtins.__import__` refusing `dfs_headless_cli`; `test_the_spec_guard_passes_with_the_engine_installed` runs it unmodified to prove the command table survives. |
 
 ### Archived 2026-10-24 (third scan)
 

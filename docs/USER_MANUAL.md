@@ -1,5 +1,5 @@
 # KokertechDFS Operator & User Manual
-**Document Version:** 1.2.0  
+**Document Version:** 1.3.0  
 **Target Systems:** Android 7.0 through Android 15+  
 **Host Workstations:** Linux (x86_64/arm64), Windows 10/11 (PowerShell/CMD), macOS (Apple Silicon/Intel)  
 **Classification:** Forensics, Security Research & Auditing Standard Operating Procedures (SOP)
@@ -244,7 +244,7 @@ kokertechdfs
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│ [ KOKERTECHDFS v1.2.0 ] ── Devices: 1 Connected ── Case: CASE-2026-001 │
+│ [ KOKERTECHDFS v1.3.0 ] ── Devices: 1 Connected ── Case: CASE-2026-001 │
 ├─────────────────────────┬──────────────────────────────────────────────┤
 │ CONNECTED DEVICES       │ INVESTIGATION MODULES                        │
 │ ┌─────────────────────┐ │ ┌────────────┐ ┌────────────┐ ┌────────────┐ │

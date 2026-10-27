@@ -1,9 +1,0 @@
-{
-  "track_id": "make_the_sqlite_integrity_check_opt_in_20261025",
-  "type": "refactor",
-  "status": "active",
-  "created_at": "2026-10-25T00:00:00Z",
-  "updated_at": "2026-10-25T00:00:00Z",
-  "description": "analyze_sqlite runs PRAGMA integrity_check and a COUNT(*) per table unconditionally, reading a 4 GB evidence database in full for display-only numbers.",
-  "notes": "Scaffolded from audit finding PERF-5 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md; cost is unmeasured. Implemented 2026-10-25: the default path runs no pragma and no per-table scan; sqlite_stat1 supplies counts when ANALYZE recorded them and the count is otherwise left unset, with --deep opting into both the pragma and exact counts. The 1 GB before/after timing is still owed."
-}

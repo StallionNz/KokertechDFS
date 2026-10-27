@@ -10,6 +10,8 @@ completes (see `conductor/workflow.md`).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-10-28
+
 ### Fixed
 
 - **The GUI wheel now contains the GUI.** `kokertechdfs/pyproject.toml` sits
