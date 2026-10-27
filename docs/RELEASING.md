@@ -27,6 +27,43 @@ carries with `[project].version`. A bundle frozen before the version bump answer
 `--version` perfectly well — one reporting 1.2.0 once sat in `dist/` beside a
 1.3.0 wheel — so answering is not the test; agreeing with `pyproject.toml` is.
 
+## Building an artifact by hand
+
+CI builds what gets published; building one locally is for checking a packaging
+change, and a hand-built artifact is never the one a release attaches. On this
+workstation `uv build` stops before it compiles anything:
+
+```text
+Building source distribution...
+Running `maturin pep517 write-sdist --sdist-directory ...`
+💥 maturin failed
+  Caused by: Cargo metadata failed. Do you have cargo in your PATH?
+  Caused by: program not found
+```
+
+Cargo's directory is on `PATH` here — `command -v cargo` resolves, and a Python
+`subprocess.run(["cargo", "--version"])` in the same shell exits 0 — but maturin
+still reports it missing when the directory sits thirty-odd entries into a
+seventy-one-entry `PATH`. The fix is to put it first for the build, not merely to
+have it somewhere in `PATH`:
+
+```bash
+export PATH="$(dirname "$(command -v cargo)"):$PATH"
+uv build
+```
+
+PowerShell:
+
+```powershell
+$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+uv build
+```
+
+`scripts/check_python_floor.py` makes the same prepend in its `build_env()` before
+every `uv` call, which is why the 3.12 gate builds the extension where a bare
+`uv build` does not. Neither snippet is needed in CI, where the Rust toolchain
+step puts `cargo` on `PATH` before `uv` runs.
+
 ## Verifying a download
 
 `SHA256SUMS` is written with LF line endings and no byte-order mark, in the
