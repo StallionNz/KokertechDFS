@@ -14,6 +14,18 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **The source distribution carries its release notes and its licence.**
+  `uv build` produced an sdist holding the Python packages and the Rust crate but
+  neither `CHANGELOG.md` nor `LICENSE`: maturin ships what the module path, the
+  Cargo package and `[tool.maturin] include` name, and that list named only the
+  CLI globs, so a reader compiling the sdist could not see what changed in the
+  version they had, and the GPL-3.0 text the wheel declares was absent. Both
+  files are now included for the `sdist` format, and
+  `test_the_sdist_ships_the_changelog_and_the_licence` fails when the declaration
+  or a file it names goes missing. Verified by rebuilding `dfs-1.3.0.tar.gz`:
+  426 members, `CHANGELOG.md` byte-identical to the repository copy, `LICENSE`
+  present at 674 lines.
+
 - **The GUI wheel now contains the GUI.** `kokertechdfs/pyproject.toml` sits
   inside the package it describes, and `[tool.setuptools.packages.find]` searched
   below the project root, so the build produced a wheel holding only

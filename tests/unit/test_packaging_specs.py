@@ -233,6 +233,32 @@ def test_the_gui_spec_names_the_fix_when_the_engine_is_missing() -> None:
     assert "pip install -e ." in text
 
 
+def test_the_sdist_ships_the_changelog_and_the_licence() -> None:
+    """A source distribution must carry the notes and terms it is released under.
+
+    `uv build` produced `dfs-1.3.0.tar.gz` holding the Python packages and the
+    Rust crate but neither `CHANGELOG.md` nor `LICENSE`: maturin only ships what
+    the module path, the Cargo package and the `[tool.maturin] include` list
+    name, so a reader of the sdist could not see what changed in the version
+    they were compiling, or the GPL-3.0 text the wheel declares. Both files are
+    now included for the sdist format, and this asserts the declaration and the
+    files it names, because an include entry pointing at a missing file is
+    silently skipped.
+    """
+    import tomllib
+
+    manifest = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    sdist_includes = {
+        entry["path"]
+        for entry in manifest["tool"]["maturin"]["include"]
+        if "sdist" in entry["format"]
+    }
+
+    for name in ("CHANGELOG.md", "LICENSE"):
+        assert name in sdist_includes, f"{name} is not declared for the sdist"
+        assert (ROOT / name).is_file(), f"{name} is declared but missing"
+
+
 def test_the_rust_job_builds_with_the_committed_lockfile() -> None:
     workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "cargo test --workspace --locked" in workflow

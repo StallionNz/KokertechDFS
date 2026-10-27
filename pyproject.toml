@@ -186,6 +186,10 @@ python-source = "."
 python-packages = ["dfs", "dfs_headless_cli"]
 include = [
   { path = "dfs_headless_cli/**/*.py", format = ["sdist", "wheel"] },
+  # maturin ships only the module path, the Cargo package and this list, so the
+  # sdist held neither the release notes nor the licence its wheel declares.
+  { path = "CHANGELOG.md", format = ["sdist"] },
+  { path = "LICENSE", format = ["sdist"] },
 ]
 # Local-only build output must never travel inside a wheel or an sdist (scan
 # finding F-6): the linker drops a 390 MB Windows symbol file next to the
