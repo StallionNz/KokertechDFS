@@ -91,7 +91,13 @@ def sync_ioc_feeds(
     *,
     force: bool = False,
     min_refresh_seconds: int = 6 * 3600,
+    deadline_s: float | None = None,
 ) -> dict[str, Any]:
+    """Sync every feed into ``path``.
+
+    ``deadline_s`` is the ceiling for each feed's HTTP exchange; ``None`` keeps
+    the HTTP layer's own limit, and a feed on a slow link raises it.
+    """
     init_db(path)
     results: list[dict[str, Any]] = []
     total_added = 0
@@ -117,7 +123,7 @@ def sync_ioc_feeds(
                 )
                 continue
             try:
-                records = list(_load_feed_records(feed))
+                records = list(_load_feed_records(feed, deadline_s=deadline_s))
                 added = add_iocs(path, records)
                 _write_feed_state(
                     con,
@@ -195,12 +201,14 @@ def _write_feed_state(
     )
 
 
-def _load_feed_records(feed: dict[str, Any]) -> Iterable[IocRecord]:
+def _load_feed_records(
+    feed: dict[str, Any], *, deadline_s: float | None = None
+) -> Iterable[IocRecord]:
     feed_type = str(feed.get("type") or "stix_url")
     if feed_type == "stix_url":
         source = str(feed["url"])
         errors: list[str] = []
-        items = load_stix_indicators_from_url(source, errors=errors)
+        items = load_stix_indicators_from_url(source, errors=errors, deadline_s=deadline_s)
         if errors:
             # A body that is not a STIX bundle is a failed read. Carrying it as
             # "zero indicators" is what let a parse failure read as an empty feed.
@@ -221,6 +229,7 @@ def _load_feed_records(feed: dict[str, Any]) -> Iterable[IocRecord]:
             password=feed.get("password"),
             limit=int(feed.get("limit") or 2000),
             errors=errors,
+            deadline_s=deadline_s,
         )
         if errors:
             raise IntelligenceError(errors[0])
@@ -229,12 +238,12 @@ def _load_feed_records(feed: dict[str, Any]) -> Iterable[IocRecord]:
             for item in items
         ]
     if feed_type == "otx":
-        return _load_otx_records(feed)
+        return _load_otx_records(feed, deadline_s=deadline_s)
     if feed_type == "raw_url":
         source = str(feed["url"])
-        raw = http_get(source, timeout_s=20.0, max_attempts=4, cache_ttl_s=10 * 60).decode(
-            "utf-8", errors="ignore"
-        )
+        raw = http_get(
+            source, timeout_s=20.0, max_attempts=4, cache_ttl_s=10 * 60, deadline_s=deadline_s
+        ).decode("utf-8", errors="ignore")
         return [
             IocRecord(ioc=item.ioc, kind=item.kind, source=source, first_seen=now())
             for item in detect_iocs(raw, location=source)
@@ -242,13 +251,18 @@ def _load_feed_records(feed: dict[str, Any]) -> Iterable[IocRecord]:
     raise ValueError(f"Unsupported feed type: {feed_type}")
 
 
-def _load_otx_records(feed: dict[str, Any]) -> list[IocRecord]:
+def _load_otx_records(feed: dict[str, Any], *, deadline_s: float | None = None) -> list[IocRecord]:
     api_key = str(feed.get("api_key") or load_secrets().OTX_API_KEY or "").strip()
     if not api_key:
         raise ValueError("OTX feed requires api_key or OTX_API_KEY")
     url = str(feed.get("url") or "https://otx.alienvault.com/api/v1/pulses/subscribed?limit=50")
     payload = http_get_json(
-        url, headers={"X-OTX-API-KEY": api_key}, timeout_s=20.0, max_attempts=4, cache_ttl_s=10 * 60
+        url,
+        headers={"X-OTX-API-KEY": api_key},
+        timeout_s=20.0,
+        max_attempts=4,
+        cache_ttl_s=10 * 60,
+        deadline_s=deadline_s,
     )
     results = payload.get("results") if isinstance(payload, dict) else None
     out: list[IocRecord] = []

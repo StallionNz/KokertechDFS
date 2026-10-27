@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import math
 import pathlib
 import re
 from typing import cast
@@ -78,6 +79,37 @@ def intel() -> None:
 
 def _safe_name(value: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", value).strip("._") or "intel"
+
+
+def _usable_deadline(
+    _ctx: click.Context, _param: click.Parameter, value: float | None
+) -> float | None:
+    """Refuse a deadline the HTTP layer would refuse, as a usage error.
+
+    ``dfs.core.http`` rejects zero, negative and non-finite values, because such a
+    deadline either expires before the first byte or removes the bound entirely.
+    Checking it here names the offending option and exits before any exchange
+    starts, rather than failing once a feed is already being read.
+    """
+    if value is None:
+        return None
+    if not math.isfinite(value) or value <= 0:
+        raise click.BadParameter("must be a positive, finite number of seconds")
+    return value
+
+
+DEADLINE_OPTION = click.option(
+    "--deadline",
+    "deadline_s",
+    type=float,
+    callback=_usable_deadline,
+    default=None,
+    metavar="SECONDS",
+    help=(
+        "Ceiling for one HTTP exchange, in seconds. Defaults to the engine's "
+        "built-in limit; raise it for a feed on a slow link."
+    ),
+)
 
 
 def _resolve_case_output(
@@ -222,12 +254,21 @@ def ioc_cmd(
 @click.option("--package", "package_name", required=True, type=ANDROID_PACKAGE)
 @click.option("--output", type=click.Path(dir_okay=False, path_type=pathlib.Path))
 @click.option("--case-dir", type=click.Path(file_okay=False, exists=True, path_type=pathlib.Path))
-def cve_cmd(package_name: str, output: pathlib.Path | None, case_dir: pathlib.Path | None) -> None:
+@DEADLINE_OPTION
+def cve_cmd(
+    package_name: str,
+    output: pathlib.Path | None,
+    case_dir: pathlib.Path | None,
+    deadline_s: float | None,
+) -> None:
     output, derived = _resolve_case_output(
         output, case_dir, filename=f"intel_cve_{_safe_name(package_name)}.json"
     )
     data = cve_payload(
-        package_name, correlate_cves_for_apk_package(package_name), case_dir=case_dir, output=output
+        package_name,
+        correlate_cves_for_apk_package(package_name, deadline_s=deadline_s),
+        case_dir=case_dir,
+        output=output,
     )
     if output:
         write_json(output, data)
@@ -249,17 +290,19 @@ def cve_cmd(package_name: str, output: pathlib.Path | None, case_dir: pathlib.Pa
 @click.option("--kernel-version")
 @click.option("--output", type=click.Path(dir_okay=False, path_type=pathlib.Path))
 @click.option("--case-dir", type=click.Path(file_okay=False, exists=True, path_type=pathlib.Path))
+@DEADLINE_OPTION
 def cve_risk_cmd(
     sdk: int | None,
     kernel_version: str | None,
     output: pathlib.Path | None,
     case_dir: pathlib.Path | None,
+    deadline_s: float | None,
 ) -> None:
     if sdk is None and not kernel_version:
         raise click.ClickException("Provide --sdk and/or --kernel-version")
     data: dict[str, object] = {}
     if sdk is not None:
-        data["android"] = android_cve_risk_score(sdk)
+        data["android"] = android_cve_risk_score(sdk, deadline_s=deadline_s)
     if kernel_version:
         data["kernel"] = correlate_cves_for_kernel_version(kernel_version)
     android_data = _object_dict(data.get("android"))
@@ -297,15 +340,19 @@ def cve_risk_cmd(
 @click.option("--db", "db_path", type=click.Path(dir_okay=False, path_type=pathlib.Path))
 @click.option("--output", type=click.Path(dir_okay=False, path_type=pathlib.Path))
 @click.option("--case-dir", type=click.Path(file_okay=False, exists=True, path_type=pathlib.Path))
+@DEADLINE_OPTION
 def stix_cmd(
     url: str,
     db_path: pathlib.Path | None,
     output: pathlib.Path | None,
     case_dir: pathlib.Path | None,
+    deadline_s: float | None,
 ) -> None:
     if not url.strip().startswith("https://"):
         raise click.ClickException("Only https:// URLs are supported")
-    matches = [dataclasses.asdict(m) for m in load_stix_indicators_from_url(url)]
+    matches = [
+        dataclasses.asdict(m) for m in load_stix_indicators_from_url(url, deadline_s=deadline_s)
+    ]
     if db_path:
         recs = [
             IocRecord(ioc=m["ioc"], kind=m["kind"], source=url, first_seen=now()) for m in matches
@@ -349,6 +396,7 @@ def stix_cmd(
 @click.option("--db", "db_path", type=click.Path(dir_okay=False, path_type=pathlib.Path))
 @click.option("--output", type=click.Path(dir_okay=False, path_type=pathlib.Path))
 @click.option("--case-dir", type=click.Path(file_okay=False, exists=True, path_type=pathlib.Path))
+@DEADLINE_OPTION
 def taxii_cmd(
     api_root_url: str,
     collection_id: str | None,
@@ -359,6 +407,7 @@ def taxii_cmd(
     db_path: pathlib.Path | None,
     output: pathlib.Path | None,
     case_dir: pathlib.Path | None,
+    deadline_s: float | None,
 ) -> None:
     if not api_root_url.strip().startswith("https://"):
         raise click.ClickException("Only https:// URLs are supported")
@@ -371,6 +420,7 @@ def taxii_cmd(
             token=token,
             username=username,
             password=password,
+            deadline_s=deadline_s,
         )
     ]
     output, derived = _resolve_case_output(
@@ -431,11 +481,20 @@ def ioc_db_list_cmd(db_path: pathlib.Path, limit: int) -> None:
 @click.option("--config", type=READABLE_FILE, required=True)
 @click.option("--force", is_flag=True, help="Refresh even if feeds were synced recently.")
 @click.option("--min-refresh-seconds", type=int, default=6 * 3600, show_default=True)
+@DEADLINE_OPTION
 def ioc_db_sync_cmd(
-    db_path: pathlib.Path, config: pathlib.Path, force: bool, min_refresh_seconds: int
+    db_path: pathlib.Path,
+    config: pathlib.Path,
+    force: bool,
+    min_refresh_seconds: int,
+    deadline_s: float | None,
 ) -> None:
     payload = sync_ioc_feeds(
-        db_path, load_feed_config(config), force=force, min_refresh_seconds=min_refresh_seconds
+        db_path,
+        load_feed_config(config),
+        force=force,
+        min_refresh_seconds=min_refresh_seconds,
+        deadline_s=deadline_s,
     )
     console.print_json(json.dumps(payload))
 
@@ -447,6 +506,7 @@ def ioc_db_sync_cmd(
 @click.option("--package", type=ANDROID_PACKAGE)
 @click.option("--output", type=click.Path(dir_okay=False, path_type=pathlib.Path))
 @click.option("--case-dir", type=click.Path(file_okay=False, exists=True, path_type=pathlib.Path))
+@DEADLINE_OPTION
 def reputation_cmd(
     file_hash: str | None,
     domain: str | None,
@@ -454,6 +514,7 @@ def reputation_cmd(
     package: str | None,
     output: pathlib.Path | None,
     case_dir: pathlib.Path | None,
+    deadline_s: float | None,
 ) -> None:
     payload: dict[str, object] = {}
     combined_score = 0
@@ -492,7 +553,7 @@ def reputation_cmd(
 
     if package:
         try:
-            payload["osv"] = correlate_cves_for_apk_package(package)
+            payload["osv"] = correlate_cves_for_apk_package(package, deadline_s=deadline_s)
         except Exception as e:
             payload["osv_error"] = str(e)
 

@@ -3,6 +3,7 @@ import json
 import pathlib
 from types import SimpleNamespace
 
+import pytest
 from click.testing import CliRunner
 
 
@@ -102,9 +103,11 @@ def test_intel_cli_output_branches(monkeypatch, tmp_path: pathlib.Path) -> None:
         lambda package, data, **_k: {"package": package, "data": data, "summary": {"count": 1}},
     )
     monkeypatch.setattr(
-        intel_cli, "correlate_cves_for_apk_package", lambda package: {"package": package}
+        intel_cli,
+        "correlate_cves_for_apk_package",
+        lambda package, **_kwargs: {"package": package},
     )
-    monkeypatch.setattr(intel_cli, "android_cve_risk_score", lambda sdk: {"score": sdk})
+    monkeypatch.setattr(intel_cli, "android_cve_risk_score", lambda sdk, **_kwargs: {"score": sdk})
     monkeypatch.setattr(
         intel_cli,
         "correlate_cves_for_kernel_version",
@@ -228,6 +231,84 @@ def test_intel_cli_output_branches(monkeypatch, tmp_path: pathlib.Path) -> None:
     assert rep_files, "expected reputation output"
     rep_payload = json.loads(rep_files[0].read_text(encoding="utf-8"))
     assert rep_payload["combined_score"] == 25
+
+
+def test_the_intel_commands_forward_the_exchange_deadline(
+    monkeypatch, tmp_path: pathlib.Path
+) -> None:
+    """An operator on a slow link raises the ceiling on the command line, not in the library."""
+    from dfs_headless_cli import intel as intel_cli
+
+    monkeypatch.setattr(intel_cli, "console", _console())
+    seen: list[tuple[str, float | None]] = []
+
+    def _stix(*_args, **kwargs):
+        seen.append(("stix", kwargs.get("deadline_s")))
+        return []
+
+    def _taxii(*_args, **kwargs):
+        seen.append(("taxii", kwargs.get("deadline_s")))
+        return []
+
+    def _osv(*_args, **kwargs):
+        seen.append(("osv", kwargs.get("deadline_s")))
+        return {"vulns": []}
+
+    def _risk(*_args, **kwargs):
+        seen.append(("cve-risk", kwargs.get("deadline_s")))
+        return {"score": 0}
+
+    def _sync(*_args, **kwargs):
+        seen.append(("ioc-db-sync", kwargs.get("deadline_s")))
+        return {"db": "x", "feeds": [], "total_added": 0}
+
+    monkeypatch.setattr(intel_cli, "load_stix_indicators_from_url", _stix)
+    monkeypatch.setattr(intel_cli, "load_taxii_indicators", _taxii)
+    monkeypatch.setattr(intel_cli, "correlate_cves_for_apk_package", _osv)
+    monkeypatch.setattr(intel_cli, "android_cve_risk_score", _risk)
+    monkeypatch.setattr(intel_cli, "sync_ioc_feeds", _sync)
+
+    config = tmp_path / "feeds.json"
+    config.write_text("[]", encoding="utf-8")
+
+    exchanges = [
+        ["cve", "--package", "com.example.app"],
+        ["cve-risk", "--sdk", "33"],
+        ["stix", "--url", "https://example.com/stix.json"],
+        ["taxii", "--api-root-url", "https://example.com/api"],
+        ["ioc-db-sync", "--db", str(tmp_path / "iocs.db"), "--config", str(config)],
+        ["reputation", "--package", "com.example.app"],
+    ]
+    for args in exchanges:
+        _invoke(intel_cli.intel, [*args, "--deadline", "900"])
+
+    assert [deadline for _name, deadline in seen] == [900.0] * len(exchanges)
+
+    # Omitting the flag must keep the engine's own ceiling, not pass a zero.
+    seen.clear()
+    _invoke(intel_cli.intel, ["stix", "--url", "https://example.com/stix.json"])
+    assert seen == [("stix", None)]
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "inf", "nan"])
+def test_an_unusable_deadline_is_refused_before_the_exchange(monkeypatch, value: str) -> None:
+    """Zero and a non-finite value are refused as a usage error, not at the first read."""
+    from dfs_headless_cli import intel as intel_cli
+
+    monkeypatch.setattr(intel_cli, "console", _console())
+    monkeypatch.setattr(
+        intel_cli,
+        "load_stix_indicators_from_url",
+        lambda *_a, **_k: pytest.fail("the exchange must not start"),
+    )
+
+    result = CliRunner().invoke(
+        intel_cli.intel,
+        ["stix", "--url", "https://example.com/stix.json", "--deadline", value],
+    )
+
+    assert result.exit_code == 2, result.output
+    assert "positive, finite" in result.output.lower()
 
 
 def test_intel_cli_error_branches(monkeypatch, tmp_path: pathlib.Path) -> None:

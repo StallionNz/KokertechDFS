@@ -156,19 +156,27 @@ KERNEL_BRANCH_CVE_MATRIX: dict[str, dict[str, Any]] = {
 }
 
 
-def query_osv(query: str) -> dict[str, Any]:
+def query_osv(query: str, *, deadline_s: float | None = None) -> dict[str, Any]:
+    """Query OSV for ``query``.
+
+    ``deadline_s`` is the ceiling for the whole exchange; ``None`` keeps the HTTP
+    layer's own limit.
+    """
     out = http_post_json(
         "https://api.osv.dev/v1/query",
         {"query": query},
         timeout_s=15.0,
         max_attempts=4,
         cache_ttl_s=6 * 3600,
+        deadline_s=deadline_s,
     )
     return out if isinstance(out, dict) else {"raw": out}
 
 
-def correlate_cves_for_apk_package(package: str) -> dict[str, Any]:
-    return query_osv(package)
+def correlate_cves_for_apk_package(
+    package: str, *, deadline_s: float | None = None
+) -> dict[str, Any]:
+    return query_osv(package, deadline_s=deadline_s)
 
 
 def correlate_cves_for_kernel_version(kernel_version: str) -> dict[str, Any]:
@@ -185,13 +193,13 @@ def correlate_cves_for_kernel_version(kernel_version: str) -> dict[str, Any]:
     }
 
 
-def android_cve_risk_score(sdk: int) -> dict[str, Any]:
+def android_cve_risk_score(sdk: int, *, deadline_s: float | None = None) -> dict[str, Any]:
     profile = ANDROID_SDK_CVE_MATRIX.get(int(sdk), {})
     av = profile.get("android_version")
     query = f"Android {av}" if av else f"Android SDK {sdk}"
     osv = {}
     try:
-        osv = query_osv(query)
+        osv = query_osv(query, deadline_s=deadline_s)
     except Exception:
         log.warning("osv_query_failed", exc_info=True, query=query)
         osv = {}

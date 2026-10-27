@@ -261,6 +261,18 @@ completes (see `conductor/workflow.md`).
 
 ### Added
 
+- **The threat-intel commands accept `--deadline SECONDS`.** The exchange ceiling
+  added to `dfs/core/http.py` could only be raised by calling the library, so an
+  operator pulling a feed over a link slower than ~110 KiB/s had no way to say
+  so. `intel cve`, `intel cve-risk`, `intel stix`, `intel taxii`,
+  `intel ioc-db-sync` and `intel reputation` now forward `--deadline` to
+  `correlate_cves_for_apk_package`, `android_cve_risk_score`,
+  `load_stix_indicators_from_url`, `load_taxii_indicators` and `sync_ioc_feeds`;
+  omitting it keeps the built-in ceiling rather than passing zero, and `0`,
+  negative, `inf` and `nan` are refused as a usage error before any exchange
+  starts. Pinned by `tests/unit/test_intel_cli_commands.py`,
+  `tests/unit/test_intelligence_cve_ioc_vt.py` and `tests/unit/test_ioc_db.py`.
+
 - **A backup larger than the member ceiling can be extracted with an explicit
   one.** The tar extractor refuses more than `MAX_BACKUP_ENTRIES` (1,000,000)
   members, which stops a flood of empty files — but it also refused a genuinely

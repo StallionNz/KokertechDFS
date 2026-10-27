@@ -196,6 +196,52 @@ def test_ioc_db_sync_supports_taxii(monkeypatch, tmp_path: pathlib.Path) -> None
     assert seen["limit"] == 9
 
 
+def test_every_feed_type_forwards_the_exchange_deadline(
+    monkeypatch, tmp_path: pathlib.Path
+) -> None:
+    """A feed on a slow link needs its ceiling raised for every feed type, not just one."""
+    from dfs.modules.intelligence import ioc_db
+
+    db = tmp_path / "iocs.db"
+    seen: dict[str, float | None] = {}
+
+    def _stix(url, **kwargs):
+        seen["stix_url"] = kwargs.get("deadline_s")
+        return []
+
+    def _taxii(url, **kwargs):
+        seen["taxii"] = kwargs.get("deadline_s")
+        return []
+
+    def _get(url, **kwargs):
+        seen["raw_url"] = kwargs.get("deadline_s")
+        return b""
+
+    def _get_json(url, **kwargs):
+        seen["otx"] = kwargs.get("deadline_s")
+        return {"results": []}
+
+    monkeypatch.setattr(ioc_db, "load_stix_indicators_from_url", _stix)
+    monkeypatch.setattr(ioc_db, "load_taxii_indicators", _taxii)
+    monkeypatch.setattr(ioc_db, "http_get", _get)
+    monkeypatch.setattr(ioc_db, "http_get_json", _get_json)
+
+    result = sync_ioc_feeds(
+        db,
+        [
+            {"name": "s", "type": "stix_url", "url": "https://example.test/bundle.json"},
+            {"name": "t", "type": "taxii", "api_root_url": "https://taxii.example/api"},
+            {"name": "o", "type": "otx", "api_key": "key"},
+            {"name": "r", "type": "raw_url", "url": "https://example.test/iocs.txt"},
+        ],
+        force=True,
+        deadline_s=45.0,
+    )
+
+    assert [feed["status"] for feed in result["feeds"]] == ["updated"] * 4
+    assert seen == {"stix_url": 45.0, "taxii": 45.0, "otx": 45.0, "raw_url": 45.0}
+
+
 def test_ioc_db_sync_supports_otx_via_secret(monkeypatch, tmp_path: pathlib.Path) -> None:
     from dfs.modules.intelligence import ioc_db
 

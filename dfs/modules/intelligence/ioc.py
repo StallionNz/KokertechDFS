@@ -125,7 +125,9 @@ def detect_iocs(
     return out
 
 
-def load_stix_indicators_from_url(url: str, *, errors: list[str] | None = None) -> list[IocMatch]:
+def load_stix_indicators_from_url(
+    url: str, *, errors: list[str] | None = None, deadline_s: float | None = None
+) -> list[IocMatch]:
     """Load STIX indicators from ``url``.
 
     A response that is not a STIX bundle is a failed read, not a text document:
@@ -133,10 +135,13 @@ def load_stix_indicators_from_url(url: str, *, errors: list[str] | None = None) 
     page became threat intelligence. On failure it returns no indicators and
     records why, both in ``errors`` (when the caller passes a list) and in the
     process log.
+
+    ``deadline_s`` is the ceiling for the whole exchange; ``None`` keeps the HTTP
+    layer's own limit, and a feed on a slow link raises it.
     """
-    raw = http_get(url, timeout_s=20.0, max_attempts=4, cache_ttl_s=6 * 3600).decode(
-        "utf-8", errors="ignore"
-    )
+    raw = http_get(
+        url, timeout_s=20.0, max_attempts=4, cache_ttl_s=6 * 3600, deadline_s=deadline_s
+    ).decode("utf-8", errors="ignore")
     try:
         parsed = json.loads(raw)
     except ValueError as exc:
@@ -233,6 +238,7 @@ def load_taxii_indicators(
     password: str | None = None,
     limit: int = 2000,
     errors: list[str] | None = None,
+    deadline_s: float | None = None,
 ) -> list[IocMatch]:
     api_root = api_root_url.rstrip("/") + "/"
     collections_url = urljoin(api_root, "collections/")
@@ -243,6 +249,7 @@ def load_taxii_indicators(
         max_attempts=4,
         cache_ttl_s=10 * 60,
         rate_limit_per_s=1.0,
+        deadline_s=deadline_s,
     )
     cols = collections.get("collections") if isinstance(collections, dict) else None
     if not isinstance(cols, list) or not cols:
@@ -266,6 +273,7 @@ def load_taxii_indicators(
         max_attempts=4,
         cache_ttl_s=10 * 60,
         rate_limit_per_s=1.0,
+        deadline_s=deadline_s,
     ).decode("utf-8", errors="ignore")
     try:
         parsed = json.loads(raw)

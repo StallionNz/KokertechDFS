@@ -129,10 +129,34 @@ the same unraisable-ceiling mistake the archive track fixed, so:
 - The refusal message names the configured value (`… exceeded the 900s exchange
   deadline`), so a failure is attributable to the ceiling that was in force.
 
-No CLI flag: the intel commands expose no timeout option at all, and the callers
-that need a different ceiling are library call sites.
-
 Pinned by `tests/unit/test_core_http.py`: `test_a_slow_link_can_be_given_a_longer_deadline`
 (the same drip aborts at 1 s and completes at 10 s),
 `test_an_unusable_deadline_is_refused` (four bad values, both entry points) and
 `test_http_get_json_forwards_the_deadline` (the JSON wrapper does not drop it).
+
+## Follow-up (2026-10-27): the intel commands expose it
+
+This section first ended by saying the intel commands expose no timeout option at
+all, so a different ceiling only mattered to library call sites. The second half
+was wrong: an operator syncing a feed over a slow link is the caller who needs it
+most, and they could reach the library only by writing Python.
+
+`intel cve`, `intel cve-risk`, `intel stix`, `intel taxii`, `intel ioc-db-sync`
+and `intel reputation` now take `--deadline SECONDS`, forwarded through
+`correlate_cves_for_apk_package`, `android_cve_risk_score`,
+`load_stix_indicators_from_url`, `load_taxii_indicators` and `sync_ioc_feeds` to
+every `http_get` / `http_get_json` / `http_post_json` they reach — including both
+requests of a TAXII read and all four feed types of a sync. Omitting the flag
+passes `None`, which means the built-in ceiling rather than zero.
+
+`0`, negative, `inf` and `nan` are refused by the option callback with
+`Invalid value for '--deadline': must be a positive, finite number of seconds`
+(exit 2), so an unusable value stops the command before a feed is opened instead
+of surfacing as an `HttpError` mid-read. The rule is duplicated on purpose: the
+library guard remains the authority for library callers.
+
+Pinned by `tests/unit/test_intel_cli_commands.py` (all six commands forward the
+value, omitting it forwards `None`, four bad values exit 2 before the exchange),
+`tests/unit/test_intelligence_cve_ioc_vt.py` (both feed loaders and all three OSV
+entry points reach the HTTP layer with it) and `tests/unit/test_ioc_db.py` (all
+four feed types of one sync).

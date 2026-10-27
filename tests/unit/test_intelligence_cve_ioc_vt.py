@@ -9,7 +9,7 @@ def test_android_cve_risk_score_uses_cvss(monkeypatch) -> None:
     monkeypatch.setattr(
         cve_mod,
         "query_osv",
-        lambda q: {"vulns": [{"severity": [{"score": "9.1"}]}]},
+        lambda q, **_kwargs: {"vulns": [{"severity": [{"score": "9.1"}]}]},
     )
     out = cve_mod.android_cve_risk_score(34)
     assert out["risk"] == "critical"
@@ -28,7 +28,7 @@ def test_query_osv_wraps_non_dict(monkeypatch) -> None:
 def test_correlate_cves_for_apk_package(monkeypatch) -> None:
     from dfs.modules.intelligence import cve as cve_mod
 
-    monkeypatch.setattr(cve_mod, "query_osv", lambda q: {"vulns": [], "query": q})
+    monkeypatch.setattr(cve_mod, "query_osv", lambda q, **_kwargs: {"vulns": [], "query": q})
     out = cve_mod.correlate_cves_for_apk_package("com.example")
     assert out["query"] == "com.example"
 
@@ -36,10 +36,10 @@ def test_correlate_cves_for_apk_package(monkeypatch) -> None:
 def test_android_cve_risk_score_sdk_fallback_paths(monkeypatch) -> None:
     from dfs.modules.intelligence import cve as cve_mod
 
-    monkeypatch.setattr(cve_mod, "query_osv", lambda q: {"vulns": []})
+    monkeypatch.setattr(cve_mod, "query_osv", lambda q, **_kwargs: {"vulns": []})
     assert cve_mod.android_cve_risk_score(23)["risk"] == "critical"
 
-    def boom(_q: str):
+    def boom(_q: str, **_kwargs):
         raise RuntimeError("x")
 
     monkeypatch.setattr(cve_mod, "query_osv", boom)
@@ -196,6 +196,48 @@ def test_ioc_stix_and_taxii_reject_unparseable_bodies(monkeypatch) -> None:
     assert "limit=7" in str(requests["objects_url"])
     assert "added_after=2024-01-01T00%3A00%3A00Z" in str(requests["objects_url"])
     assert requests["headers"]["Authorization"] == "Bearer secret"
+
+
+def test_the_ioc_loaders_forward_the_exchange_deadline(monkeypatch) -> None:
+    """The ceiling has to reach the HTTP layer of both feed loaders, not just their caller."""
+    from dfs.modules.intelligence import ioc as ioc_mod
+
+    seen: list[tuple[str, float | None]] = []
+
+    def _get(url, **kwargs):
+        seen.append((url, kwargs.get("deadline_s")))
+        return b'{"objects": []}'
+
+    def _get_json(url, **kwargs):
+        seen.append((url, kwargs.get("deadline_s")))
+        return {"collections": [{"id": "col-1"}]}
+
+    monkeypatch.setattr(ioc_mod, "http_get", _get)
+    monkeypatch.setattr(ioc_mod, "http_get_json", _get_json)
+
+    ioc_mod.load_stix_indicators_from_url("https://stix.example/bundle.json", deadline_s=900.0)
+    ioc_mod.load_taxii_indicators("https://taxii.example/api", deadline_s=900.0)
+
+    # stix (one GET) plus the TAXII collections GET and objects GET.
+    assert [deadline for _url, deadline in seen] == [900.0, 900.0, 900.0]
+
+
+def test_the_osv_queries_forward_the_exchange_deadline(monkeypatch) -> None:
+    from dfs.modules.intelligence import cve as cve_mod
+
+    seen: list[float | None] = []
+
+    def _post(_url, _body, **kwargs):
+        seen.append(kwargs.get("deadline_s"))
+        return {"vulns": [{"severity": [{"score": "9.1"}]}]}
+
+    monkeypatch.setattr(cve_mod, "http_post_json", _post)
+
+    cve_mod.query_osv("com.example.app", deadline_s=900.0)
+    cve_mod.correlate_cves_for_apk_package("com.example.app", deadline_s=900.0)
+    cve_mod.android_cve_risk_score(34, deadline_s=900.0)
+
+    assert seen == [900.0, 900.0, 900.0]
 
 
 def test_virustotal_requires_api_key(monkeypatch) -> None:
