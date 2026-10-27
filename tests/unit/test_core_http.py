@@ -309,6 +309,88 @@ def test_http_response_body_over_the_ceiling_is_refused(monkeypatch, tmp_path) -
         http_mod.http_get("https://example.com/huge", max_attempts=1)
 
 
+def test_http_response_body_cap_stops_a_read_amount_double(monkeypatch, tmp_path) -> None:
+    """A reader with ``read(amt)`` but no ``read1`` is still bounded.
+
+    ``http.client.HTTPResponse.read(amt)`` is the documented way to take a
+    socket in bounded pieces. Reading without an amount instead meant a
+    one-byte-forever server either raised ``TypeError`` — reported as the
+    generic ``HTTP GET failed``, naming no ceiling — or was buffered whole.
+    """
+    from dfs.core import http as http_mod
+
+    monkeypatch.setattr(http_mod, "_cache_root", lambda: tmp_path)
+    monkeypatch.setattr(http_mod, "_MAX_RESPONSE_BYTES", 1024)
+
+    class _Resp:
+        status = 200
+
+        def read(self, _amt: int) -> bytes:
+            return b"x"
+
+        def getheader(self, _name: str):
+            return None
+
+    class _Conn:
+        def __init__(self, host, timeout, context) -> None:
+            return None
+
+        def request(self, method: str, path: str, headers=None, body=None) -> None:
+            return None
+
+        def getresponse(self):
+            return _Resp()
+
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(http_mod.http.client, "HTTPSConnection", _Conn)
+
+    with pytest.raises(http_mod.HttpError, match="ceiling"):
+        http_mod.http_get("https://example.com/drip", max_attempts=1)
+
+
+def test_http_response_body_cap_returns_a_body_under_the_ceiling(monkeypatch, tmp_path) -> None:
+    """The bounded read returns a normal payload unchanged, chunked or whole."""
+    from dfs.core import http as http_mod
+
+    monkeypatch.setattr(http_mod, "_cache_root", lambda: tmp_path)
+    monkeypatch.setattr(http_mod, "_MAX_RESPONSE_BYTES", 4096)
+
+    payload = b'{"objects": [1, 2, 3]}'
+
+    class _Resp:
+        status = 200
+
+        def __init__(self) -> None:
+            self._pos = 0
+
+        def read(self, amt: int) -> bytes:
+            chunk = payload[self._pos : self._pos + amt]
+            self._pos += len(chunk)
+            return chunk
+
+        def getheader(self, _name: str):
+            return None
+
+    class _Conn:
+        def __init__(self, host, timeout, context) -> None:
+            return None
+
+        def request(self, method: str, path: str, headers=None, body=None) -> None:
+            return None
+
+        def getresponse(self):
+            return _Resp()
+
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(http_mod.http.client, "HTTPSConnection", _Conn)
+
+    assert http_mod.http_get("https://example.com/small", max_attempts=1) == payload
+
+
 def test_http_post_json_retries_on_500(monkeypatch, tmp_path) -> None:
     from dfs.core import http as http_mod
 

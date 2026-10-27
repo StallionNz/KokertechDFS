@@ -125,6 +125,33 @@ completes (see `conductor/workflow.md`).
   `tests/gui/test_bundle_export_banner.py`, both failing against the previous
   wrapper.
 
+- **An archive member whose name Win32 would rewrite is refused, not silently
+  merged.** `validate_archive_member` strip-normalised the name *before* checking
+  for a trailing dot or space, so `assets/x ` passed and the caller was handed
+  `assets/x` — a different member's path, which the archive then overwrote. The
+  name is now normalised without stripping, so the check sees the component Win32
+  opens; device names (`NUL`, `CON.txt`, `nul.txt`, `COM1`–`COM9`,
+  `LPT1`–`LPT9`) are refused with the component and the reason named, while
+  `evidence.txt` and `v1.2/notes.md` still unpack. Pinned by
+  `tests/unit/test_path_safety_phase4.py`.
+
+- **An ADB backup with a flood of members is refused.** The tar branch bounded
+  each member's bytes and their total but never counted members, and an empty
+  file costs nothing against either budget: a backup of millions of empty
+  members filled the volume's inode table instead of failing. `MAX_BACKUP_ENTRIES`
+  (1,000,000) is checked before each member is examined, with the refusal naming
+  the ceiling and the member, alongside the zip extractor's
+  `MAX_EXTRACT_ENTRIES` (100,000). Pinned by
+  `tests/unit/test_usb_backup_content_paths.py`.
+
+- **A drip-feeding endpoint cannot grow the threat-intel client's buffer.**
+  `_read_capped` fell back to an argument-less `read()` for a response object
+  without `read1`, so a body arriving one byte at a time was either read whole or
+  raised `TypeError` and reported as the generic `HTTP GET failed`, naming no
+  ceiling. A reader with `read(amt)` is now asked for bounded chunks; only a
+  reader that takes no amount is read whole, and that result is bounded. Pinned
+  by `tests/unit/test_core_http.py`.
+
 ### Changed
 
 - **A large result renders one page instead of building a widget per cell.**
@@ -167,6 +194,21 @@ completes (see `conductor/workflow.md`).
   in memory, with the same key spelling and `default=str` behaviour. Zero
   `json.dumps` calls where there were three, and the drift verdict and its
   reasons are unchanged.
+
+- **A report loads the case manifest once, not four times.**
+  `build_report_context` loaded the store once itself and again through
+  `summarize_case_manifest`, `case_evidence_inventory` and `case_integrity_report`,
+  so a 2,000-artifact case was decoded four times before a line rendered.
+  Measured on that case: **4 loads, 5,714 ms → 1 load, 4,090 ms (1.40x)**, with
+  the report context byte-identical.
+
+- **A bundle export hashes each artifact once.** The export built the integrity
+  report — hashing every artifact — and then called
+  `generate_case_chain_of_custody`, which hashed them all again: for 100 GB of
+  registered evidence, 100 GB read twice before the zip was written. The chain
+  now takes the integrity inventory: **6 → 3 `sha256_file` calls, 216 ms →
+  109 ms (1.98x)** on three 8 MiB artifacts, and the custody text and integrity
+  payload are unchanged.
 
 ### Added
 

@@ -293,33 +293,47 @@ def _rate_limit(host: str, rate_limit_per_s: float) -> None:
         time.sleep(wait)
 
 
+def _over_ceiling(url: str) -> HttpError:
+    return HttpError(f"HTTP response for {url} exceeds the {_MAX_RESPONSE_BYTES}-byte ceiling")
+
+
 def _read_capped(resp: Any, *, url: str) -> bytes:
     """Read a response body, refusing anything over ``_MAX_RESPONSE_BYTES``.
 
     ``read1`` returns what the socket has rather than waiting for the whole
     body, so a server that declares a huge ``Content-Length`` or drip-feeds one
-    is stopped at the ceiling instead of being buffered in memory. Doubles that
-    only implement ``read`` fall back to a single bounded read.
+    is stopped at the ceiling instead of being buffered in memory.
+
+    Without ``read1`` the reader is asked for ``_RESPONSE_READ_CHUNK`` bytes at a
+    time — ``http.client``'s bounded ``read(amt)`` — because an argument-less
+    ``read()`` returns the whole body: a one-byte-forever server either raised
+    ``TypeError`` (reported as the generic ``HTTP GET failed``, naming no
+    ceiling) or buffered until the process died. Only a reader that takes no
+    amount at all falls back to one whole-body read, and that result is bounded
+    after the fact.
     """
-    reader = getattr(resp, "read1", None)
+    reader = getattr(resp, "read1", None) or getattr(resp, "read", None)
     if reader is None:
-        data = resp.read()
-        if len(data) > _MAX_RESPONSE_BYTES:
-            raise HttpError(
-                f"HTTP response for {url} exceeds the {_MAX_RESPONSE_BYTES}-byte ceiling"
-            )
-        return data
+        raise HttpError(f"cannot read the HTTP response for {url}")
     chunks: list[bytes] = []
     total = 0
     while True:
-        chunk = reader(_RESPONSE_READ_CHUNK)
+        try:
+            chunk = reader(_RESPONSE_READ_CHUNK)
+        except TypeError:
+            # No amount argument: there is no way to ask for less, so take the
+            # body once and refuse it if it is already over the ceiling.
+            whole = reader()
+            total += len(whole)
+            if total > _MAX_RESPONSE_BYTES:
+                raise _over_ceiling(url) from None
+            chunks.append(whole)
+            break
         if not chunk:
             break
         total += len(chunk)
         if total > _MAX_RESPONSE_BYTES:
-            raise HttpError(
-                f"HTTP response for {url} exceeds the {_MAX_RESPONSE_BYTES}-byte ceiling"
-            )
+            raise _over_ceiling(url)
         chunks.append(chunk)
     return b"".join(chunks)
 

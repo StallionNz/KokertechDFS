@@ -62,6 +62,48 @@ def test_archive_member_with_two_dots_inside_a_filename_is_not_traversal() -> No
             validate_archive_member(traversal)
 
 
+def test_windows_names_are_refused_in_archive_members() -> None:
+    """Win32 opens these as devices, after containment has already agreed.
+
+    ``ensure_child_path`` resolves ``assets/NUL`` under the output directory and
+    accepts it; the device is chosen at *open* time, which is why the name has
+    to be refused here rather than by the containment check.
+    """
+    for name in (
+        "assets/NUL",
+        "NUL",
+        "assets/CON.txt",
+        "assets/nul.txt",
+        "assets/COM1",
+        "assets/LPT9",
+        "assets/PRN.tar.gz",
+    ):
+        with pytest.raises(ValueError, match="Windows device name"):
+            validate_archive_member(name)
+
+
+def test_windows_names_trailing_space_is_refused_not_stripped() -> None:
+    """A trailing space is normalised away by Win32, so it must not survive here.
+
+    ``assets/x `` and ``assets/x`` are one file, so the second member overwrites
+    the first while the result lists both. The name used to be stripped before
+    the component check ran, so the space was erased silently and the caller was
+    handed the *other* member's path instead of a refusal.
+    """
+    for name in ("assets/x.", "assets/x ", "assets/evidence.", "x."):
+        with pytest.raises(ValueError, match="ends with a dot or space"):
+            validate_archive_member(name)
+
+    # A dot inside a name, and a normal extension, still unpack: the check is
+    # anchored to the component's end.
+    assert validate_archive_member("assets/evidence.txt") == pathlib.PurePosixPath(
+        "assets/evidence.txt"
+    )
+    assert validate_archive_member("assets/v1.2/notes.md") == pathlib.PurePosixPath(
+        "assets/v1.2/notes.md"
+    )
+
+
 def test_safe_extract_zip_blocks_traversal_and_unpack_archive_extracts_expected_files(
     tmp_path: pathlib.Path,
 ) -> None:

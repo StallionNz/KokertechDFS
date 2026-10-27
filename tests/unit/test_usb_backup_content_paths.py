@@ -183,6 +183,42 @@ def test_tar_extraction_refuses_a_member_over_the_byte_ceiling(
     assert not (tmp_path / "out" / "apps" / "big" / "data").exists()
 
 
+def test_tar_extraction_refuses_more_members_than_the_ceiling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Empty members cost no bytes, so the byte budgets cannot stop an inode flood.
+
+    The tar branch streams through ``copy_entry_bounded`` for size but kept no
+    member count, so a backup of millions of empty files passed every check and
+    the run wrote until the volume ran out of inodes.
+    """
+    from dfs.modules.exploitation.usb import backup as backup_module
+
+    monkeypatch.setattr(backup_module, "MAX_BACKUP_ENTRIES", 3)
+    archive = tmp_path / "flood.tar"
+    _write_tar(archive, {f"apps/e{index}": b"" for index in range(5)})
+    out = tmp_path / "out"
+
+    with pytest.raises(ValueError, match="member ceiling"):
+        BackupExtractor()._extract_raw_backup(str(archive), str(out))
+
+    assert not (out / "apps" / "e4").exists()
+
+
+def test_tar_extraction_at_the_member_ceiling_still_extracts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dfs.modules.exploitation.usb import backup as backup_module
+
+    monkeypatch.setattr(backup_module, "MAX_BACKUP_ENTRIES", 3)
+    archive = tmp_path / "at-cap.tar"
+    _write_tar(archive, {f"apps/e{index}": b"x" for index in range(3)})
+
+    files = BackupExtractor()._extract_raw_backup(str(archive), str(tmp_path / "out"))
+
+    assert len(files) == 3
+
+
 def test_raw_ab_payload_is_copied_within_the_byte_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

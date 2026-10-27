@@ -16,6 +16,11 @@ MAX_EXTRACT_TOTAL_BYTES = 4 * 1024 * 1024 * 1024
 #: this: an empty file or directory costs zero bytes against either budget, so
 #: a few kilobytes of central directory can ask for millions of inodes. Checked
 #: before each member is written.
+#:
+#: 100,000 is a judgement, not a measurement: it sits well above the entry count
+#: of a large APK and low enough that a flood stops before the volume is full.
+#: A caller that legitimately needs more passes ``max_entries`` explicitly —
+#: the USB backup extractor does, with its own ceiling.
 MAX_EXTRACT_ENTRIES = 100_000
 
 _COPY_CHUNK_BYTES = 1024 * 1024
@@ -60,6 +65,22 @@ def ensure_child_path(
     return target_resolved
 
 
+def _member_name_text(member_name: str) -> str:
+    """Return the member name with separators normalised, and *not* stripped.
+
+    ``validate_user_path_text`` strips, which erased exactly the trailing space
+    ``_reject_windows_hostile_component`` refuses: ``assets/x `` came back as
+    ``assets/x`` — the path of a *different* member — after the check had run on
+    the already-stripped text, so the caller got a silent overwrite instead of a
+    refusal.
+    """
+    if not member_name.strip():
+        raise ValueError("archive member cannot be empty")
+    if any(ord(ch) < 32 for ch in member_name):
+        raise ValueError("archive member contains control characters")
+    return member_name.replace("\\", "/")
+
+
 def validate_archive_member(member_name: str) -> PurePosixPath:
     stripped = member_name.strip()
     if stripped.startswith(("/", "\\")):
@@ -69,7 +90,7 @@ def validate_archive_member(member_name: str) -> PurePosixPath:
     # ``..`` is rejected as a *component* below, not as a substring: a file
     # legitimately named ``a..b.js`` must still unpack, and the component check
     # plus ``ensure_child_path`` are what actually stop traversal.
-    normalized = validate_user_path_text(member_name, label="archive member").replace("\\", "/")
+    normalized = _member_name_text(member_name)
     pure = PurePosixPath(normalized)
     if pure.is_absolute():
         raise ValueError(f"Unsafe archive member path: {member_name}")
