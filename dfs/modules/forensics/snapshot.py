@@ -142,11 +142,21 @@ def create_snapshot(
             "paths": validated,
             "encrypted": encrypt,
         }
-        meta_path = output_path.with_suffix(output_path.suffix + ".meta.json")
-        meta_path.write_text(json.dumps(meta, indent=2, sort_keys=True), encoding="utf-8")
+
+        def _write_meta() -> None:
+            """Describe the snapshot only once its artifact exists.
+
+            The sidecar was written before the archive was copied, so a failed
+            copy left a directory that still listed a snapshot and a metadata
+            file describing one that was never produced — a failure expressed as
+            a record, which is the confusion this product exists to avoid.
+            """
+            meta_path = output_path.with_suffix(output_path.suffix + ".meta.json")
+            meta_path.write_text(json.dumps(meta, indent=2, sort_keys=True), encoding="utf-8")
 
         if not encrypt:
             _copy_streamed(local_tar, output_path)
+            _write_meta()
             emit_progress(
                 progress_callback,
                 operation="forensics.snapshot",
@@ -175,4 +185,5 @@ def create_snapshot(
         encrypted_path = encrypt_file(
             local_tar, key, out_path=output_path.with_suffix(output_path.suffix + ".lkenc")
         )
+        _write_meta()
         return encrypted_path

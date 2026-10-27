@@ -125,6 +125,21 @@ completes (see `conductor/workflow.md`).
   `tests/gui/test_bundle_export_banner.py`, both failing against the previous
   wrapper.
 
+- **A failed snapshot no longer leaves metadata behind.** The `.meta.json`
+  sidecar was written before the archive was copied or encrypted, so a copy that
+  failed left a directory listing a snapshot that was never produced — and a
+  metadata file describing it. The sidecar is written only once the artifact
+  exists, in both the plain and encrypted branches. Pinned by
+  `tests/unit/test_forensics_snapshot.py`.
+
+- **The unencrypted snapshot is copied in bounded memory.** The plain branch
+  read the whole device tar into memory to write it out, so a gigabytes-sized
+  `--full` snapshot peaked at the archive's size and could die after the archive
+  had already been built and pulled. The copy now streams the file and removes a
+  partial destination when it fails. The encrypted branch still reads the
+  archive whole inside `encrypt_file`; that needs streamed AEAD in the native
+  extension and is not claimed here. Pinned by `tests/unit/test_forensics_snapshot.py`.
+
 - **The HTTP cache key is written as 32 bytes on Windows.** `_cache_key_path`
   created the key with `os.open(..., os.O_WRONLY | os.O_CREAT | os.O_EXCL)` and
   no `O_BINARY`, so a Windows descriptor translated `0x0a` to `0x0d 0x0a`: a key
@@ -229,6 +244,17 @@ completes (see `conductor/workflow.md`).
   now takes the integrity inventory: **6 → 3 `sha256_file` calls, 216 ms →
   109 ms (1.98x)** on three 8 MiB artifacts, and the custody text and integrity
   payload are unchanged.
+
+### Security
+
+- **The snapshot key is created owner-only, with no readable window.** The key
+  that decrypts an encrypted snapshot was written with `Path.write_bytes`, i.e.
+  at the process umask (0644 under 022) beside its own ciphertext, so any local
+  account could open the snapshot. It is now created through a descriptor opened
+  with mode `0600` (and `O_BINARY`, so a `0x0a` byte in the random key is not
+  rewritten as `0x0d 0x0a` into a key AES-GCM refuses); `chmod` remains only to
+  narrow a key left by an earlier run. Pinned by
+  `tests/unit/test_forensics_snapshot.py`.
 
 ### Added
 
