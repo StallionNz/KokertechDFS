@@ -15,7 +15,7 @@
 
 ## Phase 3: Verify
 
-- [ ] The command still prints the totals the documents state.
+- [x] The command still prints the totals the documents state.
 - [x] Run `./.venv/Scripts/python.exe scripts/check_doc_paths.py`.
 
 ## Risks
@@ -49,3 +49,21 @@ produced.
 One box stays open on purpose: "The command still prints the totals the documents
 state". The documents now state none, and the gate does not pass, so there is
 nothing to tick — quoting 2,007 passed would be a claim no run supports today.
+
+### Green again (2026-10-28)
+
+The crash this track ran into was not a test failure; it was the interpreter
+dying, and it is fixed in `tests/gui/conftest.py` (the cyclic collector now runs
+on the event-loop thread, so a worker thread cannot free a Qt wrapper). With that
+in place the command produces totals again:
+
+```text
+$ ./.venv/Scripts/python.exe scripts/check_python_floor.py
+2189 passed, 4 skipped, 12 deselected, 1 warning in 308.50s (0:05:08)
+gate exit 0
+```
+
+2,189 passed, 4 skipped, 12 deselected on Python 3.12.10 — the figure `AGENTS.md`,
+`conductor/tech-stack.md` and the Rank 2 bullet in `conductor/tracks.md` now quote
+beside the date. The box that stayed open when the gate was red is the one this
+closes: a run of the command now prints what the documents state.

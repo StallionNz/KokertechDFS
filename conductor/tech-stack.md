@@ -4,11 +4,11 @@
 
 - **Python `>=3.12`** (`pyproject.toml`, `target-version = "py312"`) — the engine,
   GUI, CLI and tests. The floor is declared and must stay exercised: 3.12.10 is
-  installed and `scripts/check_python_floor.py` runs the gate under it. On
-  2026-10-28 that gate crashed — `Windows fatal exception: access violation` in
-  `tests/gui` under 3.12, green under 3.14 — so no pass figure is quoted here
-  until the GUI teardown race is fixed; see `AGENTS.md` and
-  `conductor/tracks.md`.
+  installed and `scripts/check_python_floor.py` runs the gate under it, green on
+  2026-10-28: 2,189 passed, 4 skipped, 12 deselected on Python 3.12.10. The crash
+  before it was the cyclic collector freeing Qt wrappers on a worker thread;
+  `tests/gui/conftest.py` now collects on the event-loop thread after every test.
+  See `AGENTS.md`.
 - **Rust, edition 2021, stable toolchain** (`rust-toolchain.toml` pins
   `clippy` + `rustfmt`) — the native extension and the TUI.
 

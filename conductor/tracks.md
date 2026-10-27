@@ -19,13 +19,13 @@ order within that mode.
 
 ## Active Tracks
 
-Twenty-three of the sixty-nine tracks from the 2026-10-25 all-modes audit remain
-open; the other forty-six are archived below. Each carries `spec.md`, `plan.md`
+Twenty-two of the sixty-nine tracks from the 2026-10-25 all-modes audit remain
+open; the other forty-seven are archived below. Each carries `spec.md`, `plan.md`
 and `metadata.json`. A plan's checkboxes are the record of what has landed, and
-a ticked box names the test that pins it. Nineteen of the twenty-three have not
-started; the four partial ones carry a phase log saying which box remains and
-why — a release tag or CI job this repository cannot produce, or the 3.12 GUI
-race. Severity is the audit's, not a priority order across modes.
+a ticked box names the test that pins it. Nineteen of the twenty-two have not
+started; the other three carry a phase log saying which box remains and why —
+a release tag or CI job this repository, with no remote, cannot produce.
+Severity is the audit's, not a priority order across modes.
 
 Three root causes appeared in two modes each. They stayed as separate tracks
 because each mode's finding is its own claim: `DIFF-1`/`REL-1` (the engine-only
@@ -57,13 +57,12 @@ waits for it.
 |---|---|---|---|
 | NV-1 | [Render manifest text as plain text in the viewer](./tracks/render_manifest_text_plain_20261025/) | bugfix | needs validation |
 
-### spec mode — 6 open of 9
+### spec mode — 5 open of 9
 
 | Finding | Track | Type | Axis | Severity |
 |---|---|---|---|---|
 | SPEC-1 | [Tick the archived acceptance criteria, or move the open ones to limitations](./tracks/archived_specs_must_show_which_criteria_were_met_20261025/) | refactor | standards | low |
 | SPEC-3 | [Say five executive-seal tests, or name them](./tracks/the_changelog_counts_five_executive_tests_as_six_20261025/) | refactor | standards | info |
-| SPEC-5 | [Quote the gate result the command produces today, or drop the transcript](./tracks/the_documented_gate_totals_are_stale_20261025/) | refactor | standards | info |
 | SPEC-6 | [Classify every Python version the CI matrix proves](./tracks/python_classifiers_must_match_the_ci_matrix_20261025/) | refactor | spec | low |
 | SPEC-7 | [State the DNS adjacency rule in the docstring the spec names](./tracks/dns_adjacency_rule_belongs_in_the_named_docstring_20261025/) | refactor | spec | low |
 | SPEC-8 | [Give `report integrity --check` one meaning for exit 1, or document both](./tracks/one_meaning_for_the_integrity_check_exit_status_20261025/) | refactor | spec | low |
@@ -123,9 +122,8 @@ The forty-six tracks from that audit whose plans were fully ticked, archived in 
 pass after re-reading each plan's phase log against the tree. The directory is the
 record: `plan.md` carries the red state the finding was reproduced from, the test
 that pins it, and any limitation the track chose to leave open. Four tracks from the
-same audit stay active — three need a release tag or a CI job, which this
-repository, with no remote, cannot produce, and the fourth waits on the 3.12 GUI
-race recorded in `AGENTS.md`.
+same audit stay active; each needs a release tag or a CI job this repository,
+with no remote, cannot produce.
 
 | Finding | Track | Type | Phases | Verification record |
 |---------|-------|------|--------|---------------------|
@@ -153,6 +151,7 @@ race recorded in `AGENTS.md`.
 | SPEC-2 | [Rewrite the rulebook's track-scaffolding rule for the registry that exists](./archive/the_rulebook_names_a_script_that_is_gone_20261025/) | refactor | 3 | Rule 8 is now written around the registry that exists, and its check matches the `tracks/<slug>/` link rather than the bare slug, so a track named only in prose no longer passes. The loop prints nothing against `conductor/tracks.md` and `missing: keep_evidence_copies_inside_the_case_20261025` against a copy with that row removed; `test -f scripts/scaffold_track.py` exits 1. |
 | SPEC-4 | [Document `report integrity --check` in the shipped manual](./archive/the_manual_omits_the_gating_flag_20261025/) | refactor | 3 | `docs/USER_MANUAL.md:954` carries the `--check` invocation and its exit-code table, matching `dfs_headless_cli/report.py:454`: `verified` exits 0, `invalid` exits 2, anything else 1, with the verdict and an `advisory:` on stderr and nothing written or registered. Three cases run through `dfs report integrity --case-dir <case> --check` produced 0, 1 and 2 with the documented output, and the manifest still held one artifact afterwards. |
 | SPEC-9 | [Show the case-record verdict in the executive report when there is no evidence chain](./archive/the_executive_report_hides_the_record_verdict_without_evidence_20261025/) | bugfix | 3 | `dfs/templates/executive_report.html` renders the `Chain of custody:` and `Case record:` badges beside the seal from `integrity.summary`, so an empty evidence chain no longer hides a record verdict; `test_the_executive_seal_carries_the_record_verdict_without_an_evidence_chain` pins the template. `dfs report generate --template executive` on an empty case with its first store event deleted exits 0 and writes a page with exactly one `Case record: unverified` badge beside `No Chain of Custody to Verify`. |
+| SPEC-5 | [Quote the gate result the command produces today, or drop the transcript](./archive/the_documented_gate_totals_are_stale_20261025/) | refactor | 3 | The 3.12 gate ran green on 2026-10-28 — 2,189 passed, 4 skipped, 12 deselected, exit 0 — and `AGENTS.md`, `conductor/tech-stack.md` and the Rank 2 bullet in this file quote that figure beside the date instead of the 2026-10-20 transcript. The totals were dropped first because the gate itself was red (an access violation in `tests/gui`) and came back only once `tests/gui/conftest.py` began collecting Qt garbage on the event-loop thread. |
 | PERF-1 | [Hash evidence off the GUI thread in the manifest viewer](./archive/hash_evidence_off_the_ui_thread_20261025/) | bugfix | 3 | `_compute_integrity_report` runs on a worker that never holds the dialog, `_deliver_integrity` collects it on a 25 ms timer, and `reject`/`closeEvent` join the thread; the five states keep a failed report's reason. A 2 GiB case: 8,366.6 ms to a blocked constructor before, 27.5 ms to a `checking` dialog after, the report landing 7,976 ms later. |
 | PERF-2 | [Load the case manifest once per report, not four times](./archive/load_the_manifest_once_per_report_20261025/) | refactor | 3 | `build_report_context` loads the manifest once and passes it to `summarize_case_manifest`, `case_evidence_inventory` and `case_integrity_report` through their existing `_manifest`/`_inventory` parameters. On a seeded 2,000-artifact case: 4 manifest loads and 5714.4 ms became 1 and 4090.3 ms. Pinned by `tests/unit/test_case_reporting_optimization.py::test_build_report_context_loads_the_manifest_once`. |
 | PERF-3 | [Hash each artifact once per bundle export](./archive/hash_evidence_once_per_bundle_20261025/) | refactor | 3 | `export_case_bundle` passes `integrity["artifacts"]` into `generate_case_chain_of_custody` as `_inventory`, so the chain reuses the inventory the export already holds. Measured on three 8 MiB artifacts: 6 `sha256_file` calls and 216.1 ms became 3 and 109.3 ms. Pinned by `tests/unit/test_case_reporting_optimization.py::test_bundle_export_hashes_each_artifact_once`. |
@@ -329,9 +328,10 @@ in this section belong to the first scan.
   results on the event-loop thread. Re-run 2026-10-20: green — 1,719 collected,
   1,718 passed, 1 skipped, 0 failed, exit 0 on 3.12.10
   (`python scripts/check_python_floor.py`, `-m "not integration"`). **Re-run
-  2026-10-28: red** — the same command under 3.12.10 dies with an access
-  violation in `tests/gui` (green under 3.14 with the same PySide6), so the 3.12
-  leg has reopened and no total is current until it is fixed. `cargo deny
+  2026-10-28: green again** — 2,189 passed, 4 skipped, 12 deselected on 3.12.10,
+  exit 0, after the collector was moved onto the event-loop thread in
+  `tests/gui/conftest.py`; the access violation it fixes is recorded in
+  `AGENTS.md`. `cargo deny
   check` is warning-free too: four dead `[licenses].allow` entries —
   `bzip2-1.0.6`, `MIT-0`, `CC0-1.0` and `MPL-2.0` — were removed on
   2026-10-20, and the twelve advisory ignores are unchanged.

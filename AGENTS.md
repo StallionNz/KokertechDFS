@@ -109,13 +109,20 @@ widget. Re-quote a total only from a run of the command, never by adding the
 number of tests a change appears to introduce, and never by repeating an older
 figure.
 
-**The gate is red as of 2026-10-28.** The command above was run on Python 3.12.10
-and pytest died with `Windows fatal exception: access violation` about 3% in,
-exit `3221225477` — once inside `tests/gui/test_case_record_surface.py` and once
-inside `tests/gui/test_device_panel.py`, both with a background reader thread
-alive while the main thread was in `processEvents()`. Each file passes on its own
-under 3.12, and `tests/gui` passes under 3.14 with the same PySide6 6.11.2, so the
-failure needs test ordering rather than one test: the raw-thread-plus-`QTimer`
-pollers interacting with the 3.12 event loop. No pass figure is quoted until that
-is fixed; `requires-python = ">=3.12"` is a claim this tree has to keep, so the
-fix belongs in the widget.
+Verified 2026-10-28 on Python 3.12.10 with the command above: **2,189 passed,
+4 skipped, 12 deselected (the `integration` marker), exit 0.**
+
+It was red earlier the same day, and the reason is worth keeping. pytest died with
+`Windows fatal exception: access violation` about 3% into the GUI tests — once
+inside `tests/gui/test_case_record_surface.py`, once inside
+`tests/gui/test_device_panel.py` — always with a background reader thread alive
+while the main thread was in `processEvents()`. Each file passed alone under 3.12,
+and `tests/gui` passed under 3.14 with the same PySide6 6.11.2. The collector was
+the cause, not the pollers: the eight GUI modules that reproduced it ran 6/6 clean
+with `gc.disable()` and died 6/6 with it enabled. A PySide6 wrapper freed by the
+cyclic collector on a worker thread deletes its C++ object off the thread that
+owns it, and the next `processEvents` walks the freed widget.
+`tests/gui/conftest.py` now collects on the event-loop thread after every test
+(`_free_qt_garbage_on_the_event_loop_thread`), so that garbage cannot survive
+into the next test's worker. Quote totals only from a run of the command, never by
+adding the number of tests a change appears to introduce.
