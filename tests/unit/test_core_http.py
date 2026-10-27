@@ -394,14 +394,25 @@ def test_http_response_body_cap_returns_a_body_under_the_ceiling(monkeypatch, tm
     assert http_mod.http_get("https://example.com/small", max_attempts=1) == payload
 
 
-def _drip_connection(clock: list[float], *, byte_seconds: float):
-    """A response that sends one byte at a time, each under the socket timeout."""
+def _drip_connection(clock: list[float], *, byte_seconds: float, total_bytes: int | None = None):
+    """A response that sends one byte at a time, each under the socket timeout.
+
+    ``total_bytes`` bounds the body so a slow-but-completing response can be
+    modelled; omitting it drips forever, which is the case the deadline exists
+    for.
+    """
 
     class _Resp:
         status = 200
 
+        def __init__(self) -> None:
+            self._sent = 0
+
         def read1(self, _amt: int) -> bytes:
+            if total_bytes is not None and self._sent >= total_bytes:
+                return b""
             clock[0] += byte_seconds
+            self._sent += 1
             return b"x"
 
         def read(self) -> bytes:  # pragma: no cover - read1 is preferred
@@ -591,6 +602,89 @@ def test_http_exchange_deadline_stops_a_real_drip_feeding_socket(monkeypatch) ->
 
     assert elapsed >= deadline_s * 0.9, f"ended after {elapsed:.2f}s, before the deadline"
     assert elapsed < deadline_s + 1.0, f"ended after {elapsed:.2f}s, well past the deadline"
+
+
+def test_a_slow_link_can_be_given_a_longer_deadline(monkeypatch, tmp_path) -> None:
+    """The ceiling is a default, not a law: a caller may raise it per exchange.
+
+    A 32 MiB bundle on a link slower than ~110 KiB/s needs more than the built-in
+    300 s. The same drip that aborts at a 1 s deadline must complete at 10 s, so
+    the parameter is doing the work rather than the constant.
+    """
+    from dfs.core import http as http_mod
+
+    monkeypatch.setattr(http_mod, "_cache_root", lambda: tmp_path)
+    clock = [0.0]
+    monkeypatch.setattr(http_mod.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(
+        http_mod.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+    )
+    monkeypatch.setattr(
+        http_mod.http.client,
+        "HTTPSConnection",
+        _drip_connection(clock, byte_seconds=0.5, total_bytes=4),
+    )
+
+    with pytest.raises(http_mod.HttpError, match="1s exchange deadline"):
+        http_mod.http_get("https://example.com/slow", max_attempts=1, deadline_s=1.0)
+
+    # Four bytes at 0.5 s each is 2 s of streaming: inside a 10 s deadline.
+    clock[0] = 0.0
+    body = http_mod.http_get("https://example.com/slow", max_attempts=1, deadline_s=10.0)
+    assert body == b"xxxx"
+    assert clock[0] >= 2.0
+
+
+def test_the_default_exchange_deadline_is_the_built_in_ceiling(monkeypatch, tmp_path) -> None:
+    """Passing no deadline must use the constant, not "no deadline".
+
+    Resolved at call time, so the constant stays visible and patchable: binding
+    it in a signature default would freeze one value for the process.
+    """
+    from dfs.core import http as http_mod
+
+    monkeypatch.setattr(http_mod, "_cache_root", lambda: tmp_path)
+    monkeypatch.setattr(http_mod, "MAX_EXCHANGE_SECONDS", 1.0)
+    clock = [0.0]
+    monkeypatch.setattr(http_mod.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(
+        http_mod.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+    )
+    monkeypatch.setattr(
+        http_mod.http.client, "HTTPSConnection", _drip_connection(clock, byte_seconds=0.5)
+    )
+
+    with pytest.raises(http_mod.HttpError, match="1s exchange deadline"):
+        http_mod.http_get("https://example.com/drip", max_attempts=1)
+
+
+@pytest.mark.parametrize("bad", [0.0, -1.0, float("inf"), float("nan")])
+def test_an_unusable_deadline_is_refused(monkeypatch, tmp_path, bad: float) -> None:
+    """Zero would expire before the first byte; infinity would remove the bound."""
+    from dfs.core import http as http_mod
+
+    monkeypatch.setattr(http_mod, "_cache_root", lambda: tmp_path)
+
+    with pytest.raises(http_mod.HttpError, match="positive number of seconds"):
+        http_mod.http_get("https://example.com/x", max_attempts=1, deadline_s=bad)
+    with pytest.raises(http_mod.HttpError, match="positive number of seconds"):
+        http_mod.http_post_json("https://example.com/x", {"q": 1}, max_attempts=1, deadline_s=bad)
+
+
+def test_http_get_json_forwards_the_deadline(monkeypatch) -> None:
+    """The JSON wrapper must not silently drop the caller's ceiling."""
+    from dfs.core import http as http_mod
+
+    seen: dict[str, object] = {}
+
+    def fake_get(url: str, **kwargs: object) -> bytes:
+        seen.update(kwargs, url=url)
+        return b'{"ok": true}'
+
+    monkeypatch.setattr(http_mod, "http_get", fake_get)
+
+    assert http_mod.http_get_json("https://example.com/j", deadline_s=900.0) == {"ok": True}
+    assert seen["deadline_s"] == 900.0
 
 
 def test_http_post_json_retries_on_500(monkeypatch, tmp_path) -> None:

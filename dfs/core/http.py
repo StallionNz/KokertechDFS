@@ -6,6 +6,7 @@ import contextlib
 import hashlib
 import http.client
 import json
+import math
 import os
 import pathlib
 import random
@@ -322,13 +323,36 @@ def _over_ceiling(url: str) -> HttpError:
     return HttpError(f"HTTP response for {url} exceeds the {_MAX_RESPONSE_BYTES}-byte ceiling")
 
 
-def _exchange_deadline(url: str) -> HttpError:
-    return HttpError(
-        f"HTTP exchange for {url} exceeded the {MAX_EXCHANGE_SECONDS:g}s exchange deadline"
-    )
+def _exchange_deadline(url: str, seconds: float) -> HttpError:
+    return HttpError(f"HTTP exchange for {url} exceeded the {seconds:g}s exchange deadline")
 
 
-def _read_capped(resp: Any, *, url: str, deadline: float | None = None) -> bytes:
+def _exchange_seconds(deadline_s: float | None, *, url: str) -> float:
+    """Return the ceiling for one exchange, in seconds.
+
+    ``None`` means ``MAX_EXCHANGE_SECONDS``, resolved here rather than in a
+    signature default so the constant stays visible and patchable. A caller on
+    an unusually slow link raises it explicitly.
+
+    Zero, negative and non-finite values are refused: a deadline of zero expires
+    before the first byte, and an infinite one silently removes the bound this
+    function exists to enforce.
+    """
+    seconds = MAX_EXCHANGE_SECONDS if deadline_s is None else float(deadline_s)
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise HttpError(
+            f"HTTP exchange deadline must be a positive number of seconds, got {deadline_s!r}"
+        )
+    return seconds
+
+
+def _read_capped(
+    resp: Any,
+    *,
+    url: str,
+    deadline: float | None = None,
+    limit_s: float = MAX_EXCHANGE_SECONDS,
+) -> bytes:
     """Read a response body, refusing anything over ``_MAX_RESPONSE_BYTES``.
 
     ``read1`` returns what the socket has rather than waiting for the whole
@@ -353,7 +377,7 @@ def _read_capped(resp: Any, *, url: str, deadline: float | None = None) -> bytes
         # one byte at a time is stopped by the exchange deadline rather than by
         # a per-operation timeout it never trips.
         if deadline is not None and time.monotonic() > deadline:
-            raise _exchange_deadline(url)
+            raise _exchange_deadline(url, limit_s)
         try:
             chunk = reader(_RESPONSE_READ_CHUNK)
         except TypeError:
@@ -398,6 +422,7 @@ def http_get(
     cache_sensitive: bool = False,
     execution_intent: ExecutionIntent | None = None,
     execution_gateway: ExecutionGateway | None = None,
+    deadline_s: float | None = None,
 ) -> bytes:
     """Perform an HTTPS GET with retry/backoff and optional caching.
 
@@ -407,13 +432,19 @@ def http_get(
         timeout_s: Per-attempt timeout.
         max_attempts: Max attempts including the first.
         cache_ttl_s: If >0, enables filesystem caching for this duration.
+        deadline_s: Ceiling for the whole exchange — every attempt, every backoff
+            and the body — in seconds. ``None`` uses ``MAX_EXCHANGE_SECONDS``; a
+            link too slow for that passes a larger value.
 
     Returns:
         Raw response bytes.
 
     Raises:
-        HttpError: On invalid URLs, HTTP 4xx, or exhausted retries.
+        HttpError: On invalid URLs, an unusable ``deadline_s``, a body over the
+            response ceiling, an exchange past its deadline, HTTP 4xx, or
+            exhausted retries.
     """
+    seconds = _exchange_seconds(deadline_s, url=url)
     if _authorize_http(execution_intent, execution_gateway, method="GET", url=url):
         return b""
     if cache_sensitive:
@@ -424,18 +455,18 @@ def http_get(
 
     host, path = _parse_https(url)
     ctx = ssl.create_default_context()
-    deadline = time.monotonic() + MAX_EXCHANGE_SECONDS
+    deadline = time.monotonic() + seconds
     attempt = 0
     while True:
         if time.monotonic() > deadline:
-            raise _exchange_deadline(url)
+            raise _exchange_deadline(url, seconds)
         attempt += 1
         _rate_limit(host, rate_limit_per_s)
         conn = http.client.HTTPSConnection(host, timeout=timeout_s, context=ctx)
         try:
             conn.request("GET", path, headers=headers or {})
             resp = conn.getresponse()
-            data = _read_capped(resp, url=url, deadline=deadline)
+            data = _read_capped(resp, url=url, deadline=deadline, limit_s=seconds)
             if resp.status == 429 or resp.status >= 500:
                 if attempt < max_attempts:
                     ra = _parse_retry_after(resp.getheader("Retry-After"))
@@ -481,6 +512,7 @@ def http_get_json(
     cache_sensitive: bool = False,
     execution_intent: ExecutionIntent | None = None,
     execution_gateway: ExecutionGateway | None = None,
+    deadline_s: float | None = None,
 ) -> Any:
     """Perform an HTTPS GET and decode JSON.
 
@@ -497,6 +529,7 @@ def http_get_json(
         cache_sensitive=cache_sensitive,
         execution_intent=execution_intent,
         execution_gateway=execution_gateway,
+        deadline_s=deadline_s,
     )
     return json.loads(raw.decode("utf-8", errors="ignore") or "null")
 
@@ -513,11 +546,14 @@ def http_post_json(
     cache_sensitive: bool = False,
     execution_intent: ExecutionIntent | None = None,
     execution_gateway: ExecutionGateway | None = None,
+    deadline_s: float | None = None,
 ) -> Any:
     """Perform an HTTPS POST with a JSON body, optional caching, and retries.
 
     The cache key includes a hash of the request payload when caching is enabled.
+    ``deadline_s`` bounds the whole exchange, as in ``http_get``.
     """
+    seconds = _exchange_seconds(deadline_s, url=url)
     if _authorize_http(execution_intent, execution_gateway, method="POST", url=url):
         return None
     if cache_sensitive:
@@ -537,18 +573,18 @@ def http_post_json(
     hdrs = {"Content-Type": "application/json", "Accept": "application/json"}
     if headers:
         hdrs.update(headers)
-    deadline = time.monotonic() + MAX_EXCHANGE_SECONDS
+    deadline = time.monotonic() + seconds
     attempt = 0
     while True:
         if time.monotonic() > deadline:
-            raise _exchange_deadline(url)
+            raise _exchange_deadline(url, seconds)
         attempt += 1
         _rate_limit(host, rate_limit_per_s)
         conn = http.client.HTTPSConnection(host, timeout=timeout_s, context=ctx)
         try:
             conn.request("POST", path, body=body, headers=hdrs)
             resp = conn.getresponse()
-            data = _read_capped(resp, url=url, deadline=deadline)
+            data = _read_capped(resp, url=url, deadline=deadline, limit_s=seconds)
             if resp.status == 429 or resp.status >= 500:
                 if attempt < max_attempts:
                     ra = _parse_retry_after(resp.getheader("Retry-After"))

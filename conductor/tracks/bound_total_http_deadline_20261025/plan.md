@@ -108,3 +108,31 @@ returned it in 0.02 s. Before the deadline existed the drip test failed on a
 message that did not mention a ceiling; without the check the socket test would
 run until the byte ceiling (32 MiB at 20 bytes/s, i.e. days), which is why that
 red state was demonstrated with the fake rather than by hanging a test run.
+
+## Follow-up (2026-10-27): the ceiling is raisable per exchange
+
+The 300 s value is right for the configured callers and wrong for a link slower
+than ~110 KiB/s, and the only way to change it was to edit the module. That is
+the same unraisable-ceiling mistake the archive track fixed, so:
+
+- `http_get`, `http_get_json` and `http_post_json` take
+  `deadline_s: float | None = None`; `None` resolves to `MAX_EXCHANGE_SECONDS`
+  *inside* `_exchange_seconds`, not as a signature default, so the constant stays
+  visible and patchable (proved by
+  `test_the_default_exchange_deadline_is_the_built_in_ceiling`, which lowers the
+  constant to 1 s and watches the refusal name 1 s).
+- Zero, negative, `inf` and `nan` are refused with
+  `HttpError("HTTP exchange deadline must be a positive number of seconds, got
+  …")`: a deadline of zero expires before the first byte, and an infinite one
+  would silently remove the bound this track exists to provide. The bound can be
+  raised, never removed.
+- The refusal message names the configured value (`… exceeded the 900s exchange
+  deadline`), so a failure is attributable to the ceiling that was in force.
+
+No CLI flag: the intel commands expose no timeout option at all, and the callers
+that need a different ceiling are library call sites.
+
+Pinned by `tests/unit/test_core_http.py`: `test_a_slow_link_can_be_given_a_longer_deadline`
+(the same drip aborts at 1 s and completes at 10 s),
+`test_an_unusable_deadline_is_refused` (four bad values, both entry points) and
+`test_http_get_json_forwards_the_deadline` (the JSON wrapper does not drop it).

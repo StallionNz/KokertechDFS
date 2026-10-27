@@ -158,7 +158,10 @@ completes (see `conductor/workflow.md`).
   `MAX_EXCHANGE_SECONDS` (300 s, 2.3x the worst legitimate sequence) is now
   checked at the top of every attempt and before every chunk read, and the
   refusal names the deadline and the URL instead of surfacing as the generic
-  `HTTP GET failed`. Pinned by `tests/unit/test_core_http.py`.
+  `HTTP GET failed`. The ceiling is a default rather than a law: `http_get`,
+  `http_get_json` and `http_post_json` take `deadline_s=` for an exchange on a
+  link too slow for 300 s, while zero, negative and non-finite values are refused
+  rather than meaning "no deadline". Pinned by `tests/unit/test_core_http.py`.
 
 - **An archive member whose name Win32 would rewrite is refused, not silently
   merged.** `validate_archive_member` strip-normalised the name *before* checking
