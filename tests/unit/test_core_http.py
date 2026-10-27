@@ -1,5 +1,8 @@
+import http.client
 import json
+import socket
 import threading
+import time
 
 import pytest
 
@@ -526,6 +529,68 @@ def test_http_exchange_deadline_bounds_the_retry_and_backoff_sequence(
 
     with pytest.raises(http_mod.HttpError, match="exchange deadline"):
         http_mod.http_get("https://example.com/flaky", max_attempts=10)
+
+
+def test_http_exchange_deadline_stops_a_real_drip_feeding_socket(monkeypatch) -> None:
+    """The bound holds on a real socket, not only on a fake response object.
+
+    A loopback server sends one byte every 50 ms with a 250 ms socket timeout,
+    so no individual read ever times out and every read makes progress — the
+    shape a fake models poorly, because there is no socket to stall on. The
+    exchange has to end at the deadline and say so.
+    """
+    from dfs.core import http as http_mod
+
+    deadline_s = 1.0
+    byte_interval_s = 0.05
+    monkeypatch.setattr(http_mod, "MAX_EXCHANGE_SECONDS", deadline_s)
+
+    server = socket.socket()
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+
+    def serve() -> None:
+        connection, _ = server.accept()
+        try:
+            request = b""
+            while b"\r\n\r\n" not in request:
+                chunk = connection.recv(4096)
+                if not chunk:
+                    return
+                request += chunk
+            connection.sendall(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+            )
+            while True:
+                connection.sendall(b"x")
+                time.sleep(byte_interval_s)
+        except OSError:
+            return
+        finally:
+            connection.close()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+
+    class _LoopbackConnection(http.client.HTTPConnection):
+        def __init__(self, host, timeout=None, context=None) -> None:
+            super().__init__("127.0.0.1", port, timeout=timeout)
+
+    monkeypatch.setattr(http_mod.http.client, "HTTPSConnection", _LoopbackConnection)
+
+    started = time.perf_counter()
+    try:
+        with pytest.raises(http_mod.HttpError, match="exchange deadline"):
+            http_mod.http_get("https://127.0.0.1/drip", timeout_s=0.25, max_attempts=1)
+        elapsed = time.perf_counter() - started
+    finally:
+        server.close()
+        thread.join(timeout=2)
+
+    assert elapsed >= deadline_s * 0.9, f"ended after {elapsed:.2f}s, before the deadline"
+    assert elapsed < deadline_s + 1.0, f"ended after {elapsed:.2f}s, well past the deadline"
 
 
 def test_http_post_json_retries_on_500(monkeypatch, tmp_path) -> None:

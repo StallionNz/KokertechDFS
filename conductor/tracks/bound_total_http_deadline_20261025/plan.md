@@ -86,7 +86,25 @@ Pinned by `tests/unit/test_core_http.py`:
   it passes with and without the deadline, and it exists so a future tightening
   of the constant cannot silently cut slow-but-progressing reads.
 
+- `test_http_exchange_deadline_stops_a_real_drip_feeding_socket` — a loopback
+  server sends one byte every 50 ms under a 250 ms socket timeout, so no read
+  ever times out and every read makes progress. This is the case a fake models
+  badly, because there is no socket to stall on. The call ends at the deadline
+  (asserted to land between 0.9x and 1.0 + 1.0 s) and names it.
+
 Run: `pytest tests/unit/test_core_http.py tests/unit/test_wallet_lookup.py
 tests/unit/test_ioc_db.py tests/unit/test_intelligence_cve_ioc_vt.py` -> 46
 passed, exit 0; `ruff check` and `ruff format --check` clean; `ty check dfs/`
 clean.
+
+Re-run 2026-10-27 with the socket test added: `pytest tests/unit/test_core_http.py`
+-> 15 passed in 4.31 s, exit 0.
+
+Measured by hand against the same shape (a real loopback socket, one byte every
+200 ms, a 0.5 s socket timeout, `MAX_EXCHANGE_SECONDS` lowered to 2.0): the call
+raised `HTTP exchange for https://127.0.0.1/drip exceeded the 2s exchange
+deadline` after **2.04 s**, and the same server answering a complete body
+returned it in 0.02 s. Before the deadline existed the drip test failed on a
+message that did not mention a ceiling; without the check the socket test would
+run until the byte ceiling (32 MiB at 20 bytes/s, i.e. days), which is why that
+red state was demonstrated with the fake rather than by hanging a test run.
