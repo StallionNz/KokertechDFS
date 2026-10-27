@@ -12,6 +12,20 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **The GUI wheel now contains the GUI.** `kokertechdfs/pyproject.toml` sits
+  inside the package it describes, and `[tool.setuptools.packages.find]` searched
+  below the project root, so the build produced a wheel holding only
+  the entry-point script and its metadata; a clean `pip install kokertechdfs`
+  then died on `ModuleNotFoundError: No module named 'kokertechdfs'` before it
+  ever reached the engine import that REL-6 was about. The layout is now declared
+  (`package-dir`, an explicit four-package list, and the `resources/` icons,
+  logo and fonts as package data), and
+  `test_the_gui_wheel_ships_every_package_in_the_tree` fails when the list and
+  the tree disagree. Verified by installing the GUI into an empty virtualenv,
+  where one `pip install` pulled the engine wheel beside it and
+  `kokertechdfs --version`, `import kokertechdfs.exports` and an offscreen
+  `create_app()` all exit 0.
+
 - **A wallet lookup that failed is no longer reported as an address with no
   funds.** `lookup_wallet_address` caught every provider exception and returned
   `balance=None, tx_count=None, raw={}`, and `list_wallet_transactions` returned

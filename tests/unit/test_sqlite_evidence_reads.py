@@ -18,9 +18,13 @@ case store are written by design.
 
 from __future__ import annotations
 
+import os
 import pathlib
 import sqlite3
+import subprocess
+import sys
 import tempfile
+import time
 
 # covers: dfs.core.sqlite_io
 from dfs.core.sqlite_io import open_evidence_db
@@ -179,3 +183,72 @@ def test_a_private_copy_is_removed_when_the_connection_is_closed(
         connection.close()
 
     assert not created.pop().exists()
+
+
+#: A reader that opens the evidence and then does not exit. The parent kills it
+#: while the copy is open, which is the crash this test is about: no ``close()``,
+#: no ``atexit``, no chance to tidy up.
+_KILLED_READER = """
+import pathlib, sys, time
+from dfs.core.sqlite_io import open_evidence_db
+
+connection = open_evidence_db(pathlib.Path(sys.argv[1]))
+connection.execute("SELECT COUNT(*) FROM messages").fetchone()
+pathlib.Path(sys.argv[2]).write_text("open", encoding="utf-8")
+time.sleep(120)
+"""
+
+
+def test_a_killed_read_leaves_no_evidence_copy_in_the_temp_directory(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A process killed mid-parse must not strand a cleartext copy in ``%TEMP%``.
+
+    ``close()`` and the exit hook both cover an orderly exit. ``kill()`` covers
+    neither — on Windows it is ``TerminateProcess`` and on POSIX it is SIGKILL,
+    so no cleanup hook runs at all. What protects this path is *where* the copy is
+    made: inside the case, so the worst outcome is a copy an examiner can find
+    inside the custody boundary rather than one in a shared scratch directory
+    that no acquisition log mentions.
+    """
+    evidence = _wal_evidence(tmp_path, in_case=True)
+    case_dir = tmp_path / "case"
+    marker = tmp_path / "reader-open"
+    temp_root = pathlib.Path(tempfile.gettempdir())
+    before = {path.name for path in temp_root.glob("dfs-evidence-*")}
+
+    reader = subprocess.Popen(  # noqa: S603 - fixed argv, project interpreter
+        [sys.executable, "-c", _KILLED_READER, str(evidence), str(marker)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "PYTHONPATH": str(_ROOT)},
+    )
+    try:
+        deadline = time.monotonic() + 120.0
+        while not marker.exists() and reader.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if not marker.exists():
+            out, err = reader.communicate(timeout=10)
+            raise AssertionError(f"the reader never opened the evidence: {out}{err}")
+
+        leaked = {path.name for path in temp_root.glob("dfs-evidence-*")} - before
+        assert leaked == set(), f"a live read put the evidence copy in temp: {leaked}"
+
+        # The copy exists and is inside the case while the reader is still alive.
+        scratch = case_dir / ".dfs-evidence"
+        assert scratch.is_dir(), "the kill test would be vacuous without a private copy"
+        assert list(scratch.iterdir())
+    finally:
+        reader.kill()
+        reader.wait(timeout=30)
+        reader.stdout.close()
+        reader.stderr.close()
+
+    assert {path.name for path in temp_root.glob("dfs-evidence-*")} == before
+
+    # Whatever the killed reader left behind is inside the case, where the
+    # examiner can find it, and cannot be mistaken for a system-temp leftover.
+    leftovers = list((case_dir / ".dfs-evidence").glob("read-*"))
+    assert leftovers, "expected the killed reader's copy to remain inside the case"
+    assert all(case_dir in path.parents for path in leftovers)

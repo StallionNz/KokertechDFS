@@ -99,6 +99,36 @@ def test_the_gui_package_declares_the_engine_it_imports() -> None:
     assert any(dependency.startswith("dfs") for dependency in dependencies), dependencies
 
 
+def test_the_gui_wheel_ships_every_package_in_the_tree() -> None:
+    """The declared packages must be the ones on disk, because none are found.
+
+    `kokertechdfs/pyproject.toml` sits *inside* the package it describes, so
+    setuptools' discovery searches below the project root, finds no
+    ``kokertechdfs`` directory there, and builds a wheel containing only the
+    entry-point script. Installing it gave ``ModuleNotFoundError: No module
+    named 'kokertechdfs'`` — the package was never in its own wheel. The
+    packages are therefore listed explicitly, and this test is what keeps the
+    list complete when a subpackage is added.
+    """
+    import tomllib
+
+    manifest = tomllib.loads((ROOT / "kokertechdfs" / "pyproject.toml").read_text(encoding="utf-8"))
+    tool = manifest["tool"]["setuptools"]
+
+    assert tool["package-dir"] == {"kokertechdfs": "."}
+    on_disk = {
+        ".".join(path.parent.relative_to(ROOT).parts)
+        for path in (ROOT / "kokertechdfs").rglob("__init__.py")
+        if "build" not in path.parent.relative_to(ROOT).parts
+    }
+    assert set(tool["packages"]) == on_disk
+
+    # The icons, logo and fonts are loaded by path at runtime, not imported.
+    package_data = tool["package-data"]["kokertechdfs"]
+    assert "resources/*" in package_data
+    assert "resources/fonts/*" in package_data
+
+
 def _load_clean_dist():
     """Import `packaging/clean_dist.py` by path; there is no package import."""
     module_spec = importlib.util.spec_from_file_location(

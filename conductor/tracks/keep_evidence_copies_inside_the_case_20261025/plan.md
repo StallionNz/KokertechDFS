@@ -5,7 +5,7 @@
 
 ## Phase 1: Reproduce
 
-- [ ] Write the child-process test: open a WAL database, kill the process during the read, then assert no `dfs-evidence-*` directory remains in the system temp directory. It fails today.
+- [x] Write the child-process test: open a WAL database, kill the process during the read, then assert no `dfs-evidence-*` directory remains in the system temp directory. It fails today.
 
 ## Phase 2: Fix
 
@@ -30,3 +30,31 @@ cleanup.
 Pinned by `tests/unit/test_sqlite_evidence_reads.py`: `test_a_private_copy_stays_inside_the_case`, `test_a_private_copy_is_registered_for_crash_cleanup` and `test_a_private_copy_is_removed_when_the_connection_is_closed`.
 
 Phase 1 stays open: no child-process kill test was written. The crash path is pinned by the registration test instead — it asserts the directory is handed to the exit hook, which is what removes it when the process never reaches `close()`.
+
+### Phase 1 closed (2026-10-28)
+
+`test_a_killed_read_leaves_no_evidence_copy_in_the_temp_directory` in
+`tests/unit/test_sqlite_evidence_reads.py` runs a reader in a child process, waits
+for it to open the WAL evidence, and then `kill()`s it with the copy still open.
+
+Red state, produced by forcing `_private_copy_dir` back to the pre-fix
+system-temp form and running the new test:
+
+```text
+AssertionError: a live read put the evidence copy in temp: {'dfs-evidence-js0040h5'}
+```
+
+Green with the code as it stands: 5 passed in the module. `%TEMP%` gains nothing,
+and the only leftover is `<case>/.dfs-evidence/read-*/` — inside the custody
+boundary, and the test asserts it is there so the case cannot pass by making no
+copy at all.
+
+The exit hook is deliberately not what this test pins: `kill()` is
+`TerminateProcess` on Windows and SIGKILL on POSIX, so no cleanup hook runs. What
+protects the crash path is *where* the copy is made, which is why the assertion
+is about the location rather than about cleanup having happened.
+
+Limitation worth naming: nothing sweeps a `read-*` directory a killed run leaves
+inside the case. It is findable, it is inside the case, and it is not in the
+manifest or a bundle — a later track could register stale scratch dirs on the next
+open of the same case.

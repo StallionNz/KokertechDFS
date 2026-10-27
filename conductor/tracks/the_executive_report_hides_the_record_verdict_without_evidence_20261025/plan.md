@@ -15,7 +15,7 @@
 ## Phase 3: Verify
 
 - [x] The new test passes; run the module and the report tests (`tests/unit/test_reporting_html.py`, `tests/unit/test_case_event_chain.py`, `tests/unit/test_record_verdict_surfaces.py`).
-- [ ] Generate one executive report for an empty case through `dfs report generate --template executive` and confirm the badge is present in the HTML.
+- [x] Generate one executive report for an empty case through `dfs report generate --template executive` and confirm the badge is present in the HTML.
 
 ## Risks
 
@@ -28,3 +28,25 @@ Landed in `9fb585d` and never ticked. `dfs/templates/executive_report.html` rend
 Pinned by `tests/unit/test_record_verdict_surfaces.py`: `test_the_executive_seal_carries_the_record_verdict_without_an_evidence_chain`.
 
 The last Phase 3 box stays open: no executive report was generated through `dfs report generate --template executive` in this pass, so the badge is verified in the rendered template by the test, not in a file produced by the CLI.
+
+### Phase 3 closed (2026-10-28)
+
+A case was created with `create_case_workspace` and its store's first event
+deleted, then the report was generated through the CLI rather than the template:
+
+```text
+$ dfs report generate --case-dir .scratch/track-exec/empty-case \
+      --template executive --output .scratch/track-exec/exec.html
+.scratch\track-exec\exec.html
+exit=0
+$ grep -o "Case record: [a-z]*" .scratch/track-exec/exec.html | sort | uniq -c
+      1 Case record: unverified
+$ grep -c "No Chain of Custody to Verify" .scratch/track-exec/exec.html
+1
+```
+
+Exactly one `Case record:` badge, so the risk in this plan — a populated case
+showing the verdict twice — does not come true on the empty path either. The run
+also confirmed the command's own behaviour: it noted on stderr that the output sat
+outside the case and was therefore not registered as an artifact, so the case was
+still empty when the report was rendered.

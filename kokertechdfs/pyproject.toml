@@ -1,9 +1,20 @@
 [build-system]
 requires = ["setuptools>=68.0"]
-build-backend = "setuptools.build_meta:__legacy__"
+build-backend = "setuptools.build_meta"
 
-[tool.setuptools.packages.find]
-include = ["kokertechdfs*"]
+# The project file lives *inside* the package it describes, so setuptools has to
+# be told where that package is: its discovery searches below the project root,
+# finds no ``kokertechdfs`` directory there, and built a wheel holding only the
+# entry-point script -- an installed GUI that died on `import kokertechdfs`.
+# The list is explicit because a subpackage added later must be a decision, and
+# `test_the_gui_wheel_ships_every_package_in_the_tree` keeps it complete.
+[tool.setuptools]
+package-dir = { "kokertechdfs" = "." }
+packages = ["kokertechdfs", "kokertechdfs.matrix", "kokertechdfs.theme", "kokertechdfs.ui"]
+
+[tool.setuptools.package-data]
+# The icons, fonts and logo the window and the splash load by path.
+kokertechdfs = ["resources/*", "resources/fonts/*"]
 
 [project]
 name = "kokertechdfs"
