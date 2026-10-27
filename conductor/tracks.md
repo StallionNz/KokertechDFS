@@ -75,7 +75,7 @@ test count).
 | SEC-7 | [Create the HTTP cache key with its final mode, not chmod after](./tracks/create_http_cache_key_exclusively_20261025/) | bugfix | low |
 | SEC-8 | [Stream the unencrypted snapshot instead of reading it whole](./tracks/stream_unencrypted_snapshot_20261025/) | refactor | low |
 | NV-1 | [Render manifest text as plain text in the viewer](./tracks/render_manifest_text_plain_20261025/) | bugfix | needs validation |
-| NV-2 | [Put a total deadline on threat-intel exchanges](./tracks/bound_total_http_deadline_20261025/) | bugfix | needs validation |
+| NV-2 | [Put a total deadline on threat-intel exchanges](./tracks/bound_total_http_deadline_20261025/) | bugfix | medium |
 
 ### spec mode — 9 tracks
 
