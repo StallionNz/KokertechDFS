@@ -6,18 +6,46 @@
 
 ## Phase 1: Confirm
 
-- [ ] Run `./.venv/Scripts/python.exe scripts/check_python_floor.py -- -q` and record the totals, the skip count and the exit status.
-- [ ] Find every place the old figures are quoted, including `conductor/tracks.md`.
+- [x] Run `./.venv/Scripts/python.exe scripts/check_python_floor.py -- -q` and record the totals, the skip count and the exit status.
+- [x] Find every place the old figures are quoted, including `conductor/tracks.md`.
 
 ## Phase 2: Change
 
-- [ ] Update the quoted totals and their date in `AGENTS.md`, `conductor/tech-stack.md` and `conductor/tracks.md`, or replace the transcript with the command and one sentence that it is green.
+- [x] Update the quoted totals and their date in `AGENTS.md`, `conductor/tech-stack.md` and `conductor/tracks.md`, or replace the transcript with the command and one sentence that it is green.
 
 ## Phase 3: Verify
 
 - [ ] The command still prints the totals the documents state.
-- [ ] Run `./.venv/Scripts/python.exe scripts/check_doc_paths.py`.
+- [x] Run `./.venv/Scripts/python.exe scripts/check_doc_paths.py`.
 
 ## Risks
 
 - A transcript rots again the moment the suite grows; if the totals stay, they need their date so a reader can judge them.
+
+### 2026-10-28: the transcript is dropped, because the gate is red
+
+The command was run as Phase 1 asks, and it produced no totals:
+
+```text
+$ ./.venv/Scripts/python.exe scripts/check_python_floor.py -- -q
+... Windows fatal exception: access violation ...
+python floor check: the 3.12 gate failed (pytest exit 3221225477).
+FLOOR EXIT=139
+```
+
+Two more runs reproduced it: at `tests/gui/test_case_record_surface.py` and, on a
+`tests/gui`-only run, at `tests/gui/test_device_panel.py` — both about 3% in, both
+with a background reader thread alive while the main thread was inside
+`processEvents()`. Each of those files passes on its own under 3.12, and
+`tests/gui` is green under 3.14 with the same PySide6 6.11.2, so this is an
+ordering race between the raw-thread-plus-`QTimer` pollers and the 3.12 event
+loop — the case `AGENTS.md` already describes as a teardown race in the widget.
+
+So Phase 2 took the spec's second branch: the totals are gone rather than
+re-quoted. `AGENTS.md`, `conductor/tech-stack.md` and the Rank 2 bullet in
+`conductor/tracks.md` now carry the command, the date of this attempt and what it
+produced.
+
+One box stays open on purpose: "The command still prints the totals the documents
+state". The documents now state none, and the gate does not pass, so there is
+nothing to tick — quoting 2,007 passed would be a claim no run supports today.

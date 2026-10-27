@@ -13,6 +13,7 @@ deletes `dist/`.
 
 from __future__ import annotations
 
+import builtins
 import importlib.util
 import os
 import py_compile
@@ -127,6 +128,57 @@ def test_the_gui_wheel_ships_every_package_in_the_tree() -> None:
     package_data = tool["package-data"]["kokertechdfs"]
     assert "resources/*" in package_data
     assert "resources/fonts/*" in package_data
+
+
+ENGINE_GUARD_START = "try:\n    from dfs_headless_cli.main import _LAZY_COMMANDS"
+ENGINE_GUARD_END = "    ) from exc\n"
+
+
+def _extract_engine_guard() -> str:
+    """Return the spec's engine-import guard verbatim, so the test cannot drift."""
+    text = (ROOT / "packaging" / "kokertechdfs.spec").read_text(encoding="utf-8")
+    text = text.replace("\r\n", "\n")
+    assert ENGINE_GUARD_START in text, "the spec has no engine-import guard"
+    start = text.index(ENGINE_GUARD_START)
+    end = text.index(ENGINE_GUARD_END, start) + len(ENGINE_GUARD_END)
+    return text[start:end]
+
+
+def test_the_spec_names_the_setup_when_the_engine_is_missing(monkeypatch) -> None:
+    """REL-7: PyInstaller surfaced a bare ``ModuleNotFoundError`` instead.
+
+    ``packaging/kokertechdfs.spec`` imports the CLI's lazy command table while the
+    spec is evaluated. Without the engine installed, that raised ``ImportError``
+    from inside PyInstaller, naming neither the missing step nor the environment
+    the spec expects — while the documentation guard a few lines below raised a
+    ``RuntimeError`` with a repair sentence. The import is now wrapped the same
+    way, and this executes the guard as written in the spec.
+    """
+    real_import = builtins.__import__
+
+    def blocked(name, *args, **kwargs):
+        if name == "dfs_headless_cli" or name.startswith("dfs_headless_cli."):
+            raise ImportError("No module named 'dfs_headless_cli'")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", blocked)
+    with pytest.raises(RuntimeError) as raised:
+        exec(compile(_extract_engine_guard(), "<spec-engine-guard>", "exec"), {})
+
+    message = str(raised.value)
+    assert "cannot import dfs_headless_cli.main" in message
+    assert "No module named 'dfs_headless_cli'" in message
+    assert "pip install -e ." in message
+    assert "maturin develop" in message
+
+
+def test_the_spec_guard_passes_with_the_engine_installed() -> None:
+    """The repair sentence must not cost the build its command table."""
+    namespace: dict[str, object] = {}
+
+    exec(compile(_extract_engine_guard(), "<spec-engine-guard>", "exec"), namespace)
+
+    assert namespace["_LAZY_CLI_COMMANDS"]
 
 
 def _load_clean_dist():

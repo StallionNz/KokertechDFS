@@ -3,10 +3,11 @@
 ## Programming Language & Runtime
 
 - **Python `>=3.12`** (`pyproject.toml`, `target-version = "py312"`) — the engine,
-  GUI, CLI and tests. The floor is now exercised rather than declared: 3.12.10 is
-  installed and `scripts/check_python_floor.py` runs the gate under it, green on
-  2026-10-25 (2,007 passed, 4 skipped, 12 deselected on Python 3.12.10). The
-  scan's F-7 failure was a GUI teardown race, not a version problem — see
+  GUI, CLI and tests. The floor is declared and must stay exercised: 3.12.10 is
+  installed and `scripts/check_python_floor.py` runs the gate under it. On
+  2026-10-28 that gate crashed — `Windows fatal exception: access violation` in
+  `tests/gui` under 3.12, green under 3.14 — so no pass figure is quoted here
+  until the GUI teardown race is fixed; see `AGENTS.md` and
   `conductor/tracks.md`.
 - **Rust, edition 2021, stable toolchain** (`rust-toolchain.toml` pins
   `clippy` + `rustfmt`) — the native extension and the TUI.

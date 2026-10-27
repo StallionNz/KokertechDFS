@@ -105,8 +105,17 @@ passed, `1` pytest failed, `2` the environment could not be prepared.
 
 A GUI module that passes alone but kills the process during a full run is a
 teardown race in the widget, not an interpreter incompatibility — fix the
-widget. Last verified 2026-10-25 with the command above on Python 3.12.10:
-2,007 passed, 4 skipped, 12 deselected (the `integration` marker), exit 0. An
-unfiltered whole-tree run in the same interpreter additionally collects those 12
-tests. Re-quote these figures only from a run of the command, never by adding
-the number of tests a change appears to introduce.
+widget. Re-quote a total only from a run of the command, never by adding the
+number of tests a change appears to introduce, and never by repeating an older
+figure.
+
+**The gate is red as of 2026-10-28.** The command above was run on Python 3.12.10
+and pytest died with `Windows fatal exception: access violation` about 3% in,
+exit `3221225477` — once inside `tests/gui/test_case_record_surface.py` and once
+inside `tests/gui/test_device_panel.py`, both with a background reader thread
+alive while the main thread was in `processEvents()`. Each file passes on its own
+under 3.12, and `tests/gui` passes under 3.14 with the same PySide6 6.11.2, so the
+failure needs test ordering rather than one test: the raw-thread-plus-`QTimer`
+pollers interacting with the 3.12 event loop. No pass figure is quoted until that
+is fixed; `requires-python = ">=3.12"` is a claim this tree has to keep, so the
+fix belongs in the widget.

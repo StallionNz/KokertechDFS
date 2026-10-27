@@ -138,10 +138,11 @@ holding `metadata.json`, `spec.md` and `plan.md`. After creating any, check ever
 directory has its row — do not trust the edit you just made:
 
 ```bash
-for d in conductor/tracks/*/; do n=$(basename "$d"); grep -q "$n" conductor/tracks.md || echo "missing: $n"; done
+for d in conductor/tracks/*/; do n=$(basename "$d"); grep -q "tracks/$n/" conductor/tracks.md || echo "missing: $n"; done
 ```
 
-An empty output is the pass. Read the section you edited as well: a count check
+The match is on the row's link — `tracks/<slug>/` — not on the bare slug, so a
+track named in a paragraph does not count as registered. An empty output is the pass. Read the section you edited as well: a count check
 cannot tell a row filed under the wrong mode from a correct one.
 
 ---

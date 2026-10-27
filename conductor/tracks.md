@@ -21,7 +21,7 @@ order within that mode.
 
 Sixty-nine tracks, one per finding in the 2026-10-25 all-modes audit. Each
 carries `spec.md`, `plan.md` and `metadata.json`. A plan's checkboxes are the
-record of what has landed, and a ticked box names the test that pins it. As of 2026-10-28, 43 of the 69 plans are fully ticked; the rest carry a phase log
+record of what has landed, and a ticked box names the test that pins it. As of 2026-10-28, 46 of the 69 plans are fully ticked; the rest carry a phase log
 saying which boxes remain and why — work not started, a measurement not taken,
 or a runner this repository does not have. Severity is the audit's, not a
 priority order across modes.
@@ -304,7 +304,10 @@ in this section belong to the first scan.
   2026-10-18**, when the `DevicePoller` teardown race was fixed by delivering
   results on the event-loop thread. Re-run 2026-10-20: green — 1,719 collected,
   1,718 passed, 1 skipped, 0 failed, exit 0 on 3.12.10
-  (`python scripts/check_python_floor.py`, `-m "not integration"`). `cargo deny
+  (`python scripts/check_python_floor.py`, `-m "not integration"`). **Re-run
+  2026-10-28: red** — the same command under 3.12.10 dies with an access
+  violation in `tests/gui` (green under 3.14 with the same PySide6), so the 3.12
+  leg has reopened and no total is current until it is fixed. `cargo deny
   check` is warning-free too: four dead `[licenses].allow` entries —
   `bzip2-1.0.6`, `MIT-0`, `CC0-1.0` and `MPL-2.0` — were removed on
   2026-10-20, and the twelve advisory ignores are unchanged.
