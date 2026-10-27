@@ -10,6 +10,8 @@ import pathlib
 import stat
 import time
 
+import pytest
+
 from dfs.core import http as http_mod
 
 
@@ -110,6 +112,36 @@ def test_cache_key_is_created_with_owner_only_mode(monkeypatch, tmp_path: pathli
     assert len(path.read_bytes()) == 32
     if os.name != "nt":
         assert stat.S_IMODE(path.stat().st_mode) & 0o077 == 0
+
+
+def test_a_key_containing_a_newline_byte_is_written_verbatim(
+    monkeypatch, tmp_path: pathlib.Path
+) -> None:
+    """The key is 32 random bytes, and random bytes include ``0x0a``.
+
+    A descriptor opened without ``O_BINARY`` translates ``0x0a`` to ``0x0d
+    0x0a`` on Windows, so roughly one key in eight was written as 33 bytes or
+    more. AES-GCM accepts only 16/24/32-byte keys, so every cache write then
+    failed and the HTTP cache quietly stopped caching for that installation.
+    """
+    _reset_cache_state()
+    monkeypatch.setattr(http_mod, "_cache_root", lambda: tmp_path)
+    monkeypatch.setattr(http_mod.os, "urandom", lambda count: b"\n" * count)
+
+    path = http_mod._cache_key_path()
+
+    assert path.read_bytes() == b"\n" * 32
+    assert len(http_mod._cache_key_bytes()) == 32
+
+
+def test_a_corrupt_key_length_is_named_not_swallowed(monkeypatch, tmp_path: pathlib.Path) -> None:
+    """An existing 33-byte key must say what is wrong, not fail inside the cipher."""
+    _reset_cache_state()
+    monkeypatch.setattr(http_mod, "_cache_root", lambda: tmp_path)
+    (tmp_path / "cache.key").write_bytes(b"\r\n" * 16 + b"\r")
+
+    with pytest.raises(http_mod.HttpError, match="33 bytes, expected 32"):
+        http_mod._cache_key_bytes()
 
 
 def test_disk_eviction_scans_are_amortised(monkeypatch, tmp_path: pathlib.Path) -> None:

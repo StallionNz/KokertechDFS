@@ -103,8 +103,14 @@ def _cache_key_path() -> pathlib.Path:
     # Create the key with its final mode in one step. Writing first and
     # chmod-ing after leaves the AES key that decrypts every cached response at
     # the process umask (0644) for the window between the two calls.
+    # ``O_BINARY`` is load-bearing: without it a Windows descriptor translates
+    # 0x0a to 0x0d 0x0a, so any key whose random bytes included a newline was
+    # written 33 bytes long. AES-GCM accepts only 16/24/32-byte keys, so roughly
+    # one installation in eight then failed every cache write and quietly stopped
+    # caching — the mode was right and the key was wrong.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fd = os.open(path, flags, 0o600)
     except FileExistsError:
         # Another process won the race; use the key it created.
         return path
@@ -119,7 +125,17 @@ def _cache_key_bytes() -> bytes:
     global _enc_key_cache
     if _enc_key_cache is not None:
         return _enc_key_cache
-    _enc_key_cache = _cache_key_path().read_bytes()
+    path = _cache_key_path()
+    key = path.read_bytes()
+    # An AES-256-GCM key is 32 bytes. Name a key of any other length instead of
+    # letting every encryption fail inside the cipher and be logged as a cache
+    # write failure: the operator can then delete one file and be done.
+    if len(key) != 32:
+        raise HttpError(
+            f"HTTP cache key at {path} is {len(key)} bytes, expected 32; "
+            "delete it to generate a new one"
+        )
+    _enc_key_cache = key
     return _enc_key_cache
 
 

@@ -219,6 +219,56 @@ def test_tar_extraction_at_the_member_ceiling_still_extracts(
     assert len(files) == 3
 
 
+def test_an_explicit_member_ceiling_lets_a_larger_backup_through(tmp_path: Path) -> None:
+    """A genuine backup over the built-in ceiling can pass its own.
+
+    The ceiling exists to stop a crafted archive of empty members from
+    exhausting the volume's inodes. A real ``/data`` backup can legitimately be
+    bigger, and refusing it whole left the operator with no evidence and no way
+    to say "this one is fine".
+    """
+    archive = tmp_path / "large.tar"
+    _write_tar(archive, {f"apps/e{index}": b"x" for index in range(5)})
+    extractor = BackupExtractor()
+
+    refused = extractor.extract_backup(
+        str(archive), str(tmp_path / "refused"), decrypt=False, max_entries=4
+    )
+    assert refused.success is False
+    assert "4-member ceiling" in (refused.error or ""), refused.error
+    # The refusal happens at the ceiling, so the members before it are already
+    # written — the same shape as the zip extractor. What must never appear is
+    # the member past the ceiling.
+    assert sorted(path.name for path in (tmp_path / "refused" / "apps").iterdir()) == [
+        "e0",
+        "e1",
+        "e2",
+        "e3",
+    ]
+
+    allowed = extractor.extract_backup(
+        str(archive), str(tmp_path / "allowed"), decrypt=False, max_entries=5
+    )
+    assert allowed.success is True, allowed.error
+    assert len(allowed.extracted_files) == 5
+
+
+def test_the_default_member_ceiling_is_still_the_built_in_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Passing no ceiling must not mean "no ceiling"."""
+    from dfs.modules.exploitation.usb import backup as backup_module
+
+    monkeypatch.setattr(backup_module, "MAX_BACKUP_ENTRIES", 2)
+    archive = tmp_path / "default.tar"
+    _write_tar(archive, {f"apps/e{index}": b"x" for index in range(3)})
+
+    result = BackupExtractor().extract_backup(str(archive), str(tmp_path / "out"), decrypt=False)
+
+    assert result.success is False
+    assert "2-member ceiling" in (result.error or ""), result.error
+
+
 def test_raw_ab_payload_is_copied_within_the_byte_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

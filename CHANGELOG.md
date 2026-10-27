@@ -125,6 +125,16 @@ completes (see `conductor/workflow.md`).
   `tests/gui/test_bundle_export_banner.py`, both failing against the previous
   wrapper.
 
+- **The HTTP cache key is written as 32 bytes on Windows.** `_cache_key_path`
+  created the key with `os.open(..., os.O_WRONLY | os.O_CREAT | os.O_EXCL)` and
+  no `O_BINARY`, so a Windows descriptor translated `0x0a` to `0x0d 0x0a`: a key
+  whose 32 random bytes included a newline — about one creation in eight — was
+  written as 33 bytes or more. AES-GCM accepts only 16/24/32-byte keys, so every
+  cache write on that installation failed and the HTTP cache silently stopped
+  caching. The descriptor is binary now, and a key of the wrong length raises
+  `HttpError` naming its size and the file to delete instead of failing inside
+  the cipher. Pinned by `tests/unit/test_http_cache_memory.py`.
+
 - **A threat-intel exchange is bounded end to end, not per socket operation.**
   `timeout_s` (15–25 s across the call sites, 20 s by default) bounds each
   connect and read, so a server sending one byte just under it kept a lookup
@@ -221,6 +231,18 @@ completes (see `conductor/workflow.md`).
   payload are unchanged.
 
 ### Added
+
+- **A backup larger than the member ceiling can be extracted with an explicit
+  one.** The tar extractor refuses more than `MAX_BACKUP_ENTRIES` (1,000,000)
+  members, which stops a flood of empty files — but it also refused a genuinely
+  larger `/data` backup whole, leaving the operator with no evidence and no way
+  to say "this one is fine". `extract_backup(..., max_entries=N)` and
+  `dfs exploit usb backup-extract --max-entries N` now pass a larger ceiling;
+  omitting it still means the built-in one rather than no limit. The refusal
+  lands at the ceiling, so members written before it stay on disk with the
+  failure, as the zip extractor already did. Pinned by
+  `tests/unit/test_usb_backup_content_paths.py` and
+  `tests/unit/test_exploit_cli_wrappers.py`.
 
 - **A tag now produces a verifiable release.** Pushing a `v*` tag runs a
   `release` job that builds the wheel, the sdist and the frozen bundle, writes
