@@ -250,6 +250,29 @@ completes (see `conductor/workflow.md`).
 
 ### Security
 
+- **A device path containing a double quote can no longer break out of the root
+  copy, and one helper replaces four copies of the quoting.** `sh_quote` quoted
+  for a single shell, and every caller embedded its output in `su -c "…"`, so a
+  path such as `evidence/with"quote/$(id)` ended the wrapper: the device's outer
+  shell handed `su` a truncated `cp` script and parsed the remainder — `$(id)`
+  included — as extra arguments on the evidence device. Each operand is now
+  quoted for the shell it lands in and the whole script is quoted for the outer
+  one (`dfs/core/shell.py`: `shell_quote`, `su_shell`, `su_argv`,
+  `su_cp_command`, `su_copy_command`, `su_remove_command`); passkey export,
+  FIDO2, browser extraction, messaging and APK pulls import those instead of
+  keeping their own copy. Pinned by `tests/unit/test_sh_quote.py`, which parses
+  the built command for that path and asserts only `core/shell.py` defines a
+  quote helper.
+
+- **`--token`, `--password` and `--pin` no longer reach the CLI log or the crash
+  report.** `cli_start` logged `ctx.params` verbatim, and the unexpected-error
+  path put the same dict into the report's `Extra:` line, so a live TAXII token,
+  a WiFi password or a pairing/WPS PIN was written to the terminal, to the case's
+  `engine.jsonl` and to any report an operator filed. Secret-named options are
+  now recorded as `***`, and an option that was *not* supplied stays `None`, so
+  "supplied" and "absent" still read differently. Pinned by
+  `tests/unit/test_cli_instrumentation.py`.
+
 - **The snapshot key is created owner-only, with no readable window.** The key
   that decrypts an encrypted snapshot was written with `Path.write_bytes`, i.e.
   at the process umask (0644 under 022) beside its own ciphertext, so any local

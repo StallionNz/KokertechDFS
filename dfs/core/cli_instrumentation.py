@@ -29,15 +29,28 @@ def _safe_value(value: Any) -> Any:
 
 #: Click parameter names whose values must never be recorded. The value still
 #: reaches the command; only the log line and the crash report see ``***``.
-_SECRET_PARAM_RE = re.compile(r"password|passwd|token|secret|api[_-]?key|\bkey\b", re.IGNORECASE)
+#: ``pin`` covers ``--pin`` (device pairing and WPS), ``passphrase``/``psk`` the
+#: WiFi spellings; ``\b`` keeps them from matching ``pinned`` or ``label_key``.
+_SECRET_PARAM_RE = re.compile(
+    r"password|passwd|passphrase|token|secret|api[_-]?key|psk|\bkey\b|\bpin\b",
+    re.IGNORECASE,
+)
 
 
 def _redact_params(params: dict[str, Any]) -> dict[str, Any]:
-    """Return *params* with secret-bearing values replaced by ``***``."""
-    return {
-        key: ("***" if _SECRET_PARAM_RE.search(key) else _safe_value(value))
-        for key, value in params.items()
-    }
+    """Return *params* with secret-bearing values replaced by ``***``.
+
+    A secret option that was not supplied stays ``None``: the record's job is to
+    say whether a credential was passed, so ``--token`` absent and ``--token``
+    supplied must not read the same on the log line.
+    """
+    out: dict[str, Any] = {}
+    for key, value in params.items():
+        if _SECRET_PARAM_RE.search(key):
+            out[key] = "***" if value is not None else None
+        else:
+            out[key] = _safe_value(value)
+    return out
 
 
 def _device_hint(params: dict[str, Any]) -> str | None:
