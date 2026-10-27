@@ -21,6 +21,12 @@ The tag's own commit is what gets built (`ref: ${{ github.ref }}`), and the job
 declares `needs` on every gate job, so a red gate means no release rather than a
 release nobody checked.
 
+Each frozen `dfs.exe` is asked for `--version` before the bundle is uploaded or
+attached, and `scripts/check_bundle_version.py` compares both numbers the line
+carries with `[project].version`. A bundle frozen before the version bump answers
+`--version` perfectly well — one reporting 1.2.0 once sat in `dist/` beside a
+1.3.0 wheel — so answering is not the test; agreeing with `pyproject.toml` is.
+
 ## Verifying a download
 
 `SHA256SUMS` is written with LF line endings and no byte-order mark, in the

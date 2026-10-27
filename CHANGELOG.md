@@ -10,6 +10,24 @@ completes (see `conductor/workflow.md`).
 
 ## [Unreleased]
 
+### Added
+
+- **The bundle gate compares the frozen `--version` with `pyproject.toml`.** The
+  bundle job ran `dist/<bundle>/dfs.exe --version` and checked only that it
+  exited 0, so a bundle frozen before the version bump passed every gate that
+  looked at it: one built at 1.2.0 was sitting in `dist/kokertechdfs` beside a
+  1.3.0 wheel and sdist while both the artifact and the changelog said 1.3.0.
+  `scripts/check_bundle_version.py` now asks each executable and compares both
+  numbers its line carries — the product version and the engine version, since
+  `dfs.__version__` and the bundled `dfs_core` can be frozen apart — with
+  `[project].version`, and the `bundle` and `release` jobs run it before the
+  bundle is uploaded or attached. A disagreement exits 1, naming the version the
+  binary reports and the one `pyproject.toml` owns; an executable that is absent,
+  will not start, exits non-zero or prints something that is not a version line
+  exits 2, because a check that could not measure the bundle is not a pass.
+  Pinned by `tests/unit/test_bundle_version_gate.py`, which covers all three
+  outcomes plus a `1.3.0` bundle whose engine reports `1.2.9`.
+
 ## [1.3.0] - 2026-10-28
 
 ### Fixed

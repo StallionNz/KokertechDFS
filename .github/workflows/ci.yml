@@ -351,16 +351,13 @@ jobs:
       - name: Build the engine-only bundle
         run: uv run python -m PyInstaller packaging/dfs.spec --noconfirm --log-level WARN
 
-      - name: Both frozen executables answer --version
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          foreach ($exe in @('dist/kokertechdfs/dfs.exe', 'dist/dfs/dfs.exe')) {
-            if (-not (Test-Path $exe)) { throw "$exe was not built" }
-            $version = & $exe --version
-            if ($LASTEXITCODE -ne 0) { throw "$exe --version exited $LASTEXITCODE" }
-            Write-Host "$exe -> $version"
-          }
+      # Answering `--version` is not enough: a bundle frozen before the version
+      # bump answers too, and on 2026-10-28 a 1.2.0 bundle in this directory
+      # passed beside a 1.3.0 wheel and sdist. The script compares both numbers
+      # the line carries (product and engine) with `[project].version`, and exits
+      # 2 — not 0 — when it cannot measure one.
+      - name: Both frozen executables report the pyproject version
+        run: uv run python scripts/check_bundle_version.py dist/
 
       # The GUI is a windowed binary: it has no console and does not exit on its
       # own, so the pass condition is that it is still running after the wait.
@@ -434,16 +431,10 @@ jobs:
       - name: Build the engine-only bundle
         run: uv run python -m PyInstaller packaging/dfs.spec --noconfirm --log-level WARN
 
-      - name: Both frozen executables answer --version
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          foreach ($exe in @('dist/kokertechdfs/dfs.exe', 'dist/dfs/dfs.exe')) {
-            if (-not (Test-Path $exe)) { throw "$exe was not built" }
-            $version = & $exe --version
-            if ($LASTEXITCODE -ne 0) { throw "$exe --version exited $LASTEXITCODE" }
-            Write-Host "$exe -> $version"
-          }
+      # Same assertion as the bundle job: a release cannot attach a bundle whose
+      # `--version` disagrees with `[project].version`, or one it could not ask.
+      - name: Both frozen executables report the pyproject version
+        run: uv run python scripts/check_bundle_version.py dist/
 
       - name: Delivered bundle is inside its size budget
         run: uv run python scripts/check_footprint.py --check
