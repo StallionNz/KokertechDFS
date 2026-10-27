@@ -125,6 +125,16 @@ completes (see `conductor/workflow.md`).
   `tests/gui/test_bundle_export_banner.py`, both failing against the previous
   wrapper.
 
+- **A threat-intel exchange is bounded end to end, not per socket operation.**
+  `timeout_s` (15–25 s across the call sites, 20 s by default) bounds each
+  connect and read, so a server sending one byte just under it kept a lookup
+  open for as long as it liked, and the retry/backoff sequence around it
+  (four attempts, up to 10 s of backoff each) had no ceiling either.
+  `MAX_EXCHANGE_SECONDS` (300 s, 2.3x the worst legitimate sequence) is now
+  checked at the top of every attempt and before every chunk read, and the
+  refusal names the deadline and the URL instead of surfacing as the generic
+  `HTTP GET failed`. Pinned by `tests/unit/test_core_http.py`.
+
 - **An archive member whose name Win32 would rewrite is refused, not silently
   merged.** `validate_archive_member` strip-normalised the name *before* checking
   for a trailing dot or space, so `assets/x ` passed and the caller was handed

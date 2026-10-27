@@ -46,6 +46,15 @@ _disk_entries = 0
 _MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 _RESPONSE_READ_CHUNK = 64 * 1024
 
+#: Hard ceiling on one logical exchange: every attempt, every backoff and the
+#: whole body. ``timeout_s`` bounds a single socket operation, so a server that
+#: sends one byte just under it never trips the timer and can hold a call open
+#: for as long as it likes. The intel callers configure 15-25 s per operation and
+#: at most four attempts, whose worst legitimate sequence is 130 s (4 x 25 s plus
+#: 3 x 10 s of backoff); 300 s leaves room for that and for a full 32 MiB body at
+#: about 110 KiB/s, and still ends a drip-feed in bounded time.
+MAX_EXCHANGE_SECONDS = 300.0
+
 # Encryption key is loaded once and reused for the process lifetime.
 _enc_key_cache: bytes | None = None
 
@@ -297,7 +306,13 @@ def _over_ceiling(url: str) -> HttpError:
     return HttpError(f"HTTP response for {url} exceeds the {_MAX_RESPONSE_BYTES}-byte ceiling")
 
 
-def _read_capped(resp: Any, *, url: str) -> bytes:
+def _exchange_deadline(url: str) -> HttpError:
+    return HttpError(
+        f"HTTP exchange for {url} exceeded the {MAX_EXCHANGE_SECONDS:g}s exchange deadline"
+    )
+
+
+def _read_capped(resp: Any, *, url: str, deadline: float | None = None) -> bytes:
     """Read a response body, refusing anything over ``_MAX_RESPONSE_BYTES``.
 
     ``read1`` returns what the socket has rather than waiting for the whole
@@ -318,6 +333,11 @@ def _read_capped(resp: Any, *, url: str) -> bytes:
     chunks: list[bytes] = []
     total = 0
     while True:
+        # Checked before each read, so a server that keeps the socket alive with
+        # one byte at a time is stopped by the exchange deadline rather than by
+        # a per-operation timeout it never trips.
+        if deadline is not None and time.monotonic() > deadline:
+            raise _exchange_deadline(url)
         try:
             chunk = reader(_RESPONSE_READ_CHUNK)
         except TypeError:
@@ -388,15 +408,18 @@ def http_get(
 
     host, path = _parse_https(url)
     ctx = ssl.create_default_context()
+    deadline = time.monotonic() + MAX_EXCHANGE_SECONDS
     attempt = 0
     while True:
+        if time.monotonic() > deadline:
+            raise _exchange_deadline(url)
         attempt += 1
         _rate_limit(host, rate_limit_per_s)
         conn = http.client.HTTPSConnection(host, timeout=timeout_s, context=ctx)
         try:
             conn.request("GET", path, headers=headers or {})
             resp = conn.getresponse()
-            data = _read_capped(resp, url=url)
+            data = _read_capped(resp, url=url, deadline=deadline)
             if resp.status == 429 or resp.status >= 500:
                 if attempt < max_attempts:
                     ra = _parse_retry_after(resp.getheader("Retry-After"))
@@ -498,15 +521,18 @@ def http_post_json(
     hdrs = {"Content-Type": "application/json", "Accept": "application/json"}
     if headers:
         hdrs.update(headers)
+    deadline = time.monotonic() + MAX_EXCHANGE_SECONDS
     attempt = 0
     while True:
+        if time.monotonic() > deadline:
+            raise _exchange_deadline(url)
         attempt += 1
         _rate_limit(host, rate_limit_per_s)
         conn = http.client.HTTPSConnection(host, timeout=timeout_s, context=ctx)
         try:
             conn.request("POST", path, body=body, headers=hdrs)
             resp = conn.getresponse()
-            data = _read_capped(resp, url=url)
+            data = _read_capped(resp, url=url, deadline=deadline)
             if resp.status == 429 or resp.status >= 500:
                 if attempt < max_attempts:
                     ra = _parse_retry_after(resp.getheader("Retry-After"))

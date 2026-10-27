@@ -5,17 +5,88 @@
 
 ## Phase 1: Validate the missing fact
 
-- [ ] Read the config defaults for `timeout_s` and every caller that sets it; record the effective value in this plan. If the value is already small enough that a drip-feed ends in bounded time, close the track as not applicable and say why.
+- [x] Read the config defaults for `timeout_s` and every caller that sets it;
+      record the effective value in this plan. If it is already small enough that
+      a drip-feed ends in bounded time, close the track as not applicable.
 
 ## Phase 2: Fix
 
-- [ ] Track a deadline with `time.monotonic()` at entry and check it while reading chunks, aborting with `HttpError` independently of the per-socket timeout.
+- [x] Track a deadline with `time.monotonic()` at entry and check it while
+      reading chunks, aborting with `HttpError` independently of the per-socket
+      timeout.
 
 ## Phase 3: Verify
 
-- [ ] Re-run the fake-connection test: the call aborts at the deadline.
-- [ ] Run the covering test file(s), then `ruff check`, `ruff format --check` and `ty check`.
+- [x] Re-run the fake-connection test: the call aborts at the deadline.
+- [x] Run the covering test file(s), then `ruff check`, `ruff format --check` and
+      `ty check`.
 
 ## Risks
 
-- A legitimate slow-but-progressing download must not be cut off early; the deadline must cover the whole exchange, not one chunk.
+- A legitimate slow-but-progressing download must not be cut off early; the
+  deadline must cover the whole exchange, not one chunk.
+
+## Phase 1 record (2026-10-27): the effective timeout
+
+There are no configuration defaults to read: every call site passes a literal,
+and nothing exposes a knob for it.
+
+| Call site | `timeout_s` | `max_attempts` |
+|---|---|---|
+| `http_get` / `http_post_json` signature default | 20.0 | 3 |
+| `wallet.lookup_wallet_address` (balance) | 20.0 | 4 |
+| `wallet.list_wallet_transactions` | 20.0 | 4 |
+| `ioc.fetch_stix_bundle` | 20.0 | 4 |
+| `ioc` TAXII `collections/` | 20.0 | 4 |
+| `ioc` TAXII `collections/{id}/objects/` | 25.0 | 4 |
+| `cve.query_osv` | 15.0 | 4 |
+| `ioc_db` `raw_url` feed | 20.0 | 4 |
+| `ioc_db` OTX feed | 20.0 | 4 |
+| `booster` Frida server download | 20.0 (default) | 3 (default) |
+
+Backoff: `_sleep_backoff` doubles from 0.5 s with a 10 s cap, and `Retry-After`
+is capped at the same 10 s.
+
+So the track is **not** closed as not applicable: 20 s bounds one socket
+operation, and a server sending one byte every 19 s never trips it, which leaves
+the exchange with no upper bound at all. The worst *legitimate* sequence is
+4 x 25 s of socket time plus 3 x 10 s of backoff, i.e. **130 s**.
+
+## Phase 2 record (2026-10-27)
+
+`MAX_EXCHANGE_SECONDS = 300.0` is computed once at the top of `http_get` and
+`http_post_json` (`time.monotonic() + MAX_EXCHANGE_SECONDS`, after the cache
+check so a cache hit is not subject to it), then checked:
+
+- at the top of every attempt, before a connection is opened — this bounds the
+  retry and backoff sequence, not just one attempt;
+- before every chunk read in `_read_capped` — this is the drip-feed case, where
+  the socket stays alive and each read succeeds.
+
+The refusal is `HttpError("HTTP exchange for <url> exceeded the 300s exchange
+deadline")`, so a timed-out feed is a named failure rather than the generic
+`HTTP GET failed` or a hang.
+
+300 s is 2.3x the worst legitimate retry sequence above, and it covers a full
+32 MiB body arriving at about 110 KiB/s.
+
+## Phase 3 record (2026-10-27)
+
+Pinned by `tests/unit/test_core_http.py`:
+
+- `test_http_exchange_deadline_stops_a_drip_feeding_body` — one byte per call,
+  every read succeeding, stops at the deadline. **Red before the fix** (the
+  pattern did not match; the call simply kept reading).
+- `test_http_exchange_deadline_bounds_the_retry_and_backoff_sequence` — ten
+  attempts whose backoff alone is 120 s each end at the deadline. **Red before
+  the fix**, with the actual message `HTTP GET failed: example.com/flaky` — the
+  generic failure the finding complains about.
+- `test_http_exchange_deadline_does_not_cut_a_completing_body` — 200 bytes at
+  0.5 s each (100 s) is returned unchanged. This one is a guard, not a red test:
+  it passes with and without the deadline, and it exists so a future tightening
+  of the constant cannot silently cut slow-but-progressing reads.
+
+Run: `pytest tests/unit/test_core_http.py tests/unit/test_wallet_lookup.py
+tests/unit/test_ioc_db.py tests/unit/test_intelligence_cve_ioc_vt.py` -> 46
+passed, exit 0; `ruff check` and `ruff format --check` clean; `ty check dfs/`
+clean.

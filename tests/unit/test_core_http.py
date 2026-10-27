@@ -391,6 +391,143 @@ def test_http_response_body_cap_returns_a_body_under_the_ceiling(monkeypatch, tm
     assert http_mod.http_get("https://example.com/small", max_attempts=1) == payload
 
 
+def _drip_connection(clock: list[float], *, byte_seconds: float):
+    """A response that sends one byte at a time, each under the socket timeout."""
+
+    class _Resp:
+        status = 200
+
+        def read1(self, _amt: int) -> bytes:
+            clock[0] += byte_seconds
+            return b"x"
+
+        def read(self) -> bytes:  # pragma: no cover - read1 is preferred
+            return b""
+
+        def getheader(self, _name: str):
+            return None
+
+    class _Conn:
+        def __init__(self, host, timeout, context) -> None:
+            return None
+
+        def request(self, method: str, path: str, headers=None, body=None) -> None:
+            return None
+
+        def getresponse(self):
+            return _Resp()
+
+        def close(self) -> None:
+            return None
+
+    return _Conn
+
+
+def test_http_exchange_deadline_stops_a_drip_feeding_body(monkeypatch, tmp_path) -> None:
+    """A server sending one byte per socket timeout cannot hold the call open.
+
+    ``timeout_s`` bounds each socket operation, so a body that arrives just
+    under it never trips the timer: one byte every 19 s with a 20 s timeout is
+    unbounded work for one exchange. The deadline is checked independently of
+    the per-operation timeout, so the call ends with a verdict.
+    """
+    from dfs.core import http as http_mod
+
+    monkeypatch.setattr(http_mod, "_cache_root", lambda: tmp_path)
+    clock = [1000.0]
+    monkeypatch.setattr(http_mod.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(
+        http_mod.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+    )
+    monkeypatch.setattr(
+        http_mod.http.client, "HTTPSConnection", _drip_connection(clock, byte_seconds=1.0)
+    )
+
+    with pytest.raises(http_mod.HttpError, match="exchange deadline"):
+        http_mod.http_get("https://example.com/drip", max_attempts=1)
+
+    assert clock[0] - 1000.0 >= http_mod.MAX_EXCHANGE_SECONDS
+
+
+def test_http_exchange_deadline_does_not_cut_a_completing_body(monkeypatch, tmp_path) -> None:
+    """A slow body that finishes inside the deadline is returned unchanged."""
+    from dfs.core import http as http_mod
+
+    monkeypatch.setattr(http_mod, "_cache_root", lambda: tmp_path)
+    payload = b"y" * 200
+    clock = [0.0]
+    monkeypatch.setattr(http_mod.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(
+        http_mod.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds)
+    )
+
+    class _Resp:
+        status = 200
+
+        def __init__(self) -> None:
+            self._pos = 0
+
+        def read1(self, _amt: int) -> bytes:
+            clock[0] += 0.5
+            chunk = payload[self._pos : self._pos + 1]
+            self._pos += len(chunk)
+            return chunk
+
+        def getheader(self, _name: str):
+            return None
+
+    class _Conn:
+        def __init__(self, host, timeout, context) -> None:
+            return None
+
+        def request(self, method: str, path: str, headers=None, body=None) -> None:
+            return None
+
+        def getresponse(self):
+            return _Resp()
+
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(http_mod.http.client, "HTTPSConnection", _Conn)
+
+    assert http_mod.http_get("https://example.com/slow", max_attempts=1) == payload
+
+
+def test_http_exchange_deadline_bounds_the_retry_and_backoff_sequence(
+    monkeypatch, tmp_path
+) -> None:
+    """The deadline covers the whole exchange, not one attempt's read."""
+    from dfs.core import http as http_mod
+
+    monkeypatch.setattr(http_mod, "_cache_root", lambda: tmp_path)
+    clock = [0.0]
+    monkeypatch.setattr(http_mod.time, "monotonic", lambda: clock[0])
+
+    def slow_backoff(*_args, **_kwargs) -> None:
+        clock[0] += 120.0
+
+    monkeypatch.setattr(http_mod, "_sleep_backoff", slow_backoff)
+
+    class _Conn:
+        def __init__(self, host, timeout, context) -> None:
+            return None
+
+        def request(self, method: str, path: str, headers=None, body=None) -> None:
+            raise TimeoutError("drip")
+
+        def getresponse(self):  # pragma: no cover - request raises first
+            raise AssertionError("no response should be read")
+
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(http_mod.http.client, "HTTPSConnection", _Conn)
+
+    with pytest.raises(http_mod.HttpError, match="exchange deadline"):
+        http_mod.http_get("https://example.com/flaky", max_attempts=10)
+
+
 def test_http_post_json_retries_on_500(monkeypatch, tmp_path) -> None:
     from dfs.core import http as http_mod
 

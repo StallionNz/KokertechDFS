@@ -21,7 +21,7 @@ order within that mode.
 
 Sixty-nine tracks, one per finding in the 2026-10-25 all-modes audit. Each
 carries `spec.md`, `plan.md` and `metadata.json`. A plan's checkboxes are the
-record of what has landed, and a ticked box names the test that pins it.As of 2026-10-27, 34 of the 69 plans are fully ticked; the rest carry a phase log
+record of what has landed, and a ticked box names the test that pins it.As of 2026-10-27, 35 of the 69 plans are fully ticked; the rest carry a phase log
 saying which boxes remain and why — work not started, a measurement not taken,
 or a runner this repository does not have. Severity is the audit's, not a
 priority order across modes.
