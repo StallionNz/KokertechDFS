@@ -52,8 +52,11 @@ _RESPONSE_READ_CHUNK = 64 * 1024
 #: sends one byte just under it never trips the timer and can hold a call open
 #: for as long as it likes. The intel callers configure 15-25 s per operation and
 #: at most four attempts, whose worst legitimate sequence is 130 s (4 x 25 s plus
-#: 3 x 10 s of backoff); 300 s leaves room for that and for a full 32 MiB body at
-#: about 110 KiB/s, and still ends a drip-feed in bounded time.
+#: 3 x 10 s of backoff). 300 s leaves room for that and for the largest body this
+#: module will hold: real intel feeds measured through it on 2026-10-27 arrived at
+#: 1,129-5,459 KiB/s, and the slowest of those fills the 32 MiB ceiling in 29 s —
+#: so the constant is a ~10x margin on the slowest link measured, and the
+#: 109 KiB/s it implies (32 MiB / 300 s) is a floor, not a typical rate.
 MAX_EXCHANGE_SECONDS = 300.0
 
 # Encryption key is loaded once and reused for the process lifetime.

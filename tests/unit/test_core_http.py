@@ -607,9 +607,9 @@ def test_http_exchange_deadline_stops_a_real_drip_feeding_socket(monkeypatch) ->
 def test_a_slow_link_can_be_given_a_longer_deadline(monkeypatch, tmp_path) -> None:
     """The ceiling is a default, not a law: a caller may raise it per exchange.
 
-    A 32 MiB bundle on a link slower than ~110 KiB/s needs more than the built-in
-    300 s. The same drip that aborts at a 1 s deadline must complete at 10 s, so
-    the parameter is doing the work rather than the constant.
+    A 32 MiB bundle on a link at the ~109 KiB/s floor the constant permits needs
+    more than its 300 s. The same drip that aborts at a 1 s deadline must complete
+    at 10 s, so the parameter is doing the work rather than the constant.
     """
     from dfs.core import http as http_mod
 

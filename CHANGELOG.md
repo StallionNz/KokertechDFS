@@ -263,8 +263,8 @@ completes (see `conductor/workflow.md`).
 
 - **The threat-intel commands accept `--deadline SECONDS`.** The exchange ceiling
   added to `dfs/core/http.py` could only be raised by calling the library, so an
-  operator pulling a feed over a link slower than ~110 KiB/s had no way to say
-  so. `intel cve`, `intel cve-risk`, `intel stix`, `intel taxii`,
+  operator pulling a feed over a slow link had no way to say so. `intel cve`,
+  `intel cve-risk`, `intel stix`, `intel taxii`,
   `intel ioc-db-sync` and `intel reputation` now forward `--deadline` to
   `correlate_cves_for_apk_package`, `android_cve_risk_score`,
   `load_stix_indicators_from_url`, `load_taxii_indicators` and `sync_ioc_feeds`;
