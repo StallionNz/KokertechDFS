@@ -537,6 +537,8 @@ dfs --cli forensics carve "/evidence/userdata_raw.img" \
 ```
 *`--max-matches` caps how many files are written (default 25). The image is streamed through an 8 MiB window — a 512 MiB image carves with a 16 MiB peak — so a multi-gigabyte image needs no extra RAM and works with the default budget of the whole file. `--max-bytes <bytes>` stops the scan there and records `truncated: true` with `scanned_bytes`, `size_bytes` and `budget_bytes`, which the console repeats.*
 
+*A carved file appears in the output directory only once it is complete: each match is written beside it as `.<name>.part` and renamed into place, so a read that fails mid-copy discards it and stops the command with the artifact, the bytes expected and the bytes received instead of leaving a truncated file that reads as evidence. Matches already carved keep their files.*
+
 ---
 
 ### 4.5 Credential Recovery & Cryptanalysis (`dfs crack`)

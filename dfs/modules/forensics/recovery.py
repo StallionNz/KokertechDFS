@@ -86,9 +86,7 @@ def recover_deleted_records(
         page_size = _sqlite_page_size(reader.read_at(0, 100))
         if page_size <= 0:
             return {"path": str(db_path), "error": "Not a SQLite database", "fragments": []}
-        sources = _recovery_sources(
-            reader, db_path, page_size=page_size, budget=max_bytes
-        )
+        sources = _recovery_sources(reader, db_path, page_size=page_size, budget=max_bytes)
         fragments: list[dict[str, Any]] = []
         for source in sources:
             fragments.extend(_fragments_from_source(source, limit=max_fragments))

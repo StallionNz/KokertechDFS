@@ -117,6 +117,44 @@ def test_carve_passes_the_ceiling_through(monkeypatch, tmp_path: pathlib.Path) -
     assert seen["max_bytes"] == 4096
 
 
+def test_carve_reports_a_short_carve_and_writes_nothing(
+    monkeypatch, tmp_path: pathlib.Path
+) -> None:
+    """The operator gets the sentence, not a directory holding a truncated artifact."""
+    from dfs.modules.forensics import carving as carving_mod
+    from dfs_headless_cli import forensics as forensics_cli
+
+    payload = bytearray(4 * 1024 * 1024)
+    payload[0:3] = b"\xff\xd8\xff"
+    payload[3 * 1024 * 1024 : 3 * 1024 * 1024 + 2] = b"\xff\xd9"
+    image = tmp_path / "image.bin"
+    image.write_bytes(bytes(payload))
+    block = 256 * 1024
+    monkeypatch.setattr(carving_mod, "COPY_CHUNK_BYTES", block)
+    original = carving_mod._InputReader.read_at
+
+    def read_at(self, offset, length):
+        if length == block and offset > 0:
+            return b""
+        return original(self, offset, length)
+
+    monkeypatch.setattr(carving_mod._InputReader, "read_at", read_at)
+    monkeypatch.setattr(forensics_cli, "carve_deleted_files", carving_mod.carve_deleted_files)
+    monkeypatch.setattr(forensics_cli, "console", _console())
+    output_dir = tmp_path / "carved"
+
+    result = CliRunner().invoke(
+        forensics_cli.carve_cmd, [str(image), "--output-dir", str(output_dir)]
+    )
+
+    assert result.exit_code == 1
+    # Rich wraps the sentence, so the parts are asserted separately.
+    assert "carved_000_jpg.jpg" in result.output
+    assert "3145730" in result.output, "the reason must reach the operator"
+    assert "262144" in result.output
+    assert list(output_dir.iterdir()) == [], "nothing is published from a failed carve"
+
+
 def test_forensics_helper_functions(monkeypatch, tmp_path: pathlib.Path) -> None:
     from dfs_headless_cli import forensics as forensics_cli
 

@@ -63,6 +63,122 @@ def test_carve_streams_the_image_instead_of_reading_it_whole(
     assert peak < 1024 * 1024, f"peak {peak} bytes for a {image.stat().st_size}-byte image"
 
 
+def _image_with_a_three_mebibyte_carve(tmp_path: pathlib.Path) -> pathlib.Path:
+    """An image whose JPEG spans 3 MiB, so the copy takes several blocks."""
+    payload = bytearray(4 * 1024 * 1024)
+    payload[0:3] = b"\xff\xd8\xff"
+    payload[3 * 1024 * 1024 : 3 * 1024 * 1024 + 2] = b"\xff\xd9"
+    image = tmp_path / "image.bin"
+    image.write_bytes(bytes(payload))
+    return image
+
+
+def _fail_copy_reads(carving_mod, monkeypatch, failure):
+    """Make copy-sized reads fail; the search windows keep reaching the file.
+
+    The copy reads exactly ``COPY_CHUNK_BYTES`` at a time while a search window is
+    ``SCAN_CHUNK_BYTES`` wide, so keying on the length leaves the signature scan
+    untouched and fails the write specifically.
+    """
+    block = carving_mod.COPY_CHUNK_BYTES
+    original = carving_mod._InputReader.read_at
+
+    def read_at(self, offset, length):
+        if length == block and failure(self, offset, length):
+            return b""
+        return original(self, offset, length)
+
+    monkeypatch.setattr(carving_mod._InputReader, "read_at", read_at)
+
+
+def test_a_carve_that_fails_mid_copy_publishes_nothing(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A half-written carve must not appear at the artifact path.
+
+    The region used to be written in place, so a read that failed on the third
+    block left ``carved_000_jpg.jpg`` at 1 MiB of a 3 MiB match with nothing in
+    the result to say it was short — a truncated file that reads as evidence.
+    """
+    from dfs.modules.forensics import carving as carving_mod
+
+    image = _image_with_a_three_mebibyte_carve(tmp_path)
+    block = 256 * 1024
+    monkeypatch.setattr(carving_mod, "COPY_CHUNK_BYTES", block)
+    original = carving_mod._InputReader.read_at
+    copies = {"n": 0}
+
+    def read_at(self, offset, length):
+        if length == block:
+            copies["n"] += 1
+            if copies["n"] > 2:
+                raise OSError("simulated read failure during the carve")
+        return original(self, offset, length)
+
+    monkeypatch.setattr(carving_mod._InputReader, "read_at", read_at)
+    output_dir = tmp_path / "carved"
+
+    with pytest.raises(OSError, match="simulated read failure"):
+        carving_mod.carve_deleted_files(image, output_dir, source="image")
+
+    assert list(output_dir.iterdir()) == [], "a partial carve was published"
+
+
+def test_a_short_carve_is_named_not_reported_as_smaller(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read that comes back short is a failure, not a smaller artifact."""
+    from dfs.modules.forensics import carving as carving_mod
+
+    image = _image_with_a_three_mebibyte_carve(tmp_path)
+    monkeypatch.setattr(carving_mod, "COPY_CHUNK_BYTES", 256 * 1024)
+
+    def short_read(self, offset, length) -> bool:
+        return offset > 0
+
+    _fail_copy_reads(carving_mod, monkeypatch, short_read)
+    output_dir = tmp_path / "carved"
+
+    with pytest.raises(carving_mod.CarveError) as raised:
+        carving_mod.carve_deleted_files(image, output_dir, source="image")
+
+    message = str(raised.value)
+    assert "carved_000_jpg.jpg" in message
+    # The region runs from the header at 0 through the footer ending at 3 MiB + 2.
+    assert "expected 3145730" in message, "the message must say how many bytes were expected"
+    assert "262144" in message, "and how many it got"
+    assert list(output_dir.iterdir()) == []
+
+
+def test_each_carve_publishes_independently(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One failed match must not discard the matches already carved."""
+    from dfs.modules.forensics import carving as carving_mod
+
+    payload = bytearray(4 * 1024 * 1024)
+    first = b"\xff\xd8\xfffirst\xff\xd9"
+    payload[0 : len(first)] = first
+    payload[2 * 1024 * 1024 : 2 * 1024 * 1024 + 3] = b"\xff\xd8\xff"
+    payload[3 * 1024 * 1024 : 3 * 1024 * 1024 + 2] = b"\xff\xd9"
+    image = tmp_path / "image.bin"
+    image.write_bytes(bytes(payload))
+    monkeypatch.setattr(carving_mod, "COPY_CHUNK_BYTES", 256 * 1024)
+
+    def short_read(self, offset, length) -> bool:
+        return offset >= 2 * 1024 * 1024
+
+    _fail_copy_reads(carving_mod, monkeypatch, short_read)
+    output_dir = tmp_path / "carved"
+
+    with pytest.raises(carving_mod.CarveError):
+        carving_mod.carve_deleted_files(image, output_dir, source="image")
+
+    published = sorted(path.name for path in output_dir.iterdir())
+    assert published == ["carved_000_jpg.jpg"]
+    assert (output_dir / "carved_000_jpg.jpg").read_bytes() == first
+
+
 def test_carve_stops_at_the_budget_and_reports_truncation(tmp_path: pathlib.Path) -> None:
     """A signature past the budget is outside the scan, and the result says so."""
     from dfs.modules.forensics import carving as carving_mod

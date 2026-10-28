@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import os
 import pathlib
+from collections.abc import Callable
 from typing import Any, TypedDict
 
+from dfs.core.exceptions import DfsError
 from dfs.modules.forensics.recovery import (
     SCAN_CHUNK_BYTES,
     _InputReader,
@@ -12,6 +15,10 @@ from dfs.modules.forensics.recovery import (
 
 #: Bytes copied per write while a carved region is streamed to its file.
 COPY_CHUNK_BYTES = 1024 * 1024
+
+
+class CarveError(DfsError):
+    """A matched region could not be written whole, so nothing was published."""
 
 
 class _CarveSignature(TypedDict):
@@ -64,9 +71,7 @@ def carve_deleted_files(
 ) -> dict[str, Any]:
     output_dir.mkdir(parents=True, exist_ok=True)
     with _InputReader(input_path, budget=max_bytes) as reader:
-        scan_sources = _scan_sources(
-            reader, input_path, source=source, budget=max_bytes
-        )
+        scan_sources = _scan_sources(reader, input_path, source=source, budget=max_bytes)
         carved: list[dict[str, Any]] = []
         counter = 0
         for source_entry in scan_sources:
@@ -109,9 +114,7 @@ def _scan_sources(
     if source != "image":
         page_size = _sqlite_page_size(reader.read_at(0, 100))
         if source == "sqlite" or page_size > 0:
-            return _recovery_sources(
-                reader, input_path, page_size=page_size, budget=budget
-            )
+            return _recovery_sources(reader, input_path, page_size=page_size, budget=budget)
     return [
         {
             "source_kind": "raw-image",
@@ -182,7 +185,16 @@ def _carve_from_reader(
             end = min(footer + len(signature["footer"]), start + int(signature["max_size"]))
             file_name = f"carved_{counter:03d}_{signature['kind']}{signature['extension']}"
             path = output_dir / file_name
-            written = _copy_region(reader, start, end, path)
+            written = _publish_carve(
+                path,
+                # Bound as defaults so the closure cannot pick up the next loop turn.
+                write=lambda handle, first=start, last=end: _write_region(
+                    reader, first, last, handle
+                ),
+                expected=end - start,
+                origin=str(source_entry.get("origin")),
+                offset=base_offset + start,
+            )
             out.append(
                 {
                     "kind": signature["kind"],
@@ -221,17 +233,55 @@ def _find(reader: _InputReader, needle: bytes, start: int, stop: int) -> int:
     return -1
 
 
-def _copy_region(reader: _InputReader, start: int, end: int, path: pathlib.Path) -> int:
+def _publish_carve(
+    path: pathlib.Path,
+    *,
+    write: Callable[[Any], int],
+    expected: int,
+    origin: str,
+    offset: int,
+) -> int:
+    """Write a carved region through a sibling ``.part`` file, then rename it.
+
+    A carve used to be written straight to its artifact path, so a read that
+    failed on the third of twelve blocks left a truncated ``carved_000_jpg.jpg``
+    where a complete one belongs, with nothing in the result to say it was short.
+    The region is now written beside the target and published with one
+    ``os.replace`` only once every byte has arrived — the rule ``adb pull``
+    already follows for an acquisition (``dfs/core/adb.py``).
+
+    A short copy is a failure rather than a smaller artifact: the file is
+    discarded and ``CarveError`` says what was expected and what arrived, because
+    a 1 MiB file where 3 MiB were matched is not a smaller piece of evidence, it
+    is a broken one.
+    """
+    partial = path.with_name(f".{path.name}.part")
+    partial.unlink(missing_ok=True)
+    try:
+        with partial.open("wb") as handle:
+            written = write(handle)
+        if written != expected:
+            raise CarveError(
+                f"{path.name} is {written} bytes, expected {expected} from {origin} "
+                f"at offset {offset}; the partial was discarded"
+            )
+        os.replace(partial, path)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+    return written
+
+
+def _write_region(reader: _InputReader, start: int, end: int, handle: Any) -> int:
     written = 0
-    with path.open("wb") as handle:
-        position = start
-        while position < end:
-            block = reader.read_at(position, min(COPY_CHUNK_BYTES, end - position))
-            if not block:
-                break
-            handle.write(block)
-            written += len(block)
-            position += len(block)
+    position = start
+    while position < end:
+        block = reader.read_at(position, min(COPY_CHUNK_BYTES, end - position))
+        if not block:
+            break
+        handle.write(block)
+        written += len(block)
+        position += len(block)
     return written
 
 
@@ -256,12 +306,18 @@ def _carve_from_blob(
             carved_bytes = blob[index:end]
             file_name = f"carved_{counter:03d}_{signature['kind']}{signature['extension']}"
             path = output_dir / file_name
-            path.write_bytes(carved_bytes)
+            written = _publish_carve(
+                path,
+                write=lambda handle, data=carved_bytes: handle.write(data),
+                expected=len(carved_bytes),
+                origin=str(source_entry.get("origin")),
+                offset=int(source_entry.get("offset") or 0) + index,
+            )
             out.append(
                 {
                     "kind": signature["kind"],
                     "path": str(path),
-                    "size_bytes": len(carved_bytes),
+                    "size_bytes": written,
                     "source_kind": source_entry.get("source_kind"),
                     "origin": source_entry.get("origin"),
                     "offset": int(source_entry.get("offset") or 0) + index,

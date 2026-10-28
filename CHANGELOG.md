@@ -40,6 +40,22 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A carved file appears only once it is complete.** `carve_deleted_files`
+  wrote each matched region straight to its artifact path, so a read that failed
+  on the third of twelve blocks left a truncated `carved_000_jpg.jpg` where a
+  complete one belongs, and nothing in the result said it was short — the file
+  was indistinguishable from a whole carve, and the CLI registers the output
+  directory as case artifacts after the call returns. Each region is now written
+  to a sibling `.{name}.part` and published with one `os.replace` once every byte
+  has arrived, which is the rule `adb pull` already follows for an acquisition; a
+  short copy discards the partial and raises `CarveError` naming the artifact,
+  the expected and received byte counts and the source offset. Each file
+  publishes independently, so one failed match keeps the matches already carved.
+  Reproduced: an injected read failure on the third block used to leave a
+  1,048,576-byte file of a 3 MiB match and now leaves the output directory empty.
+  Pinned by `tests/unit/test_forensics_carving.py` and
+  `tests/unit/test_forensics_cli_commands.py`.
+
 - **`forensics recover` and `forensics carve` stream the input instead of
   reading it whole, so memory no longer scales with the evidence.** Both
   scanners called `read_bytes()` on the entire file before `max_fragments` /
