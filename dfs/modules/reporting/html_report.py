@@ -2394,6 +2394,7 @@ def _evidence_chain(inventory: Any, integrity: Any = None) -> dict[str, Any]:
         "edge_count": 0,
         "custody_edge_count": 0,
         "hidden_count": 0,
+        "hidden_parent_edges": 0,
         "chain_path": [],
         "chain_status": "unknown",
         "record_status": "unknown",
@@ -2435,6 +2436,10 @@ def _evidence_chain(inventory: Any, integrity: Any = None) -> dict[str, Any]:
             "y": 0,
             "is_root": False,
             "hidden_parent": False,
+            #: How many of the node's parents exist but fell outside the cap. The
+            #: boolean above says "at least one"; this says how many, so the
+            #: rendered marker can name the count rather than only the fact.
+            "hidden_parent_count": 0,
             "on_custody_link": False,
             "status_line": "",
             "title": "",
@@ -2454,8 +2459,11 @@ def _evidence_chain(inventory: Any, integrity: Any = None) -> dict[str, Any]:
                 nodes[parent_id]["children"].append(aid)
             else:
                 # The parent exists but fell outside the cap. Saying so keeps the
-                # node from being drawn as a dependency-free origin.
+                # node from being drawn as a dependency-free origin; the count is
+                # what the template shows, because "not a root" alone leaves the
+                # node looking like one whose parents were never registered.
                 node["hidden_parent"] = True
+                node["hidden_parent_count"] += 1
 
     # Depth = longest dependency path from the roots (cycle-safe relaxation).
     worklist = list(selected)
@@ -2526,10 +2534,17 @@ def _evidence_chain(inventory: Any, integrity: Any = None) -> dict[str, Any]:
                 }
             )
 
+    hidden_parent_edges = sum(nodes[aid]["hidden_parent_count"] for aid in selected)
     for aid in selected:
         node = nodes[aid]
-        node["title"] = f"{node['id']} · {node['category']} · {node['status']}" + (
-            " · on custody chain path" if node["on_custody_link"] else ""
+        node["title"] = (
+            f"{node['id']} · {node['category']} · {node['status']}"
+            + (" · on custody chain path" if node["on_custody_link"] else "")
+            + (
+                f" · {node['hidden_parent_count']} parent outside the cap (not shown)"
+                if node["hidden_parent_count"]
+                else ""
+            )
         )
 
     custody = (integrity or {}).get("custody_chain") or {}
@@ -2562,6 +2577,7 @@ def _evidence_chain(inventory: Any, integrity: Any = None) -> dict[str, Any]:
         "edge_count": len(edges),
         "custody_edge_count": custody_edge_count,
         "hidden_count": hidden_count,
+        "hidden_parent_edges": hidden_parent_edges,
         "chain_path": chain_order,
         "chain_status": chain_status,
         "record_status": record_status,

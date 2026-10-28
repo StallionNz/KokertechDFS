@@ -1311,6 +1311,55 @@ def test_chain_cap_does_not_promote_a_hidden_parent_to_root() -> None:
     assert root["hidden_parent"] is False
 
 
+def test_a_capped_parent_is_marked_not_drawn_as_a_root() -> None:
+    """Not being a root is not enough: the node has to say why it has no edge.
+
+    ``is_root`` false only stopped the render drawing a dependency-free origin;
+    the node still appeared as a plain box with no incoming edge, which is what
+    an artifact whose parents were never registered looks like. The cap has to
+    be visible on the node, in the summary and in the legend.
+    """
+    # One chain, so a0 is the only real source, and a2 also names a90 — far
+    # outside the first 60 registered artifacts — as a second parent.
+    inventory = [
+        {
+            "artifact_id": f"a{index}",
+            "path": f"a{index}",
+            "parent_artifact_ids": (
+                [f"a{index - 1}", "a90"] if index == 2 else ([f"a{index - 1}"] if index else [])
+            ),
+        }
+        for index in range(70)
+    ]
+
+    chain = _evidence_chain(inventory)
+    child = next(node for node in chain["nodes"] if node["id"] == "a2")
+    assert child["hidden_parent_count"] == 1
+    assert child["parents"] == ["a1"]
+    assert chain["hidden_parent_edges"] == 1
+    assert "parent outside the cap" in child["title"]
+
+    base = pathlib.Path(__file__).resolve().parents[2] / "dfs" / "templates"
+    html = render_html_report(
+        base / "executive_report.html",
+        {
+            "case_id": "CASE-CAPPED",
+            "report_metrics": {},
+            "artifacts": [],
+            "evidence_inventory": inventory,
+            "integrity": {"custody_chain": {"verification": {"status": "verified"}}},
+        },
+    )
+
+    # The stub edge is the visible marker on the node itself.
+    assert html.count('class="chain-edge hidden-parent"') == 1
+    assert "parent outside the cap (not shown)" in html  # legend
+    assert "<strong>1</strong> parent link(s) point at artifacts outside the cap" in html
+    # Only a0, with no parents at all, is drawn as a source: a2 keeps its parent
+    # edge to a1, and its capped parent is a stub rather than an origin.
+    assert html.count('stroke-dasharray="4 3"') == 1
+
+
 def test_evidence_chain_empty_and_invalid_inputs() -> None:
     """No inventory or non-list input yields the empty state."""
     for source in ([], None, "nope", [{"artifact_id": ""}]):

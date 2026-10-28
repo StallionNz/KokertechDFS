@@ -40,6 +40,17 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A report node whose parent was cut by the chain cap says so.** The Evidence
+  Chain draws at most 60 artifacts, and a child whose parent fell outside that
+  window held a correct `is_root` of false but still rendered as a plain box with
+  no incoming edge — the same picture as an artifact whose parents were never
+  registered, which is what "source artifact (no parents)" is supposed to mean.
+  Such a node now carries a dashed stub edge, an accessible label and tooltip
+  naming the count of parents outside the cap, the summary above the graph says
+  how many parent links point outside it, and the legend has an entry for the
+  case. Pinned by
+  `tests/unit/test_reporting_html.py::test_a_capped_parent_is_marked_not_drawn_as_a_root`.
+
 - **The engine-only PyInstaller spec names the setup step when the engine is
   missing.** `packaging/dfs.spec` started importing the CLI's lazy command table
   when the engine-only bundle gained its command groups, which put the bare

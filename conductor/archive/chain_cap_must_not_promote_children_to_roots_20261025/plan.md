@@ -35,3 +35,17 @@ capped parent is no longer drawn as a dependency-free origin.
 Pinned by `tests/unit/test_reporting_html.py::test_chain_cap_does_not_promote_a_hidden_parent_to_root`;
 the eight `-k chain` tests in that file pass. The Phase 1 box stays open: the test
 exists but this pass did not watch it fail against the old code.
+
+## Extension (2026-10-28)
+
+The model half landed in `974d02a`, and archiving the track is what exposed the
+rest: `is_root = False` stopped the drawing promoting the node to a root, but
+nothing on the node said why it had no parent edge, so a capped child looked
+exactly like an artifact whose parents were never registered.
+
+A capped child now carries a dashed stub edge whose tooltip names how many of its
+parents are outside the cap, an `aria-label` that says the same, a sentence above
+the graph counting the capped parent links, and a legend entry. Pinned by
+`tests/unit/test_reporting_html.py::test_a_capped_parent_is_marked_not_drawn_as_a_root`,
+which renders the executive report and asserts one stub edge, one dashed source
+node, and the summary and legend text.
