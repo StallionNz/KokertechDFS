@@ -20,7 +20,9 @@ def _reset_cache_state() -> None:
     with http_mod._mem_cache_lock:
         http_mod._mem_cache.clear()
     http_mod._enc_key_cache = None
-    http_mod._disk_entries = 0
+    # ``None`` is the real cold-start state: the directory has not been listed
+    # yet, so the next write reconciles the count instead of trusting zero.
+    http_mod._disk_entries = None
 
 
 def test_in_memory_cache_hit_avoids_disk(monkeypatch, tmp_path: pathlib.Path) -> None:
@@ -168,6 +170,37 @@ def test_disk_eviction_scans_are_amortised(monkeypatch, tmp_path: pathlib.Path) 
 
         assert len(scans) < 20
         assert len(scans) <= 5
+    finally:
+        http_mod._mem_cache_max = original_max
+        _reset_cache_state()
+
+
+def test_a_cache_left_by_an_earlier_process_is_counted_before_the_next_write(
+    monkeypatch, tmp_path: pathlib.Path
+) -> None:
+    """The counter starts at zero in every new process, not at what is on disk.
+
+    A process that inherited a full cache directory trusted that zero, so a
+    cache left at the limit bought another whole limit of writes before the
+    first scan, and a directory left oversized by an older limit stayed
+    oversized until the counter crossed the limit a second time.
+    """
+    _reset_cache_state()
+    monkeypatch.setattr(http_mod, "_cache_root", lambda: tmp_path)
+
+    original_max = http_mod._mem_cache_max
+    http_mod._mem_cache_max = 5
+    try:
+        for i in range(7):
+            (tmp_path / f"left-behind-{i}.json").write_text("{}", encoding="utf-8")
+
+        http_mod._cache_put(
+            "https://cold-start.example.com/1", None, b"x", ttl_s=600.0, encrypt=False
+        )
+
+        disk_files = [p for p in tmp_path.iterdir() if p.suffix == ".json"]
+        assert len(disk_files) <= http_mod._mem_cache_max
+        assert http_mod._disk_entries == min(len(disk_files), http_mod._mem_cache_max // 2)
     finally:
         http_mod._mem_cache_max = original_max
         _reset_cache_state()

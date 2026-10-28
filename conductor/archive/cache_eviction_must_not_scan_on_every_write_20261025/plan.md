@@ -35,3 +35,22 @@ earlier process is reconciled on the first write rather than trusted from zero.
 Pinned by `tests/unit/test_http_cache_memory.py::test_disk_eviction_scans_are_amortised`,
 which counts directory scans across writes against a full cache. The Phase 1 box
 stays open: the test exists, the red state was the original session's.
+
+## Extension (2026-10-28)
+
+The sentence above about a cache left by an earlier process was describing intent,
+not the code: `_disk_entries` started at `0` in every new process, so the first
+write trusted a directory it had never looked at. A cache left at the limit took
+another whole limit of writes before the first scan, and a directory left
+oversized by an older limit stayed oversized until the counter crossed it a second
+time.
+
+`_disk_entries` is now `int | None`, `None` meaning "this process has not listed
+the directory yet"; `_count_disk_entries()` lists it once, before the first write
+is added, and the count then grows and is re-synced by eviction as before. That is
+one `iterdir()` per process, not part of the per-write path the track removed.
+Pinned by
+`test_a_cache_left_by_an_earlier_process_is_counted_before_the_next_write`: seven
+files inherited against a limit of five were pruned on the first write, where the
+old code left eight. Dynamic imports and patch-by-string suites aside, this is the
+only place the counter is read.

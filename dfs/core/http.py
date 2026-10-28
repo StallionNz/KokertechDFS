@@ -36,11 +36,14 @@ _mem_cache_lock = threading.Lock()
 _mem_cache: collections.OrderedDict[str, tuple[bytes, float]] = collections.OrderedDict()
 _mem_cache_max = 1024
 
-#: Number of ``.json`` files this process believes are on disk. ``None`` is not
-#: used: the first eviction scan corrects a wrong estimate, and eviction is
-#: amortised by pruning to half the limit, so a write never pays for a scan
-#: unless the count has actually grown past ``_mem_cache_max``.
-_disk_entries = 0
+#: Number of ``.json`` files this process believes are on disk, or ``None``
+#: until the inherited directory has been listed once. A fresh process knows
+#: nothing about the cache a previous run left behind, so trusting a starting
+#: zero would let a full directory take another full limit of writes before the
+#: first scan. After that one listing, eviction is amortised by pruning to half
+#: the limit, so a write pays for a scan only once the count has grown past
+#: ``_mem_cache_max``.
+_disk_entries: int | None = None
 
 #: Largest response body the client will hold in memory. A server that declares
 #: or streams more than this is refused instead of exhausting the process.
@@ -227,6 +230,16 @@ def _cache_put(
         while len(_mem_cache) > _mem_cache_max:
             _mem_cache.popitem(last=False)
 
+    # Evict only once the tracked file count passes the limit. Scanning the
+    # directory after every write stat-ed every entry on a full cache, turning
+    # a cache write into an O(n) pass; the counter makes the scan amortised.
+    # The first write of a process is the exception: the directory was
+    # inherited from an earlier run, so it is listed once, before this write is
+    # added to it, rather than assumed empty.
+    global _disk_entries
+    if _disk_entries is None:
+        _disk_entries = _count_disk_entries()
+
     # Write through to disk.
     path = _cache_root() / f"{key}.json"
     payload = data
@@ -250,13 +263,18 @@ def _cache_put(
         log.warning("http_cache_write_failed", exc_info=True, url=url)
         return
 
-    # Evict only once the tracked file count passes the limit. Scanning the
-    # directory after every write stat-ed every entry on a full cache, turning
-    # a cache write into an O(n) pass; the counter makes the scan amortised.
-    global _disk_entries
     _disk_entries += 1
     if _disk_entries > _mem_cache_max:
         _evict_disk_cache()
+
+
+def _count_disk_entries() -> int:
+    """Count the cache files already on disk, once per process."""
+    try:
+        root = _cache_root()
+        return sum(1 for p in root.iterdir() if p.suffix == ".json" and p.name != "cache.key")
+    except Exception:  # an unreadable cache is treated as empty, not fatal
+        return 0
 
 
 def _evict_disk_cache() -> None:
