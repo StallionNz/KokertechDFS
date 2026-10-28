@@ -1,0 +1,9 @@
+{
+  "track_id": "chain_cap_must_not_promote_children_to_roots_20261025",
+  "type": "bugfix",
+  "status": "completed",
+  "created_at": "2026-10-25T00:00:00Z",
+  "updated_at": "2026-10-28T00:00:00Z",
+  "description": "When an artifact's parent falls outside the 60-node chain cap, the child is drawn as a root, so the evidence graph asserts an origin the record does not support.",
+  "notes": "Scaffolded from audit finding REPO-9 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md. Archived 2026-10-28 after its code was re-read against the tree; the phase log names the commit, the test that pins it, and any box that could not be executed here."
+}

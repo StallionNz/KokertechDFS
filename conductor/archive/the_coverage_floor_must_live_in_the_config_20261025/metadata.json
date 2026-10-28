@@ -1,0 +1,9 @@
+{
+  "track_id": "the_coverage_floor_must_live_in_the_config_20261025",
+  "type": "bugfix",
+  "status": "completed",
+  "created_at": "2026-10-25T00:00:00Z",
+  "updated_at": "2026-10-28T00:00:00Z",
+  "description": "The 80% coverage floor exists only as a flag in one CI command, so local runs and every other consumer of the config have no floor",
+  "notes": "Scaffolded from audit finding REL-8 in conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md. Archived 2026-10-28 after its code was re-read against the tree; the phase log names the commit, the test that pins it, and any box that could not be executed here."
+}

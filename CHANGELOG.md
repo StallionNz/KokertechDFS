@@ -38,6 +38,24 @@ completes (see `conductor/workflow.md`).
   version line. Pinned by `tests/unit/test_bundle_version_gate.py`, including
   the wiring assertion that the step no longer prints the line and calls nothing.
 
+### Fixed
+
+- **The engine-only PyInstaller spec names the setup step when the engine is
+  missing.** `packaging/dfs.spec` started importing the CLI's lazy command table
+  when the engine-only bundle gained its command groups, which put the bare
+  `ModuleNotFoundError` the GUI spec had already fixed into the sibling build: a
+  maintainer building from a checkout without the engine installed got a
+  traceback from inside the spec instead of a sentence naming the repair. Both
+  specs now raise a `RuntimeError` naming `pip install -e .` and `maturin
+  develop`, and the guard tests run the block as written in each spec. Pinned by
+  `tests/unit/test_packaging_specs.py`.
+
+- **The 80% coverage floor lives in one place.** `[tool.coverage.report]` carried
+  `fail_under = 80` while the `pytest` step also passed `--cov-fail-under=80`, so
+  a local `--cov` run and the CI run read two copies of one number that could
+  drift. The flag is gone; a 28.50% run still exits 1 with `FAIL Required test
+  coverage of 80.0% not reached`, so the gate is unchanged.
+
 ## [1.3.0] - 2026-10-28
 
 ### Fixed

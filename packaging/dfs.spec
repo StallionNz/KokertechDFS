@@ -27,7 +27,20 @@ sys.path.insert(0, KOKERTECHDFS_DIR)
 # its single registration point -- ``dfs_headless_cli.main`` -- so a new group is
 # bundled without a second list to keep in step. The sibling spec in this
 # directory gained the same block; both analyse ``scripts/freeze_cli_entry.py``.
-from dfs_headless_cli.main import _LAZY_COMMANDS as _LAZY_CLI_COMMANDS
+#
+# The import runs while this spec is evaluated, so without an engine installed
+# PyInstaller died on a bare ModuleNotFoundError from inside the spec -- naming
+# neither the missing step nor the environment the build expects. Say what to
+# do instead; the sibling spec's guard is the same block.
+try:
+    from dfs_headless_cli.main import _LAZY_COMMANDS as _LAZY_CLI_COMMANDS
+except ImportError as exc:  # pragma: no cover - runs only during a build
+    raise RuntimeError(
+        "cannot import dfs_headless_cli.main, which the frozen bundle needs: "
+        f"{exc}. Build from the project virtualenv with the engine installed: "
+        "`./.venv/Scripts/python.exe -m pip install -e .` (that install builds "
+        "dfs.dfs_core through maturin), or run `maturin develop` first."
+    ) from exc
 
 CLI_COMMAND_MODULES = sorted({entry.module for entry in _LAZY_CLI_COMMANDS.values()})
 

@@ -90,9 +90,10 @@ omit = [
 ]
 
 [tool.coverage.report]
-# The floor lives here as well as in the CI flag, so a local `--cov` run and a
-# CI run answer the same question. The measured baseline is 82% (32,540
-# statements); 80 leaves the documented two points of headroom.
+# The one place the floor lives: a local `--cov` run and the CI run answer the
+# same question, and there is no second copy of the number to drift. The measured
+# baseline is 82% (32,540 statements); 80 leaves the documented two points of
+# headroom.
 fail_under = 80
 skip_covered = true
 show_missing = true

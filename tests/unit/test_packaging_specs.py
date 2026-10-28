@@ -134,9 +134,9 @@ ENGINE_GUARD_START = "try:\n    from dfs_headless_cli.main import _LAZY_COMMANDS
 ENGINE_GUARD_END = "    ) from exc\n"
 
 
-def _extract_engine_guard() -> str:
-    """Return the spec's engine-import guard verbatim, so the test cannot drift."""
-    text = (ROOT / "packaging" / "kokertechdfs.spec").read_text(encoding="utf-8")
+def _extract_engine_guard(spec: Path) -> str:
+    """Return a spec's engine-import guard verbatim, so the test cannot drift."""
+    text = spec.read_text(encoding="utf-8")
     text = text.replace("\r\n", "\n")
     assert ENGINE_GUARD_START in text, "the spec has no engine-import guard"
     start = text.index(ENGINE_GUARD_START)
@@ -144,15 +144,16 @@ def _extract_engine_guard() -> str:
     return text[start:end]
 
 
-def test_the_spec_names_the_setup_when_the_engine_is_missing(monkeypatch) -> None:
-    """REL-7: PyInstaller surfaced a bare ``ModuleNotFoundError`` instead.
+@pytest.mark.parametrize("spec", SPECS, ids=lambda path: path.name)
+def test_the_spec_names_the_setup_when_the_engine_is_missing(spec: Path, monkeypatch) -> None:
+    """REL-7/DIFF-10: PyInstaller surfaced a bare ``ModuleNotFoundError`` instead.
 
-    ``packaging/kokertechdfs.spec`` imports the CLI's lazy command table while the
-    spec is evaluated. Without the engine installed, that raised ``ImportError``
-    from inside PyInstaller, naming neither the missing step nor the environment
-    the spec expects — while the documentation guard a few lines below raised a
-    ``RuntimeError`` with a repair sentence. The import is now wrapped the same
-    way, and this executes the guard as written in the spec.
+    Each spec imports the CLI's lazy command table while it is evaluated. Without
+    the engine installed, that raised ``ImportError`` from inside PyInstaller,
+    naming neither the missing step nor the environment the spec expects — while
+    the documentation guard a few lines below raised a ``RuntimeError`` with a
+    repair sentence. ``dfs.spec`` gained the same block when it started importing
+    the table, so both specs are exercised here as written.
     """
     real_import = builtins.__import__
 
@@ -163,7 +164,7 @@ def test_the_spec_names_the_setup_when_the_engine_is_missing(monkeypatch) -> Non
 
     monkeypatch.setattr(builtins, "__import__", blocked)
     with pytest.raises(RuntimeError) as raised:
-        exec(compile(_extract_engine_guard(), "<spec-engine-guard>", "exec"), {})
+        exec(compile(_extract_engine_guard(spec), "<spec-engine-guard>", "exec"), {})
 
     message = str(raised.value)
     assert "cannot import dfs_headless_cli.main" in message
@@ -172,11 +173,12 @@ def test_the_spec_names_the_setup_when_the_engine_is_missing(monkeypatch) -> Non
     assert "maturin develop" in message
 
 
-def test_the_spec_guard_passes_with_the_engine_installed() -> None:
+@pytest.mark.parametrize("spec", SPECS, ids=lambda path: path.name)
+def test_the_spec_guard_passes_with_the_engine_installed(spec: Path) -> None:
     """The repair sentence must not cost the build its command table."""
     namespace: dict[str, object] = {}
 
-    exec(compile(_extract_engine_guard(), "<spec-engine-guard>", "exec"), namespace)
+    exec(compile(_extract_engine_guard(spec), "<spec-engine-guard>", "exec"), namespace)
 
     assert namespace["_LAZY_CLI_COMMANDS"]
 
@@ -227,10 +229,12 @@ def test_both_specs_bundle_the_lazy_cli_groups() -> None:
         assert "*CLI_COMMAND_MODULES" in text, spec.name
 
 
-def test_the_gui_spec_names_the_fix_when_the_engine_is_missing() -> None:
-    text = (ROOT / "packaging" / "kokertechdfs.spec").read_text(encoding="utf-8")
-    assert "cannot import dfs_headless_cli.main" in text
-    assert "pip install -e ." in text
+def test_both_specs_name_the_fix_when_the_engine_is_missing() -> None:
+    """A build is run from either spec, so both have to carry the repair sentence."""
+    for spec in SPECS:
+        text = spec.read_text(encoding="utf-8")
+        assert "cannot import dfs_headless_cli.main" in text, spec.name
+        assert "pip install -e ." in text, spec.name
 
 
 def test_the_sdist_ships_the_changelog_and_the_licence() -> None:

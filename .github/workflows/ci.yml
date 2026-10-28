@@ -132,16 +132,17 @@ jobs:
       # omit list) and pytest-cov was installed, but `--cov` appeared nowhere in
       # the repository: the instrument had never produced a number. It has now,
       # and the baseline is 82% (32,540 statements; measured 2026-10-20, the same
-      # on 3.12 and 3.14). workflow.md and tech-stack.md already asked for >= 80%,
-      # so that target is enforced rather than aspirational: --cov-fail-under=80
-      # leaves two points of headroom, and dropping below it has to be argued in
-      # the pull request instead of drifting there.
+      # on 3.12 and 3.14). The 80% floor lives in `[tool.coverage.report]
+      # fail_under`, not here: it was duplicated as `--cov-fail-under=80` on this
+      # command, which meant a local `--cov` run and a CI run could answer
+      # different questions, and two copies of one number drift. Measured: with
+      # no flag, a 28.50% run still exits 1 with "FAIL Required test coverage of
+      # 80.0% not reached".
       - name: pytest
         run: >
           uv run pytest -m "not integration"
           --cov=dfs --cov=dfs_headless_cli --cov=kokertechdfs
           --cov-report=term --cov-report=xml:coverage.xml
-          --cov-fail-under=80
 
       - name: Upload coverage
         if: always()
