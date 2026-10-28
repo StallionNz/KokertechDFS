@@ -41,28 +41,35 @@ class _ParsedReport:
     summary: dict[str, int]
 
 
-def test_recover_refuses_an_input_over_the_ceiling_and_names_the_size(
+def test_recover_reports_a_truncated_scan_instead_of_refusing(
     monkeypatch, tmp_path: pathlib.Path
 ) -> None:
-    """The ceiling is a failure the operator can read, not an empty result."""
+    """``--max-bytes`` is how much to scan; the payload must carry that it was cut."""
     from dfs.modules.forensics import recovery as recovery_mod
     from dfs_headless_cli import forensics as forensics_cli
 
+    header = bytearray(b"SQLite format 3\x00" + b"\x00" * (100 - 16))
+    header[16:18] = (4096).to_bytes(2, "big")
     big = tmp_path / "big.db"
-    big.write_bytes(b"SQLite format 3\x00" + b"\x00" * 4_000)
+    big.write_bytes(bytes(header) + b"\x00" * 4_000)
     monkeypatch.setattr(
         forensics_cli, "recover_deleted_records", recovery_mod.recover_deleted_records
     )
+    monkeypatch.setattr(forensics_cli, "console", _console())
+    output = tmp_path / "recovered.json"
 
-    result = CliRunner().invoke(forensics_cli.recover_cmd, [str(big), "--max-bytes", "2048"])
+    _invoke(
+        forensics_cli.recover_cmd,
+        [str(big), "--max-bytes", "2048", "--output", str(output)],
+    )
 
-    assert result.exit_code == 1
-    # ``DfsError`` reaches the operator as its own sentence, not "Unexpected error".
-    assert "4016 bytes" in result.output
-    assert "2048-byte" in result.output
+    summary = json.loads(output.read_text(encoding="utf-8"))["summary"]
+    assert summary["truncated"] is True
+    assert summary["scanned_bytes"] == 2048
+    assert summary["budget_bytes"] == 2048
 
 
-def test_recover_passes_the_ceiling_and_fragment_cap_through(
+def test_recover_passes_the_budget_and_fragment_cap_through(
     monkeypatch, tmp_path: pathlib.Path
 ) -> None:
     """Both limits reach the engine; the fragment cap was unreachable before."""

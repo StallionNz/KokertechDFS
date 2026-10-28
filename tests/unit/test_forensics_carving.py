@@ -31,40 +31,55 @@ def test_carve_deleted_files_uses_sqlite_sources(tmp_path: pathlib.Path) -> None
     assert result["carved_count"] >= 1
 
 
-def test_carve_refuses_an_image_over_the_ceiling(
+def test_carve_streams_the_image_instead_of_reading_it_whole(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A raw image was read whole before ``max_matches`` applied.
+    """Carving memory must not scale with the image.
 
-    Measured on a 256 MiB image: a 256 MiB peak, 1:1, so a 64 GiB image was a
-    ``MemoryError`` rather than a refusal naming a limit.
+    Measured on the ``read_bytes()`` implementation: a 256 MiB image peaked at
+    256 MiB, 1:1, so a 64 GiB image was a ``MemoryError``. Streamed, a 4 MiB image
+    is carved through a 64 KiB window here.
     """
+    import tracemalloc
+
     from dfs.modules.forensics import carving as carving_mod
-    from dfs.modules.forensics import recovery as recovery_mod
 
+    payload = bytearray(4 * 1024 * 1024)
+    hit = b"\xff\xd8\xff" + b"carved evidence" + b"\xff\xd9"
+    payload[3 * 1024 * 1024 : 3 * 1024 * 1024 + len(hit)] = hit
     image = tmp_path / "image.bin"
-    image.write_bytes(b"\x00" * 8_192)
-    monkeypatch.setattr(recovery_mod, "MAX_INPUT_BYTES", 4_096)
+    image.write_bytes(bytes(payload))
+    monkeypatch.setattr(carving_mod, "SCAN_CHUNK_BYTES", 64 * 1024)
 
-    with pytest.raises(recovery_mod.ForensicsInputError, match="8192 bytes") as raised:
-        carving_mod.carve_deleted_files(image, tmp_path / "carved", source="image")
-
-    assert "4096-byte" in str(raised.value)
-
-
-def test_carve_reads_an_image_under_a_raised_ceiling(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The override reaches the scan, so a deliberate large image still carves."""
-    from dfs.modules.forensics import carving as carving_mod
-    from dfs.modules.forensics import recovery as recovery_mod
-
-    image = tmp_path / "image.bin"
-    image.write_bytes(b"\x00\x00" + b"\xff\xd8\xffhello" + b"\xff\xd9" + b"\x00")
-    monkeypatch.setattr(recovery_mod, "MAX_INPUT_BYTES", 4)
-
-    result = carving_mod.carve_deleted_files(
-        image, tmp_path / "carved", source="image", max_bytes=64 * 1024
-    )
+    tracemalloc.start()
+    try:
+        result = carving_mod.carve_deleted_files(image, tmp_path / "carved", source="image")
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
 
     assert result["carved_count"] == 1
+    assert result["carved"][0]["offset"] == 3 * 1024 * 1024
+    assert peak < 1024 * 1024, f"peak {peak} bytes for a {image.stat().st_size}-byte image"
+
+
+def test_carve_stops_at_the_budget_and_reports_truncation(tmp_path: pathlib.Path) -> None:
+    """A signature past the budget is outside the scan, and the result says so."""
+    from dfs.modules.forensics import carving as carving_mod
+
+    payload = bytearray(8_192)
+    payload[6_000 : 6_000 + len(b"\xff\xd8\xfflate\xff\xd9")] = b"\xff\xd8\xfflate\xff\xd9"
+    image = tmp_path / "image.bin"
+    image.write_bytes(bytes(payload))
+
+    result = carving_mod.carve_deleted_files(
+        image, tmp_path / "carved", source="image", max_bytes=4_096
+    )
+
+    assert result["carved_count"] == 0
+    assert result["truncated"] is True
+    assert result["scanned_bytes"] == 4_096
+
+    whole = carving_mod.carve_deleted_files(image, tmp_path / "carved-all", source="image")
+    assert whole["carved_count"] == 1
+    assert whole["truncated"] is False

@@ -3,71 +3,104 @@ from __future__ import annotations
 import pathlib
 import re
 from collections import Counter
+from collections.abc import Iterator
 from typing import Any
-
-from dfs.core.exceptions import DfsError
 
 _RE_URL = re.compile(r"https?://[^\s\"'<>]+")
 _RE_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _RE_PHONE = re.compile(r"\+?\d[\d -]{7,}\d")
+_RE_TEXT_RUN = re.compile(rb"[\x20-\x7e]{6,}")
 
-#: Largest input a forensics scanner will read into memory in one piece.
-#: ``recover_deleted_records`` and ``carve_deleted_files`` used ``read_bytes()``
-#: directly, so a 256 MiB input peaked at 256 MiB, 1:1, and a 4 GiB image was a
-#: 4 GiB allocation and a ``MemoryError`` that named nothing. The ceiling is a
-#: parameter (``--max-bytes``) because a deliberate large-image run is real.
-MAX_INPUT_BYTES = 1024 * 1024 * 1024
+#: Bytes examined per read while a scan streams its input. A fixed window is what
+#: makes the peak memory independent of the evidence size: the previous
+#: implementation called ``read_bytes()`` and peaked at exactly the file size,
+#: 1:1 (measured: a 256 MiB input, a 256 MiB peak), so a multi-gigabyte image was
+#: an allocation rather than a scan.
+SCAN_CHUNK_BYTES = 8 * 1024 * 1024
 
-
-class ForensicsInputError(DfsError):
-    """An input file is larger than the scanner may read whole."""
-
-
-def _input_limit(max_bytes: int | None) -> int:
-    """Resolve the ceiling at call time, so a test or a caller can raise it."""
-    return MAX_INPUT_BYTES if max_bytes is None else max_bytes
+#: Extra bytes carried past a segment boundary so a printable run that straddles
+#: it is still read whole. Each run is attributed to the segment it starts in.
+SEGMENT_CARRY_BYTES = 64 * 1024
 
 
-def _read_bounded(path: pathlib.Path, limit: int) -> bytes:
-    """Read *path* whole, refusing anything larger than *limit* before reading."""
-    size = path.stat().st_size
-    if size > limit:
-        raise ForensicsInputError(
-            f"{path} is {size} bytes, over the {limit}-byte forensics input ceiling; "
-            "raise max_bytes to read it"
-        )
-    return path.read_bytes()
+class _InputReader:
+    """A bounded, random-access view over a file.
+
+    ``budget`` is how many bytes the scan may examine — not a memory guard. A file
+    larger than the budget is scanned up to it and ``truncated`` says so, because a
+    partial scan is real evidence and must not read as a complete one.
+    """
+
+    def __init__(self, path: pathlib.Path, *, budget: int | None = None) -> None:
+        self.path = pathlib.Path(path)
+        self.size = self.path.stat().st_size
+        self.limit = self.size if budget is None else min(self.size, max(int(budget), 0))
+        self._handle: Any = None
+
+    @property
+    def truncated(self) -> bool:
+        return self.limit < self.size
+
+    def __enter__(self) -> _InputReader:
+        return self
+
+    def __exit__(self, *_exc: object) -> bool:
+        self.close()
+        return False
+
+    def close(self) -> None:
+        if self._handle is not None:
+            self._handle.close()
+            self._handle = None
+
+    def read_at(self, offset: int, length: int) -> bytes:
+        if length <= 0 or offset < 0 or offset >= self.limit:
+            return b""
+        length = min(length, self.limit - offset)
+        if self._handle is None:
+            self._handle = self.path.open("rb")
+        self._handle.seek(offset)
+        return self._handle.read(length)
+
+    def segments(
+        self, *, chunk: int | None = None, carry: int | None = None
+    ) -> Iterator[tuple[int, bytes, int]]:
+        """Yield ``(offset, data, own_length)``; beyond ``own_length`` is carry.
+
+        The defaults are resolved per call, so a caller (or a test) can change the
+        window without having to re-import the module.
+        """
+        chunk = SCAN_CHUNK_BYTES if chunk is None else chunk
+        carry = SEGMENT_CARRY_BYTES if carry is None else carry
+        position = 0
+        while position < self.limit:
+            own = min(chunk, self.limit - position)
+            yield position, self.read_at(position, own + carry), own
+            position += own
 
 
 def recover_deleted_records(
     db_path: pathlib.Path, *, max_fragments: int = 500, max_bytes: int | None = None
 ) -> dict[str, Any]:
-    limit = _input_limit(max_bytes)
-    raw = _read_bounded(db_path, limit)
-    page_size = _sqlite_page_size(raw)
-    if page_size <= 0:
-        return {"path": str(db_path), "error": "Not a SQLite database", "fragments": []}
-    sources = _recovery_sources(db_path, raw, page_size=page_size, max_bytes=limit)
-    fragments: list[dict[str, Any]] = []
-    for source in sources:
-        fragments.extend(_fragments_from_blob(source, limit=max_fragments))
-        if len(fragments) >= max_fragments:
-            break
-    unique = _dedupe_fragments(fragments)[:max_fragments]
-    source_counts = Counter(str(fragment.get("source_kind") or "unknown") for fragment in unique)
-    return {
-        "path": str(db_path),
-        "summary": {
-            "fragment_count": len(unique),
+    with _InputReader(db_path, budget=max_bytes) as reader:
+        page_size = _sqlite_page_size(reader.read_at(0, 100))
+        if page_size <= 0:
+            return {"path": str(db_path), "error": "Not a SQLite database", "fragments": []}
+        sources = _recovery_sources(
+            reader, db_path, page_size=page_size, budget=max_bytes
+        )
+        fragments: list[dict[str, Any]] = []
+        for source in sources:
+            fragments.extend(_fragments_from_source(source, limit=max_fragments))
+            if len(fragments) >= max_fragments:
+                break
+        unique = _dedupe_fragments(fragments)[:max_fragments]
+        source_counts = Counter(
+            str(fragment.get("source_kind") or "unknown") for fragment in unique
+        )
+        page_analysis = {
             "page_size": page_size,
-            "high_confidence_count": sum(
-                1 for fragment in unique if fragment.get("confidence") == "high"
-            ),
-            "source_counts": dict(sorted(source_counts.items())),
-        },
-        "page_analysis": {
-            "page_size": page_size,
-            "total_pages": len(raw) // page_size if page_size else 0,
+            "total_pages": reader.limit // page_size if page_size else 0,
             "freelist_pages": [
                 entry["page_number"]
                 for entry in sources
@@ -82,89 +115,140 @@ def recover_deleted_records(
                 entry.get("source_kind") == "rollback-journal" for entry in sources
             ),
             "wal_present": any(entry.get("source_kind") == "wal-frame" for entry in sources),
-        },
-        "sources": [
-            {key: value for key, value in source.items() if key != "blob"} for source in sources
-        ],
+        }
+        summary = {
+            "fragment_count": len(unique),
+            "page_size": page_size,
+            "high_confidence_count": sum(
+                1 for fragment in unique if fragment.get("confidence") == "high"
+            ),
+            "source_counts": dict(sorted(source_counts.items())),
+            "size_bytes": reader.size,
+            "scanned_bytes": reader.limit,
+            "truncated": reader.truncated,
+            "budget_bytes": max_bytes,
+        }
+    return {
+        "path": str(db_path),
+        "summary": summary,
+        "page_analysis": page_analysis,
+        "sources": [_public_source(source) for source in sources],
         "fragments": unique,
     }
 
 
+def _public_source(source: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in source.items() if key not in {"blob", "path"}}
+
+
 def _recovery_sources(
-    db_path: pathlib.Path, raw: bytes, *, page_size: int, max_bytes: int | None = None
+    reader: _InputReader,
+    db_path: pathlib.Path,
+    *,
+    page_size: int,
+    budget: int | None = None,
 ) -> list[dict[str, Any]]:
+    """Describe what to scan, including the journal and WAL beside the database.
+
+    *budget* is the same scan budget the main file got, so a side file is read
+    whole when the scan is unbudgeted and is cut at the same number when it is
+    not.
+    """
     sources: list[dict[str, Any]] = [
-        {"source_kind": "main-db", "origin": str(db_path), "offset": 0, "blob": raw},
+        {
+            "source_kind": "main-db",
+            "origin": str(db_path),
+            "offset": 0,
+            "path": reader.path,
+            "length": reader.limit,
+            "truncated": reader.truncated,
+        },
     ]
-    for page_number in _freelist_pages(raw, page_size=page_size):
-        start = (page_number - 1) * page_size
-        end = start + page_size
-        if end <= len(raw):
+    for page_number in _freelist_pages(reader, page_size=page_size):
+        page = reader.read_at((page_number - 1) * page_size, page_size)
+        if page:
             sources.append(
                 {
                     "source_kind": "freelist-page",
                     "origin": str(db_path),
                     "page_number": page_number,
-                    "offset": start,
-                    "blob": raw[start:end],
+                    "offset": (page_number - 1) * page_size,
+                    "blob": page,
                 }
             )
-    for page_number in _overflow_candidates(raw, page_size=page_size):
-        start = (page_number - 1) * page_size
-        end = start + page_size
-        if end <= len(raw):
+    for page_number in _overflow_candidates(reader, page_size=page_size):
+        page = reader.read_at((page_number - 1) * page_size, page_size)
+        if page:
             sources.append(
                 {
                     "source_kind": "overflow-page",
                     "origin": str(db_path),
                     "page_number": page_number,
-                    "offset": start,
-                    "blob": raw[start:end],
+                    "offset": (page_number - 1) * page_size,
+                    "blob": page,
                 }
             )
-    limit = _input_limit(max_bytes)
     journal_path = db_path.with_name(db_path.name + "-journal")
     if journal_path.exists():
-        sources.append(
-            {
-                "source_kind": "rollback-journal",
-                "origin": str(journal_path),
-                "offset": 0,
-                "blob": _read_bounded(journal_path, limit),
-            }
-        )
+        with _InputReader(journal_path, budget=budget) as journal:
+            sources.append(
+                {
+                    "source_kind": "rollback-journal",
+                    "origin": str(journal_path),
+                    "offset": 0,
+                    "path": journal.path,
+                    "length": journal.limit,
+                    "truncated": journal.truncated,
+                }
+            )
     wal_path = db_path.with_name(db_path.name + "-wal")
     if wal_path.exists():
-        sources.extend(
-            _wal_frames(_read_bounded(wal_path, limit), page_size=page_size, origin=str(wal_path))
-        )
+        with _InputReader(wal_path, budget=budget) as wal:
+            sources.extend(_wal_frames(wal, page_size=page_size, origin=str(wal_path)))
     return sources
 
 
-def _fragments_from_blob(source: dict[str, Any], *, limit: int) -> list[dict[str, Any]]:
-    blob = bytes(source.get("blob") or b"")
+def _fragments_from_source(source: dict[str, Any], *, limit: int) -> list[dict[str, Any]]:
+    path = source.get("path")
+    if path is None:
+        blob = bytes(source.get("blob") or b"")
+        return _fragments_from_segments(source, [(0, blob, len(blob))], limit=limit)
+    reader = _InputReader(path, budget=int(source.get("length") or 0))
+    try:
+        return _fragments_from_segments(source, reader.segments(), limit=limit)
+    finally:
+        reader.close()
+
+
+def _fragments_from_segments(
+    source: dict[str, Any],
+    segments: Iterator[tuple[int, bytes, int]] | list[tuple[int, bytes, int]],
+    *,
+    limit: int,
+) -> list[dict[str, Any]]:
     base_offset = int(source.get("offset") or 0)
     out: list[dict[str, Any]] = []
-    for match in re.finditer(rb"[\x20-\x7e]{6,}", blob):
-        text = match.group(0).decode("utf-8", errors="ignore")
-        fragments = _extract_interesting_fragments(text)
-        if not fragments:
-            continue
-        for fragment_text, relative_offset in fragments:
-            out.append(
-                {
-                    "text": fragment_text,
-                    "offset": base_offset + match.start() + relative_offset,
-                    "page_number": source.get("page_number"),
-                    "source_kind": source.get("source_kind"),
-                    "origin": source.get("origin"),
-                    "confidence": _confidence(
-                        fragment_text, source_kind=str(source.get("source_kind") or "main-db")
-                    ),
-                }
-            )
-            if len(out) >= limit:
-                return out
+    for segment_start, data, own in segments:
+        for match in _RE_TEXT_RUN.finditer(data):
+            if match.start() >= own:
+                break
+            text = match.group(0).decode("utf-8", errors="ignore")
+            for fragment_text, relative_offset in _extract_interesting_fragments(text):
+                out.append(
+                    {
+                        "text": fragment_text,
+                        "offset": base_offset + segment_start + match.start() + relative_offset,
+                        "page_number": source.get("page_number"),
+                        "source_kind": source.get("source_kind"),
+                        "origin": source.get("origin"),
+                        "confidence": _confidence(
+                            fragment_text,
+                            source_kind=str(source.get("source_kind") or "main-db"),
+                        ),
+                    }
+                )
+                if len(out) >= limit:
+                    return out
     return out
 
 
@@ -217,19 +301,18 @@ def _sqlite_page_size(db: bytes) -> int:
     return 65536 if ps == 1 else ps
 
 
-def _freelist_pages(raw: bytes, *, page_size: int) -> list[int]:
-    if page_size <= 0 or len(raw) < 40:
+def _freelist_pages(reader: _InputReader, *, page_size: int) -> list[int]:
+    if page_size <= 0 or reader.limit < 40:
         return []
-    first_trunk = int.from_bytes(raw[32:36], "big")
-    total_pages = len(raw) // page_size
+    first_trunk = int.from_bytes(reader.read_at(32, 4), "big")
+    total_pages = reader.limit // page_size
     seen: set[int] = set()
     out: list[int] = []
     page = first_trunk
     while 0 < page <= total_pages and page not in seen:
         seen.add(page)
         out.append(page)
-        start = (page - 1) * page_size
-        trunk = raw[start : start + page_size]
+        trunk = reader.read_at((page - 1) * page_size, page_size)
         next_trunk = int.from_bytes(trunk[0:4], "big") if len(trunk) >= 4 else 0
         leaf_count = int.from_bytes(trunk[4:8], "big") if len(trunk) >= 8 else 0
         for index in range(min(leaf_count, max((len(trunk) - 8) // 4, 0))):
@@ -240,20 +323,40 @@ def _freelist_pages(raw: bytes, *, page_size: int) -> list[int]:
     return sorted(set(out))
 
 
-def _overflow_candidates(raw: bytes, *, page_size: int) -> list[int]:
-    total_pages = len(raw) // page_size if page_size else 0
-    known = set(_freelist_pages(raw, page_size=page_size))
+def _iter_pages(
+    reader: _InputReader, *, page_size: int, start_page: int = 2
+) -> Iterator[tuple[int, bytes]]:
+    """Walk whole pages in read-sized blocks, so a page count costs seeks, not syscalls."""
+    if page_size <= 0:
+        return
+    total_pages = reader.limit // page_size
+    step = max(1, SCAN_CHUNK_BYTES // page_size)
+    page = start_page
+    while page <= total_pages:
+        count = min(step, total_pages - page + 1)
+        block = reader.read_at((page - 1) * page_size, count * page_size)
+        if not block:
+            return
+        for index in range(0, len(block), page_size):
+            chunk = block[index : index + page_size]
+            if len(chunk) < page_size:
+                return
+            yield page, chunk
+            page += 1
+
+
+def _overflow_candidates(reader: _InputReader, *, page_size: int) -> list[int]:
+    if page_size <= 0:
+        return []
+    known = set(_freelist_pages(reader, page_size=page_size))
+    total_pages = reader.limit // page_size
     out: list[int] = []
-    for page_number in range(2, total_pages + 1):
+    for page_number, page in _iter_pages(reader, page_size=page_size):
         if page_number in known:
-            continue
-        start = (page_number - 1) * page_size
-        page = raw[start : start + page_size]
-        if len(page) < 8:
             continue
         page_type = page[0]
         next_page = int.from_bytes(page[:4], "big")
-        ascii_hits = len(re.findall(rb"[\x20-\x7e]{6,}", page))
+        ascii_hits = len(_RE_TEXT_RUN.findall(page))
         if (
             page_type not in {0x02, 0x05, 0x0A, 0x0D}
             and 0 < next_page <= total_pages
@@ -263,26 +366,26 @@ def _overflow_candidates(raw: bytes, *, page_size: int) -> list[int]:
     return out
 
 
-def _wal_frames(wal: bytes, *, page_size: int, origin: str) -> list[dict[str, Any]]:
-    if len(wal) < 32:
+def _wal_frames(reader: _InputReader, *, page_size: int, origin: str) -> list[dict[str, Any]]:
+    if reader.limit < 32:
         return []
-    frame_page_size = page_size or int.from_bytes(wal[8:12], "big")
+    header = reader.read_at(0, 32)
+    frame_page_size = page_size or int.from_bytes(header[8:12], "big")
     if frame_page_size <= 0:
         return []
     out: list[dict[str, Any]] = []
     offset = 32
     frame_index = 0
-    while offset + 24 + frame_page_size <= len(wal):
-        header = wal[offset : offset + 24]
+    while offset + 24 + frame_page_size <= reader.limit:
         data_start = offset + 24
         out.append(
             {
                 "source_kind": "wal-frame",
                 "origin": origin,
-                "page_number": int.from_bytes(header[0:4], "big"),
+                "page_number": int.from_bytes(reader.read_at(offset, 4), "big"),
                 "frame_index": frame_index,
                 "offset": data_start,
-                "blob": wal[data_start : data_start + frame_page_size],
+                "blob": reader.read_at(data_start, frame_page_size),
             }
         )
         offset = data_start + frame_page_size

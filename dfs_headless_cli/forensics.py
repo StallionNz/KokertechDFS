@@ -18,7 +18,7 @@ from dfs.modules.forensics.artifacts import parse_forensics_directory
 from dfs.modules.forensics.carving import carve_deleted_files
 from dfs.modules.forensics.correlation import correlate_artifacts_json_blobs
 from dfs.modules.forensics.parsers import decode_protobuf_file
-from dfs.modules.forensics.recovery import MAX_INPUT_BYTES, recover_deleted_records
+from dfs.modules.forensics.recovery import recover_deleted_records
 from dfs.modules.forensics.snapshot import create_snapshot
 from dfs.modules.forensics.sqlite_analyzer import analyze_sqlite
 from dfs.modules.forensics.timeline import build_timeline_report
@@ -417,6 +417,17 @@ def correlate_cmd(
     console.print_json(json.dumps(payload))
 
 
+def _warn_if_truncated(payload: dict[str, Any]) -> None:
+    """Say the scan stopped at the budget, so a partial run is never read as whole."""
+    if not payload.get("truncated"):
+        return
+    console.print(
+        f"Scan truncated: examined {payload.get('scanned_bytes')} of "
+        f"{payload.get('size_bytes')} bytes (budget {payload.get('budget_bytes')}); "
+        "later bytes were not scanned"
+    )
+
+
 @forensics.command("recover")
 @click.argument("db_path", type=READABLE_FILE)
 @click.option(
@@ -429,20 +440,20 @@ def correlate_cmd(
 @click.option(
     "--max-bytes",
     type=click.IntRange(min=1),
-    default=MAX_INPUT_BYTES,
-    show_default=True,
-    help="Largest database read whole; a bigger file is refused, not truncated.",
+    default=None,
+    help="Scan at most this many bytes of the database; truncation is reported.",
 )
 @click.option("--output", type=click.Path(dir_okay=False, path_type=pathlib.Path))
 @click.option("--case-dir", type=click.Path(file_okay=False, exists=True, path_type=pathlib.Path))
 def recover_cmd(
     db_path: pathlib.Path,
     max_fragments: int,
-    max_bytes: int,
+    max_bytes: int | None,
     output: pathlib.Path | None,
     case_dir: pathlib.Path | None,
 ) -> None:
     payload = recover_deleted_records(db_path, max_fragments=max_fragments, max_bytes=max_bytes)
+    _warn_if_truncated(payload.get("summary", {}))
     output, derived = _resolve_forensics_output(
         output, case_dir, area="derived", filename=f"recovered_{db_path.stem}.json"
     )
@@ -459,6 +470,8 @@ def recover_cmd(
             metadata={
                 "fragment_count": len(payload.get("fragments", [])),
                 "high_confidence_count": payload.get("summary", {}).get("high_confidence_count", 0),
+                "scanned_bytes": payload.get("summary", {}).get("scanned_bytes", 0),
+                "truncated": payload.get("summary", {}).get("truncated", False),
             },
         )
         if derived:
@@ -479,9 +492,8 @@ def recover_cmd(
 @click.option(
     "--max-bytes",
     type=click.IntRange(min=1),
-    default=MAX_INPUT_BYTES,
-    show_default=True,
-    help="Largest image read whole; a bigger file is refused, not truncated.",
+    default=None,
+    help="Scan at most this many bytes of the image; truncation is reported.",
 )
 @click.option("--case-dir", type=click.Path(file_okay=False, exists=True, path_type=pathlib.Path))
 def carve_cmd(
@@ -489,7 +501,7 @@ def carve_cmd(
     output_dir: pathlib.Path,
     source: str,
     max_matches: int,
-    max_bytes: int,
+    max_bytes: int | None,
     case_dir: pathlib.Path | None,
 ) -> None:
     payload = carve_deleted_files(
@@ -499,6 +511,7 @@ def carve_cmd(
         max_matches=max_matches,
         max_bytes=max_bytes,
     )
+    _warn_if_truncated(payload)
     summary_path, derived = _resolve_forensics_output(
         output_dir / f"carve_{input_path.stem}.json",
         case_dir,
@@ -515,7 +528,12 @@ def carve_cmd(
             source_command="forensics carve",
             input_paths=input_paths,
             parent_artifact_ids=_parent_artifact_ids(case_dir, input_paths),
-            metadata={"carved_count": payload.get("carved_count", 0), "source": source.lower()},
+            metadata={
+                "carved_count": payload.get("carved_count", 0),
+                "source": source.lower(),
+                "scanned_bytes": payload.get("scanned_bytes", 0),
+                "truncated": payload.get("truncated", False),
+            },
         )
         if derived:
             console.print(str(summary_path))

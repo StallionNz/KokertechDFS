@@ -40,23 +40,35 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
-- **`forensics recover` and `forensics carve` refuse an input too large to read
-  whole, and name its size.** Both scanners called `read_bytes()` on the entire
-  file before `max_fragments` / `max_matches` applied — those cap the result,
-  not the read — so a 256 MiB input peaked at 256 MiB, 1:1, and a 4 GiB
-  `userdata` image was a 4 GiB allocation and a `MemoryError` that explained
-  nothing. The size is now checked with `stat()` against `MAX_INPUT_BYTES`
-  (1 GiB) before anything is allocated, and the same ceiling bounds the
-  `-journal` and `-wal` files read beside a database; a larger file raises
-  `ForensicsInputError` with the file, its size and the ceiling in the sentence
-  (`… is 268435456 bytes, over the 67108864-byte forensics input ceiling; raise
-  max_bytes to read it`). `--max-bytes` raises the ceiling for a deliberate
-  large run, and `forensics recover` now offers `--max-fragments`, which the
-  engine always accepted and the command never exposed. Measured: a 256 MiB
-  input refused with a 0.00 MiB peak, against the same file's 256 MiB before.
-  Pinned by `tests/unit/test_forensics_recovery.py`,
+- **`forensics recover` and `forensics carve` stream the input instead of
+  reading it whole, so memory no longer scales with the evidence.** Both
+  scanners called `read_bytes()` on the entire file before `max_fragments` /
+  `max_matches` applied — those cap the result, not the read — so a 256 MiB
+  input peaked at 256 MiB, 1:1, and a 4 GiB `userdata` image was a 4 GiB
+  allocation and a `MemoryError` that explained nothing. Both now read through
+  a bounded window (`SCAN_CHUNK_BYTES`, 8 MiB, with 64 KiB carried across a
+  boundary so a run that straddles it is still read whole): the database is
+  scanned segment by segment, its pages and WAL frames one page at a time, and a
+  matched region is copied to its carved file in 1 MiB blocks. Measured on a
+  512 MiB image with a JPEG at its last kilobyte: carved in 2.3 s at a 16 MiB
+  peak, against the 512 MiB the old read would have held; a 16/32/64/256 MiB
+  database peaks at 24.44 MiB at every size.
+
+  The ceiling that used to guard that read is gone with it, because there is no
+  longer an allocation to bound, and refusing a multi-gigabyte image was the
+  whole problem. `--max-bytes` is now a **scan budget**: the scan examines that
+  many bytes and the result says it was cut short (`summary.truncated`,
+  `scanned_bytes`, `size_bytes`, `budget_bytes` for `recover`; `truncated`,
+  `scanned_bytes`, `size_bytes`, `budget_bytes` for `carve`), so a partial scan
+  cannot read as a complete one. `recover` and `carve` print the same fact on
+  the console, the case record's artifact metadata carries it, and the journal
+  and WAL read beside a database obey the same budget, each marking itself
+  `truncated`. `forensics recover` also now offers `--max-fragments`, which the
+  engine always accepted and the command never exposed. Pinned by
+  `tests/unit/test_forensics_recovery.py`,
   `tests/unit/test_forensics_carving.py` and
-  `tests/unit/test_forensics_cli_commands.py`.
+  `tests/unit/test_forensics_cli_commands.py`, including a `tracemalloc`
+  assertion that a 4 MiB input is scanned with a 64 KiB window.
 
 - **A report node whose parent was cut by the chain cap says so.** The Evidence
   Chain draws at most 60 artifacts, and a child whose parent fell outside that

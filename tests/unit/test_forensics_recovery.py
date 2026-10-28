@@ -45,57 +45,82 @@ def _sqlite_header(page_size: int = 4096) -> bytes:
     return bytes(header)
 
 
-def test_recovery_refuses_an_input_over_the_ceiling_without_reading_it(
+def test_recovery_streams_the_database_instead_of_reading_it_whole(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The whole file was allocated before ``max_fragments`` could apply.
+    """The scanner's memory must not scale with the size of the evidence.
 
-    Measured on a 256 MiB input: a 256 MiB peak, 1:1. A 4 GiB image was a 4 GiB
-    allocation and a ``MemoryError`` that named nothing, so the size is checked
-    before the read and the refusal says what it found.
+    Measured on the ``read_bytes()`` implementation: the peak equalled the input
+    1:1 (256 MiB file, 256 MiB peak), so a multi-gigabyte database was a
+    ``MemoryError``. Reading in fixed-size segments makes the peak independent of
+    the file; a 4 MiB database is read with a 64 KiB window here.
+    """
+    import tracemalloc
+
+    from dfs.modules.forensics import recovery as recovery_mod
+
+    page_size = 4096
+    url = b"https://example.com/hit"
+    raw = bytearray(_sqlite_header(page_size) + b"\x00" * (4 * 1024 * 1024 - 100))
+    raw[page_size + 64 : page_size + 64 + len(url)] = url
+    db = tmp_path / "big.db"
+    db.write_bytes(bytes(raw))
+    monkeypatch.setattr(recovery_mod, "SCAN_CHUNK_BYTES", 64 * 1024)
+
+    tracemalloc.start()
+    try:
+        out = recovery_mod.recover_deleted_records(db, max_fragments=50)
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert url.decode() in [fragment["text"] for fragment in out["fragments"]]
+    assert peak < 1024 * 1024, f"peak {peak} bytes for a {db.stat().st_size}-byte input"
+
+
+def test_recovery_scans_only_the_budget_and_reports_truncation(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A partial scan must say it is partial, and still return what it saw.
+
+    The scanner no longer refuses a large input — it streams it — so the limit is
+    how much of the file to examine. Truncation is reported rather than silently
+    returning the fragments of page one as if they were the whole database.
     """
     from dfs.modules.forensics import recovery as recovery_mod
 
-    p = tmp_path / "big.db"
-    p.write_bytes(_sqlite_header() + b"\x00" * 4_000)
-    monkeypatch.setattr(recovery_mod, "MAX_INPUT_BYTES", 2_048)
+    page_size = 4096
+    url = b"https://example.com/late"
+    first_page = _sqlite_header(page_size) + b"\x00" * (page_size - len(_sqlite_header(page_size)))
+    second_page = bytearray(page_size)
+    second_page[300 : 300 + len(url)] = url
+    db = tmp_path / "two-pages.db"
+    db.write_bytes(first_page + bytes(second_page))
 
-    def _refuse_read(self: pathlib.Path) -> bytes:
-        raise AssertionError("the size must be checked before the file is read")
+    whole = recovery_mod.recover_deleted_records(db)
+    assert url.decode() in [fragment["text"] for fragment in whole["fragments"]]
+    assert whole["summary"]["truncated"] is False
+    assert whole["summary"]["scanned_bytes"] == page_size * 2
 
-    monkeypatch.setattr(pathlib.Path, "read_bytes", _refuse_read)
-
-    with pytest.raises(recovery_mod.ForensicsInputError) as raised:
-        recovery_mod.recover_deleted_records(p)
-
-    message = str(raised.value)
-    assert "4100 bytes" in message
-    assert "2048-byte" in message
-
-
-def test_recovery_reads_an_input_under_a_raised_ceiling(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A deliberate large run stays possible: the ceiling is a parameter."""
-    from dfs.modules.forensics import recovery as recovery_mod
-
-    p = tmp_path / "x.db"
-    p.write_bytes(_sqlite_header() + b"\x00" * 4_000)
-    monkeypatch.setattr(recovery_mod, "MAX_INPUT_BYTES", 2_048)
-
-    out = recovery_mod.recover_deleted_records(p, max_bytes=64 * 1024)
-
-    assert out["summary"]["page_size"] == 4096
-    assert out["summary"]["fragment_count"] == 0
+    partial = recovery_mod.recover_deleted_records(db, max_bytes=page_size)
+    assert partial["summary"]["truncated"] is True
+    assert partial["summary"]["scanned_bytes"] == page_size
+    assert partial["summary"]["size_bytes"] == page_size * 2, "the operator needs both numbers"
+    assert url.decode() not in [fragment["text"] for fragment in partial["fragments"]]
 
 
-def test_recovery_bounds_the_journal_it_reads_beside_the_db(tmp_path: pathlib.Path) -> None:
-    """The rollback journal and the WAL are read whole too, on the same path."""
+def test_recovery_marks_a_journal_it_only_partly_read(tmp_path: pathlib.Path) -> None:
+    """The side files obey the same budget, and each says when it was cut short."""
     from dfs.modules.forensics import recovery as recovery_mod
 
     db = tmp_path / "x.db"
     db.write_bytes(_sqlite_header())
-    (tmp_path / "x.db-journal").write_bytes(b"\x00" * 8_192)
+    late = bytearray(8_192)
+    late[6_000 : 6_000 + len(b"https://example.com/journal")] = b"https://example.com/journal"
+    (tmp_path / "x.db-journal").write_bytes(bytes(late))
 
-    with pytest.raises(recovery_mod.ForensicsInputError, match="journal"):
-        recovery_mod.recover_deleted_records(db, max_bytes=4_096)
+    out = recovery_mod.recover_deleted_records(db, max_bytes=4_096)
+
+    journals = [s for s in out["sources"] if s["source_kind"] == "rollback-journal"]
+    assert journals and journals[0]["truncated"] is True
+    assert "https://example.com/journal" not in [f["text"] for f in out["fragments"]]
