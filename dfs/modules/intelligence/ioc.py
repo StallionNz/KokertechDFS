@@ -5,6 +5,7 @@ import dataclasses
 import ipaddress
 import json
 import re
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlencode, urljoin
 
@@ -18,6 +19,12 @@ class IocMatch:
     location: str
     confidence: float = 0.0
     evidence: tuple[str, ...] = ()
+    #: When the payload said this indicator was created, in epoch seconds, or
+    #: ``None`` when it said nothing. A STIX or TAXII object carries
+    #: ``created``/``modified``; the import time is a fact about the run, not
+    #: about the indicator, so the two are kept apart here rather than merged
+    #: into one timestamp a report cannot take apart again.
+    feed_timestamp: float | None = None
 
 
 _RE_IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
@@ -191,6 +198,27 @@ def parse_stix_pattern(pattern: str, *, location: str) -> list[IocMatch]:
     return out
 
 
+def parse_feed_timestamp(value: Any) -> float | None:
+    """Return a feed's ISO-8601 timestamp as epoch seconds, or ``None``.
+
+    ``None`` rather than ``0.0`` for anything unreadable: a zero date sorts
+    before every real sighting, so an unparseable field would take the first
+    place in a list ordered by when an indicator appeared.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = f"{text[:-1]}+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.timestamp()
+
+
 def parse_stix_bundle_for_iocs(bundle: dict[str, Any], *, location: str = "stix") -> list[IocMatch]:
     objs = bundle.get("objects") if isinstance(bundle, dict) else None
     if not isinstance(objs, list):
@@ -201,15 +229,24 @@ def parse_stix_bundle_for_iocs(bundle: dict[str, Any], *, location: str = "stix"
             continue
         if o.get("type") != "indicator":
             continue
+        # The object's own clock: ``created`` is when the indicator appeared and
+        # ``modified`` the best remaining answer when it is absent.
+        observed_at = parse_feed_timestamp(o.get("created")) or parse_feed_timestamp(
+            o.get("modified")
+        )
+        found: list[IocMatch] = []
         pattern = o.get("pattern")
         if isinstance(pattern, str) and pattern:
-            out.extend(parse_stix_pattern(pattern, location=location))
+            found.extend(parse_stix_pattern(pattern, location=location))
         name = o.get("name")
         if name:
-            out.extend(detect_iocs(name, location=f"{location}.name"))
+            found.extend(detect_iocs(name, location=f"{location}.name"))
         desc = o.get("description")
         if desc:
-            out.extend(detect_iocs(desc, location=f"{location}.description"))
+            found.extend(detect_iocs(desc, location=f"{location}.description"))
+        if observed_at is not None:
+            found = [dataclasses.replace(match, feed_timestamp=observed_at) for match in found]
+        out.extend(found)
     return out
 
 

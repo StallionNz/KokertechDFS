@@ -9,7 +9,7 @@ six from the third scan (`SCAN_REPORT_Dfs_20261021.md`, §9) on 2026-10-24. The
 rank order was the execution order — the ranking is impact ÷ (effort × risk),
 and the ordering rationale is in report §8.4.
 
-**Sixty-nine tracks are active from the 2026-10-25 all-modes audit**
+**Sixty-nine tracks were scaffolded from the 2026-10-25 all-modes audit**
 (`conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md`). They carry no rank order,
 because the audit's modes are separate axes and the finding standard forbids
 reranking one axis against another; each section's own priority column is the
@@ -19,10 +19,10 @@ order within that mode.
 
 ## Active Tracks
 
-Twenty-two of the sixty-nine tracks from the 2026-10-25 all-modes audit remain
-open; the other forty-seven are archived below. Each carries `spec.md`, `plan.md`
+Nineteen of the sixty-nine tracks from the 2026-10-25 all-modes audit remain
+open; the other fifty are archived below. Each carries `spec.md`, `plan.md`
 and `metadata.json`. A plan's checkboxes are the record of what has landed, and
-a ticked box names the test that pins it. Nineteen of the twenty-two have not
+a ticked box names the test that pins it. Sixteen of the nineteen have not
 started; the other three carry a phase log saying which box remains and why —
 a release tag or CI job this repository, with no remote, cannot produce.
 Severity is the audit's, not a priority order across modes.
@@ -33,21 +33,18 @@ PyInstaller spec) and `DIFF-9`/`SPEC-3` (the changelog's test count) are still
 open, and of the third pair `REL-7` landed and is archived while `DIFF-10`
 waits for it.
 
-### diff mode — 4 open of 10
+### diff mode — 3 open of 10
 
 | Finding | Track | Type | Severity |
 |---|---|---|---|
 | DIFF-1 | [Bundle the lazy CLI groups in the engine-only spec too](./tracks/bundle_lazy_cli_groups_in_engine_spec_20261025/) | bugfix | high |
-| DIFF-5 | [Say the trail write failed instead of "Unexpected error"](./tracks/name_a_failed_audit_trail_write_20261025/) | bugfix | medium |
 | DIFF-9 | [Correct the executive-seal test count in the changelog](./tracks/correct_the_executive_seal_test_count_20261025/) | docs | low |
 | DIFF-10 | [Fail the bundle build with a named message when the engine is missing](./tracks/name_the_missing_engine_in_the_bundle_build_20261025/) | refactor | low |
 
-### repo mode — 4 open of 10
+### repo mode — 2 open of 10
 
 | Finding | Track | Type | Severity |
 |---|---|---|---|
-| REPO-7 | [Stop inventing first_seen for indicators taken from a feed snapshot](./tracks/feed_records_must_not_invent_first_seen_20261025/) | bugfix | low |
-| REPO-8 | [Report a TAXII parse failure instead of mining the broken body as text](./tracks/parse_failure_must_not_fall_back_to_text_mining_20261025/) | bugfix | low |
 | REPO-9 | [Do not promote a child whose parent fell outside the chain cap to a root](./tracks/chain_cap_must_not_promote_children_to_roots_20261025/) | bugfix | low |
 | REPO-10 | [Stop stat-ing the whole HTTP cache directory on every cache write](./tracks/cache_eviction_must_not_scan_on_every_write_20261025/) | refactor | low |
 
@@ -118,18 +115,19 @@ recorded) travel with the directory.
 
 ### Archived 2026-10-28 (2026-10-25 audit)
 
-The forty-six tracks from that audit whose plans were fully ticked, archived in one
-pass after re-reading each plan's phase log against the tree. The directory is the
-record: `plan.md` carries the red state the finding was reproduced from, the test
-that pins it, and any limitation the track chose to leave open. Four tracks from the
-same audit stay active; each needs a release tag or a CI job this repository,
-with no remote, cannot produce.
+The fifty tracks from that audit whose plans are fully ticked, archived in passes
+as each was re-read against the tree. Three of them (`DIFF-5`, `REPO-7`,
+`REPO-8`) had already landed in code while their plans still read as open, so
+their phase logs say which commit they landed in. The directory is the record:
+`plan.md` carries the red state the finding was reproduced from, the test that
+pins it, and any limitation the track chose to leave open.
 
 | Finding | Track | Type | Phases | Verification record |
 |---------|-------|------|--------|---------------------|
 | DIFF-2 | [Give a directory pull the same partial-then-publish rule](./archive/publish_directory_pulls_atomically_20261025/) | bugfix | 3 | `pull_directory` transfers into `.<name>.part` beside the destination and publishes with one `os.replace` only after adb reports success; a non-zero exit or an exception discards the partial and leaves an earlier tree alone. Pinned by `tests/unit/test_adb_tcp_extractor_paths.py::test_a_failed_directory_pull_leaves_no_partial_tree` and `test_a_completed_directory_pull_publishes_the_tree`. |
 | DIFF-3 | [Keep the private evidence copy inside the case, not the system temp directory](./archive/keep_evidence_copies_inside_the_case_20261025/) | refactor | 3 | `dfs/core/sqlite_io.py` makes the private copy under `<case>/.dfs-evidence/` and registers it with `dfs.core.cleanup.register_temp_path`, so a WAL read never writes evidence into the system temp directory. `test_a_killed_read_leaves_no_evidence_copy_in_the_temp_directory` kills a reader mid-read and asserts `%TEMP%` gains nothing; forced back to the temp form it fails on the leaked `dfs-evidence-*` name. |
 | DIFF-4 | [Do not turn an arbitrary directory into a case store when a scope is created](./archive/refuse_a_scope_outside_a_case_20261025/) | bugfix | 3 | `create_scope` now requires `CaseStore.exists(case_dir)` or an existing manifest before it writes, and raises `AuditTrailError` naming the path otherwise, so a mistyped `--case-dir` cannot become a case store; `CaseStore.open` keeps its creating behaviour for the lifecycle that owns it. Pinned by `tests/unit/test_exploit_case_audit.py`: `test_a_scope_refuses_a_directory_that_is_not_a_case`. |
+| DIFF-5 | [Say the trail write failed instead of "Unexpected error"](./archive/name_a_failed_audit_trail_write_20261025/) | bugfix | 3 | `AuditTrailError` derives from `DfsError`, so `DfsCommand.invoke`'s existing ladder turns it into a Click error carrying its own sentence — "the operation ran but its record could not be written to the case at …" — instead of the generic "Unexpected error" a bare runtime error produced. Pinned by `tests/unit/test_exploit_case_audit.py::test_the_cli_reports_a_trail_failure_by_its_message`, which asserts the message arrives and the generic text does not. |
 | DIFF-6 | [Record an operation in the case even when its scope came from another manager](./archive/record_operations_for_unknown_scopes_20261025/) | bugfix | 3 | A scope id the manager never created is resolved against the case's own event chain keyed by the case directory, and the operation is written as an `exploit.operation` event; a scope that exists nowhere raises instead of being skipped, and a dry run stays in memory. Pinned by `tests/unit/test_exploit_case_audit.py`: `test_an_unknown_scope_refuses_or_writes_the_case_it_is_given` and `test_an_unknown_scope_dry_run_stays_in_memory`. |
 | DIFF-7 | [Do not claim a deauthentication that never ran](./archive/reject_a_non_positive_capture_window_20261025/) | bugfix | 3 | `dfs_headless_cli/exploit/wifi.py` refuses a non-positive `--timeout` at the Click boundary, and `dfs/modules/exploitation/wifi/handshake.py` uses the deauthentication wording only when `deauth_sent` is true, so a window that never ran is never described as one that did. Pinned by `tests/unit/test_wifi_handshake_paths.py`: `test_deauth_capture_refuses_a_non_positive_window`. |
 | DIFF-8 | [Remove the partial when publishing fails](./archive/discard_the_partial_when_publish_fails_20261025/) | bugfix | 3 | The publish is wrapped in `try: … except BaseException: discard_partial_transfer(partial); raise`, so a failed rename removes only the `.part` path and never the destination an earlier pull wrote. Pinned by `test_a_publish_failure_removes_the_partial_tree` in `tests/unit/test_adb_tcp_extractor_paths.py`. |
@@ -139,6 +137,8 @@ with no remote, cannot produce.
 | REPO-4 | [Report a missing column instead of silently selecting NULL for it](./archive/missing_columns_must_not_be_silent_nulls_20261025/) | bugfix | 3 | Browser entries and Telegram and Signal messages carry `missing_columns`, naming the columns a fallback ladder substituted, so an unreadable payload, title or date is no longer indistinguishable from a stored NULL; every rung keeps its `ORDER BY date DESC`. Pinned by `test_a_missing_date_column_is_reported_not_presented_as_undated` in `tests/unit/test_extraction_sms.py` and the browser and messaging row tests. |
 | REPO-5 | [Report a capped SQLite analysis as truncated](./archive/sqlite_analysis_must_report_truncation_20261025/) | bugfix | 3 | `analyze_sqlite` counts `sqlite_master` separately from the capped object read and reports `truncated` and `hidden_count` in `summary`, leaving `table_count` and `object_count` as they were; 205 tables at `max_tables=200` yields `hidden_count == 5`. The CLI and the TUI panel now print `showing 200 of 205`, and the case registration metadata records both fields. Pinned by four tests in `tests/unit/test_forensics_sqlite_analyzer.py`. |
 | REPO-6 | [Stop holding the HTTP rate-limit lock while sleeping](./archive/rate_limit_must_not_hold_the_lock_across_sleep_20261025/) | bugfix | 3 | No code changed: `_rate_limit` in `dfs/core/http.py` already computed the wait under `_rate_lock` and slept after leaving the block. `tests/unit/test_core_http.py` pins both halves — `test_rate_limit_concurrent_hosts_do_not_serialise` requires two hosts to finish inside `2 x interval`, `test_rate_limit_concurrent_same_host_calls_stay_spaced` requires one host's second call to start at least `0.9 x interval` after the first. |
+| REPO-7 | [Stop inventing first_seen for indicators taken from a feed snapshot](./archive/feed_records_must_not_invent_first_seen_20261025/) | bugfix | 3 | OTX records read the indicator's `created`, then the pulse's; `parse_stix_bundle_for_iocs` attaches the STIX object's `created` (else `modified`) as `IocMatch.feed_timestamp`, and `feed_records()` in `dfs/modules/intelligence/ioc_db.py` is the single place a match becomes a record, so a feed sync and `dfs intel stix|taxii --db` date a row alike. `IocRecord.first_seen_source` records `feed`, `import` or `unknown` in a column `init_db` adds to older databases, and the upsert keeps the provenance of the timestamp it keeps. Pinned by seven tests in `tests/unit/test_ioc_db.py` and `test_intel_cli_commands.py::test_intel_stix_dates_a_db_row_by_the_bundle`. |
+| REPO-8 | [Report a TAXII parse failure instead of mining the broken body as text](./archive/parse_failure_must_not_fall_back_to_text_mining_20261025/) | bugfix | 3 | `load_stix_indicators_from_url` and `load_taxii_indicators` record a parse failure through `_record_parse_failure` and return no matches, and `_load_feed_records` raises `IntelligenceError` so the feed's sync row reads `error` rather than `updated` with zero indicators. A `raw_url` feed still mines text, because that is what it is. Pinned by `tests/unit/test_intelligence_cve_ioc_vt.py::test_ioc_stix_and_taxii_reject_unparseable_bodies`. |
 | SEC-1 | [Quote for the su -c wrapper, not only for a bare shell](./archive/quote_for_the_su_wrapper_20261025/) | bugfix | 6 | One two-level helper in `dfs/core/shell.py` (`shell_quote`, `su_shell`, `su_argv`, `su_cp_command`, `su_copy_command` with its `cat` fallback, `su_remove_command`) serves all five call sites, so `su -c` receives exactly one script argument. `tests/unit/test_sh_quote.py` (13 passed, `-k wrapper` 4) parses the built command for a path containing a double quote and `$(id)`, and scans `dfs/**/*.py` for a second quote helper, finding only `core/shell.py`. |
 | SEC-2 | [Write the snapshot key with owner-only permissions](./archive/restrict_snapshot_key_permissions_20261025/) | bugfix | 3 | `_write_private_key` opens the key with `os.O_WRONLY \| os.O_CREAT \| os.O_TRUNC \| os.O_BINARY` at mode `0o600` and writes through that descriptor, chmod'ing only to narrow a key an earlier run left wider. `tests/unit/test_forensics_snapshot.py` records the flags and mode of the open, which a final-mode check cannot distinguish, and `test_snapshot_key_is_owner_only_and_narrows_an_existing_key` pins the end-to-end behaviour. The POSIX mode assertion is skipped on Windows. |
 | SEC-3 | [Redact secret-bearing CLI options before they are logged](./archive/redact_secret_cli_params_20261025/) | bugfix | 6 | `_SECRET_PARAM_RE` in `dfs/core/cli_instrumentation.py` now covers `pin`, `passphrase` and `psk` beside the names the plan listed, and both the `cli_start` params and the crash report's `extra` use the filtered copy while the command still receives the real value. A secret that was never supplied stays `None` rather than reading `***`. `tests/unit/test_cli_instrumentation.py` (4 passed) pins the log, the formatted report and the non-secret case. |

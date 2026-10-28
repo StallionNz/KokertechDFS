@@ -1,3 +1,4 @@
+import json
 import pathlib
 import sqlite3
 import types
@@ -13,6 +14,20 @@ from dfs.modules.intelligence.ioc_db import (
     now,
     sync_ioc_feeds,
 )
+
+#: One indicator, created in February and last modified a week later. A feed's
+#: snapshot is dated by ``created``, not by when this run imported it.
+_STIX_BUNDLE = {
+    "type": "bundle",
+    "objects": [
+        {
+            "type": "indicator",
+            "created": "2024-02-01T00:00:00.000Z",
+            "modified": "2024-02-08T00:00:00.000Z",
+            "pattern": "[domain-name:value = 'evil.example']",
+        }
+    ],
+}
 
 
 def test_ioc_db_roundtrip(tmp_path: pathlib.Path) -> None:
@@ -30,7 +45,11 @@ def test_ioc_db_sync_supports_stix_and_freshness(monkeypatch, tmp_path: pathlib.
         ioc_db,
         "load_stix_indicators_from_url",
         lambda url, **_kwargs: [
-            type("M", (), {"ioc": "192.0.2.3", "kind": "ipv4", "location": url})()
+            type(
+                "M",
+                (),
+                {"ioc": "192.0.2.3", "kind": "ipv4", "location": url, "feed_timestamp": None},
+            )()
         ],
     )
 
@@ -110,6 +129,141 @@ def test_otx_records_use_the_pulse_timestamp(monkeypatch, tmp_path: pathlib.Path
 
     rows = list_iocs(db, limit=10)
     assert rows[0].first_seen == datetime(2024, 3, 1, tzinfo=UTC).timestamp()
+    assert rows[0].first_seen_source == "feed"
+
+
+def test_stix_records_use_the_indicator_timestamp(monkeypatch, tmp_path: pathlib.Path) -> None:
+    """A STIX indicator says when it was created; the import time is a different fact."""
+    from dfs.modules.intelligence import ioc as ioc_mod
+
+    db = tmp_path / "iocs.db"
+    body = json.dumps(_STIX_BUNDLE).encode("utf-8")
+    monkeypatch.setattr(ioc_mod, "http_get", lambda *_a, **_k: body)
+
+    sync_ioc_feeds(
+        db,
+        [{"name": "stix", "type": "stix_url", "url": "https://example.test/bundle.json"}],
+        force=True,
+    )
+
+    rows = list_iocs(db, limit=10)
+    assert [row.ioc for row in rows] == ["evil.example"]
+    assert rows[0].first_seen == datetime(2024, 2, 1, tzinfo=UTC).timestamp()
+    assert rows[0].first_seen_source == "feed"
+
+
+def test_taxii_records_use_the_object_timestamp(monkeypatch, tmp_path: pathlib.Path) -> None:
+    """A TAXII object carries the same STIX timestamps as a bundle."""
+    from dfs.modules.intelligence import ioc as ioc_mod
+
+    db = tmp_path / "iocs.db"
+    body = json.dumps(_STIX_BUNDLE).encode("utf-8")
+    monkeypatch.setattr(ioc_mod, "http_get_json", lambda *_a, **_k: {"collections": [{"id": "c1"}]})
+    monkeypatch.setattr(ioc_mod, "http_get", lambda *_a, **_k: body)
+
+    sync_ioc_feeds(
+        db,
+        [{"name": "taxii", "type": "taxii", "api_root_url": "https://taxii.example/api"}],
+        force=True,
+    )
+
+    rows = list_iocs(db, limit=10)
+    assert [row.ioc for row in rows] == ["evil.example"]
+    assert rows[0].first_seen == datetime(2024, 2, 1, tzinfo=UTC).timestamp()
+    assert rows[0].first_seen_source == "feed"
+
+
+def test_a_payload_without_a_timestamp_is_marked_as_the_import_time(
+    monkeypatch, tmp_path: pathlib.Path
+) -> None:
+    """No payload clock means the run's clock, and the row has to say so."""
+    from dfs.modules.intelligence import ioc as ioc_mod
+
+    db = tmp_path / "iocs.db"
+    body = json.dumps(
+        {
+            "type": "bundle",
+            "objects": [{"type": "indicator", "pattern": "[ipv4-addr:value = '192.0.2.9']"}],
+        }
+    ).encode("utf-8")
+    monkeypatch.setattr(ioc_mod, "http_get", lambda *_a, **_k: body)
+    before = now()
+
+    sync_ioc_feeds(
+        db,
+        [{"name": "stix", "type": "stix_url", "url": "https://example.test/bundle.json"}],
+        force=True,
+    )
+
+    rows = list_iocs(db, limit=10)
+    assert [row.ioc for row in rows] == ["192.0.2.9"]
+    assert rows[0].first_seen >= before
+    assert rows[0].first_seen_source == "import"
+
+
+def test_a_reimport_keeps_the_source_of_the_earlier_sighting(tmp_path: pathlib.Path) -> None:
+    """The kept timestamp keeps its provenance too, or the row lies about the clock."""
+    db = tmp_path / "iocs.db"
+    add_iocs(
+        db,
+        [
+            IocRecord(
+                ioc="evil.example",
+                kind="domain",
+                source="feed",
+                first_seen=1_700_000_000.0,
+                first_seen_source="feed",
+            )
+        ],
+    )
+    add_iocs(
+        db,
+        [
+            IocRecord(
+                ioc="evil.example",
+                kind="domain",
+                source="feed",
+                first_seen=1_700_500_000.0,
+                first_seen_source="import",
+            )
+        ],
+    )
+
+    rows = list_iocs(db, limit=10)
+
+    assert rows[0].first_seen == 1_700_000_000.0
+    assert rows[0].first_seen_source == "feed"
+
+
+def test_an_existing_database_gains_the_source_column(tmp_path: pathlib.Path) -> None:
+    """A row written before the column existed says ``unknown``, not a guessed clock."""
+    db = tmp_path / "iocs.db"
+    con = sqlite3.connect(str(db))
+    try:
+        con.execute(
+            "CREATE TABLE iocs (ioc TEXT PRIMARY KEY, kind TEXT, source TEXT, first_seen REAL)"
+        )
+        con.execute("INSERT INTO iocs VALUES ('legacy.example', 'domain', 'feed', 1700000000.0)")
+        con.commit()
+    finally:
+        con.close()
+
+    add_iocs(
+        db,
+        [
+            IocRecord(
+                ioc="new.example",
+                kind="domain",
+                source="feed",
+                first_seen=1_700_100_000.0,
+                first_seen_source="feed",
+            )
+        ],
+    )
+
+    rows = {row.ioc: row for row in list_iocs(db, limit=10)}
+    assert rows["legacy.example"].first_seen_source == "unknown"
+    assert rows["new.example"].first_seen_source == "feed"
 
 
 def test_load_feed_config_accepts_wrapper_object(tmp_path: pathlib.Path) -> None:
@@ -160,7 +314,10 @@ def test_ioc_db_sync_supports_raw_url(monkeypatch, tmp_path: pathlib.Path) -> No
     )
 
     assert result["total_added"] == 2
-    assert {row.ioc for row in list_iocs(db, limit=10)} == {"192.0.2.4", "https://example.test/x"}
+    rows = list_iocs(db, limit=10)
+    assert {row.ioc for row in rows} == {"192.0.2.4", "https://example.test/x"}
+    # A text body carries no timestamp, so the run's clock is the only one there is.
+    assert {row.first_seen_source for row in rows} == {"import"}
 
 
 def test_ioc_db_sync_supports_taxii(monkeypatch, tmp_path: pathlib.Path) -> None:
@@ -172,7 +329,7 @@ def test_ioc_db_sync_supports_taxii(monkeypatch, tmp_path: pathlib.Path) -> None
     def _taxii(api_root_url, **kwargs):
         seen["api_root_url"] = api_root_url
         seen.update(kwargs)
-        return [types.SimpleNamespace(ioc="192.0.2.5", kind="ipv4")]
+        return [types.SimpleNamespace(ioc="192.0.2.5", kind="ipv4", feed_timestamp=None)]
 
     monkeypatch.setattr(ioc_db, "load_taxii_indicators", _taxii)
 

@@ -6,17 +6,27 @@ import pathlib
 import sqlite3
 import time
 from collections.abc import Iterable
-from datetime import UTC, datetime
 from typing import Any
 
 from dfs.core.exceptions import IntelligenceError
 from dfs.core.http import http_get, http_get_json
 from dfs.core.secrets import load_secrets
 from dfs.modules.intelligence.ioc import (
+    IocMatch,
     detect_iocs,
     load_stix_indicators_from_url,
     load_taxii_indicators,
+    parse_feed_timestamp,
 )
+
+#: ``first_seen_source`` values: which clock the timestamp came from. A feed's own
+#: creation time and this run's import time are different facts, and an examiner
+#: dates an indicator by the first of them.
+FIRST_SEEN_FROM_FEED = "feed"
+FIRST_SEEN_FROM_IMPORT = "import"
+#: A row written before the column existed: the timestamp is there, the clock was
+#: never recorded, and calling it ``import`` would re-tell a story nobody wrote.
+FIRST_SEEN_SOURCE_UNKNOWN = "unknown"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -24,7 +34,11 @@ class IocRecord:
     ioc: str
     kind: str
     source: str
+    #: Epoch seconds for the sighting, dated by the feed when the payload carried
+    #: a timestamp and by this run otherwise.
     first_seen: float
+    #: ``feed``, ``import`` or ``unknown`` — see the constants above.
+    first_seen_source: str = FIRST_SEEN_FROM_IMPORT
 
 
 def init_db(path: pathlib.Path) -> None:
@@ -32,8 +46,11 @@ def init_db(path: pathlib.Path) -> None:
     con = sqlite3.connect(str(path))
     try:
         con.execute(
-            "CREATE TABLE IF NOT EXISTS iocs (ioc TEXT PRIMARY KEY, kind TEXT, source TEXT, first_seen REAL)"
+            "CREATE TABLE IF NOT EXISTS iocs (ioc TEXT PRIMARY KEY, kind TEXT, source TEXT, "
+            f"first_seen REAL, first_seen_source TEXT NOT NULL "
+            f"DEFAULT '{FIRST_SEEN_SOURCE_UNKNOWN}')"
         )
+        _add_first_seen_source_column(con)
         con.execute(
             "CREATE TABLE IF NOT EXISTS ioc_feed_sync (feed_name TEXT PRIMARY KEY, feed_type TEXT NOT NULL, last_success REAL, last_error TEXT, last_count INTEGER NOT NULL DEFAULT 0)"
         )
@@ -53,13 +70,19 @@ def add_iocs(path: pathlib.Path, records: list[IocRecord]) -> int:
             # earliest first_seen and wrote the feed's sync time in its place, so
             # the field recorded when Dfs ran rather than when the indicator was
             # first observed.
+            # The kept timestamp takes its provenance with it: a row that keeps
+            # the feed's earlier sighting must not keep saying ``import``.
             cur.execute(
-                "INSERT INTO iocs(ioc, kind, source, first_seen) VALUES (?, ?, ?, ?) "
+                "INSERT INTO iocs(ioc, kind, source, first_seen, first_seen_source) "
+                "VALUES (?, ?, ?, ?, ?) "
                 "ON CONFLICT(ioc) DO UPDATE SET "
                 "kind=excluded.kind, "
                 "source=excluded.source, "
+                "first_seen_source=CASE "
+                "WHEN excluded.first_seen < iocs.first_seen THEN excluded.first_seen_source "
+                "ELSE iocs.first_seen_source END, "
                 "first_seen=MIN(iocs.first_seen, excluded.first_seen)",
-                (r.ioc, r.kind, r.source, float(r.first_seen)),
+                (r.ioc, r.kind, r.source, float(r.first_seen), r.first_seen_source),
             )
             n += 1
         con.commit()
@@ -68,18 +91,60 @@ def add_iocs(path: pathlib.Path, records: list[IocRecord]) -> int:
         con.close()
 
 
+def _add_first_seen_source_column(con: sqlite3.Connection) -> None:
+    """Add the provenance column to a database written before it existed."""
+    columns = {row[1] for row in con.execute("PRAGMA table_info(iocs)").fetchall()}
+    if "first_seen_source" in columns:
+        return
+    con.execute(
+        "ALTER TABLE iocs ADD COLUMN first_seen_source TEXT NOT NULL "
+        f"DEFAULT '{FIRST_SEEN_SOURCE_UNKNOWN}'"
+    )
+
+
+def feed_records(matches: Iterable[IocMatch], *, source: str) -> list[IocRecord]:
+    """Date payload matches by the payload's own timestamp when it carried one.
+
+    A feed that says when its indicator was created is believed; one that says
+    nothing falls back to this run's clock, and ``first_seen_source`` records
+    which of the two the row holds.
+    """
+    out: list[IocRecord] = []
+    for match in matches:
+        observed = match.feed_timestamp
+        out.append(
+            IocRecord(
+                ioc=match.ioc,
+                kind=match.kind,
+                source=source,
+                first_seen=observed if observed is not None else now(),
+                first_seen_source=(
+                    FIRST_SEEN_FROM_FEED if observed is not None else FIRST_SEEN_FROM_IMPORT
+                ),
+            )
+        )
+    return out
+
+
 def list_iocs(path: pathlib.Path, limit: int = 200) -> list[IocRecord]:
     init_db(path)
     con = sqlite3.connect(str(path))
     try:
         cur = con.cursor()
         cur.execute(
-            "SELECT ioc, kind, source, first_seen FROM iocs ORDER BY first_seen DESC LIMIT ?",
+            "SELECT ioc, kind, source, first_seen, first_seen_source FROM iocs "
+            "ORDER BY first_seen DESC LIMIT ?",
             (limit,),
         )
         return [
-            IocRecord(ioc=ioc, kind=kind, source=source, first_seen=float(first_seen))
-            for ioc, kind, source, first_seen in cur.fetchall()
+            IocRecord(
+                ioc=ioc,
+                kind=kind,
+                source=source,
+                first_seen=float(first_seen),
+                first_seen_source=str(first_seen_source),
+            )
+            for ioc, kind, source, first_seen, first_seen_source in cur.fetchall()
         ]
     finally:
         con.close()
@@ -213,10 +278,7 @@ def _load_feed_records(
             # A body that is not a STIX bundle is a failed read. Carrying it as
             # "zero indicators" is what let a parse failure read as an empty feed.
             raise IntelligenceError(errors[0])
-        return [
-            IocRecord(ioc=item.ioc, kind=item.kind, source=source, first_seen=now())
-            for item in items
-        ]
+        return feed_records(items, source=source)
     if feed_type == "taxii":
         source = str(feed["api_root_url"])
         errors = []
@@ -233,10 +295,7 @@ def _load_feed_records(
         )
         if errors:
             raise IntelligenceError(errors[0])
-        return [
-            IocRecord(ioc=item.ioc, kind=item.kind, source=source, first_seen=now())
-            for item in items
-        ]
+        return feed_records(items, source=source)
     if feed_type == "otx":
         return _load_otx_records(feed, deadline_s=deadline_s)
     if feed_type == "raw_url":
@@ -244,6 +303,8 @@ def _load_feed_records(
         raw = http_get(
             source, timeout_s=20.0, max_attempts=4, cache_ttl_s=10 * 60, deadline_s=deadline_s
         ).decode("utf-8", errors="ignore")
+        # A text body carries no timestamp, so ``first_seen`` is this run's clock
+        # and the record says so rather than presenting it as a sighting.
         return [
             IocRecord(ioc=item.ioc, kind=item.kind, source=source, first_seen=now())
             for item in detect_iocs(raw, location=source)
@@ -272,7 +333,7 @@ def _load_otx_records(feed: dict[str, Any], *, deadline_s: float | None = None) 
             continue
         # A pulse carries when it was created and last modified; the import time
         # is a fact about this run, not about the indicator.
-        pulse_seen = _parse_feed_timestamp(pulse.get("created")) or _parse_feed_timestamp(
+        pulse_seen = parse_feed_timestamp(pulse.get("created")) or parse_feed_timestamp(
             pulse.get("modified")
         )
         for indicator in indicators:
@@ -281,25 +342,19 @@ def _load_otx_records(feed: dict[str, Any], *, deadline_s: float | None = None) 
             value = str(indicator.get("indicator") or "").strip()
             kind = str(indicator.get("type") or "unknown").strip().lower()
             if value:
-                first_seen = _parse_feed_timestamp(indicator.get("created")) or pulse_seen or now()
-                out.append(IocRecord(ioc=value, kind=kind, source=url, first_seen=first_seen))
+                observed = parse_feed_timestamp(indicator.get("created")) or pulse_seen
+                out.append(
+                    IocRecord(
+                        ioc=value,
+                        kind=kind,
+                        source=url,
+                        first_seen=observed if observed is not None else now(),
+                        first_seen_source=(
+                            FIRST_SEEN_FROM_FEED if observed is not None else FIRST_SEEN_FROM_IMPORT
+                        ),
+                    )
+                )
     return out
-
-
-def _parse_feed_timestamp(value: Any) -> float | None:
-    """Return a feed's ISO-8601 timestamp as epoch seconds, or None."""
-    if not isinstance(value, str) or not value.strip():
-        return None
-    text = value.strip()
-    if text.endswith("Z"):
-        text = f"{text[:-1]}+00:00"
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError:
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    return parsed.timestamp()
 
 
 def now() -> float:

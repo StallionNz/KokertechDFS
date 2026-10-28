@@ -79,6 +79,41 @@ completes (see `conductor/workflow.md`).
   labels refresh, the earliest sighting survives, and an earlier stamp in a new
   payload still improves the record. Pinned by `tests/unit/test_ioc_db.py`.
 
+- **A feed's own timestamp dates its indicators, and the row says which clock it
+  used.** Every loader stamped `first_seen` with the import time, so an OTX pulse
+  created three months ago was stored as seen today, and `ORDER BY first_seen
+  DESC` was an order of when Dfs ran rather than when an indicator appeared. OTX
+  records read the indicator's `created`, then the pulse's; STIX and TAXII
+  objects date their indicators from `created`, else `modified`. The stored value
+  now carries its provenance in `first_seen_source` — `feed` when the payload
+  said when, `import` when only this run's clock was available (`raw_url` text
+  feeds), `unknown` for a row written before the column existed, rather than
+  guessing — and a re-import keeps the provenance of the timestamp it keeps.
+  `dfs intel stix --db` and `dfs intel taxii --db` date a row the same way a feed
+  sync does, so one database cannot mean two things by the same column; `dfs
+  intel ioc-db-list` shows the field. Pinned by `tests/unit/test_ioc_db.py` and
+  `tests/unit/test_intel_cli_commands.py::test_intel_stix_dates_a_db_row_by_the_bundle`.
+
+- **A STIX or TAXII body that cannot be parsed is a failed feed, not
+  intelligence.** Both loaders fell back to text mining over the raw response, so
+  an HTML login page, a truncated JSON body or a bundle shape the parser rejects
+  became "imported" indicators mined out of the error text. The parse failure is
+  now recorded (`ioc_feed_parse_failed` in the log, the reason in the caller's
+  `errors` list) and no indicators are returned, so the feed's sync row reads
+  `error` instead of `updated` with a count of zero. A `raw_url` feed still mines
+  text, because a text document is what it asked for. Pinned by
+  `tests/unit/test_intelligence_cve_ioc_vt.py::test_ioc_stix_and_taxii_reject_unparseable_bodies`.
+
+- **An audit-trail write that failed after an operation ran says so.**
+  `AuditTrailError` was a `RuntimeError`, so a live handshake capture whose case
+  record could not be written reached the CLI's generic handler and printed
+  `Unexpected error while running dfs exploit wifi handshake-capture` — which
+  says neither that the action happened nor that the record did not, and invites
+  an operator to repeat a deauthentication that already ran. It now derives from
+  `DfsError`, so its own sentence reaches the terminal: "the operation ran but
+  its record could not be written to the case at …". Pinned by
+  `tests/unit/test_exploit_case_audit.py::test_the_cli_reports_a_trail_failure_by_its_message`.
+
 - **`dfs forensics sqlite` says when the table list was capped.** The analysis
   reads `sqlite_master` with a limit, so a 500-table database was printed as a
   200-table one with nothing to distinguish the missing 300 from tables that

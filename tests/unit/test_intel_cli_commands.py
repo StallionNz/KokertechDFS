@@ -20,8 +20,11 @@ def _invoke(cmd, args):
 
 @dataclasses.dataclass
 class _Indicator:
+    """Shaped like ``IocMatch``: the CLI dates a row by the field it carries."""
+
     ioc: str
     kind: str
+    feed_timestamp: float | None = None
 
 
 def test_intel_helper_functions(monkeypatch, tmp_path: pathlib.Path) -> None:
@@ -379,3 +382,30 @@ def test_intel_cli_error_branches(monkeypatch, tmp_path: pathlib.Path) -> None:
     assert payload["otx_domain_error"] == "otx boom"
     assert payload["otx_ip_error"] == "otx boom"
     assert payload["osv_error"] == "osv boom"
+
+
+def test_intel_stix_dates_a_db_row_by_the_bundle(monkeypatch, tmp_path: pathlib.Path) -> None:
+    """A row written by `intel stix --db` means what a feed sync's row means."""
+    from datetime import UTC, datetime
+
+    from dfs.modules.intelligence.ioc import IocMatch
+    from dfs.modules.intelligence.ioc_db import list_iocs
+    from dfs_headless_cli import intel as intel_cli
+
+    monkeypatch.setattr(intel_cli, "console", _console())
+    created = datetime(2024, 2, 1, tzinfo=UTC).timestamp()
+    monkeypatch.setattr(
+        intel_cli,
+        "load_stix_indicators_from_url",
+        lambda *_a, **_k: [
+            IocMatch(ioc="evil.example", kind="domain", location="bundle", feed_timestamp=created)
+        ],
+    )
+    db = tmp_path / "iocs.db"
+
+    _invoke(intel_cli.intel, ["stix", "--url", "https://example.test/bundle.json", "--db", str(db)])
+
+    rows = list_iocs(db, limit=10)
+    assert [row.ioc for row in rows] == ["evil.example"]
+    assert rows[0].first_seen == created
+    assert rows[0].first_seen_source == "feed"

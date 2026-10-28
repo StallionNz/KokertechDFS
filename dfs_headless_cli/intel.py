@@ -33,11 +33,10 @@ from dfs.modules.intelligence.ioc import (
     load_taxii_indicators,
 )
 from dfs.modules.intelligence.ioc_db import (
-    IocRecord,
     add_iocs,
+    feed_records,
     list_iocs,
     load_feed_config,
-    now,
     sync_ioc_feeds,
 )
 from dfs.modules.intelligence.otx import OtxError, indicator_reputation
@@ -350,22 +349,16 @@ def stix_cmd(
 ) -> None:
     if not url.strip().startswith("https://"):
         raise click.ClickException("Only https:// URLs are supported")
-    matches = [
-        dataclasses.asdict(m) for m in load_stix_indicators_from_url(url, deadline_s=deadline_s)
-    ]
-    if db_path:
-        recs = [
-            IocRecord(ioc=m["ioc"], kind=m["kind"], source=url, first_seen=now()) for m in matches
-        ]
+    found = load_stix_indicators_from_url(url, deadline_s=deadline_s)
+    matches = [dataclasses.asdict(m) for m in found]
     output, derived = _resolve_case_output(
         output, case_dir, filename=f"intel_stix_{_safe_name(url)}.json"
     )
     payload = stix_payload(url, matches, case_dir=case_dir, output=output)
     if db_path:
-        recs = [
-            IocRecord(ioc=m["ioc"], kind=m["kind"], source=url, first_seen=now()) for m in matches
-        ]
-        payload["added"] = add_iocs(db_path, recs)
+        # Dated by the bundle when it says when its indicators were created, so a
+        # row written here and a row written by a feed sync mean the same thing.
+        payload["added"] = add_iocs(db_path, feed_records(found, source=url))
     if output:
         write_json(output, payload)
         _register_intel_output(
@@ -411,18 +404,16 @@ def taxii_cmd(
 ) -> None:
     if not api_root_url.strip().startswith("https://"):
         raise click.ClickException("Only https:// URLs are supported")
-    matches = [
-        dataclasses.asdict(m)
-        for m in load_taxii_indicators(
-            api_root_url,
-            collection_id=collection_id,
-            added_after=added_after,
-            token=token,
-            username=username,
-            password=password,
-            deadline_s=deadline_s,
-        )
-    ]
+    found = load_taxii_indicators(
+        api_root_url,
+        collection_id=collection_id,
+        added_after=added_after,
+        token=token,
+        username=username,
+        password=password,
+        deadline_s=deadline_s,
+    )
+    matches = [dataclasses.asdict(m) for m in found]
     output, derived = _resolve_case_output(
         output, case_dir, filename=f"intel_taxii_{_safe_name(collection_id or api_root_url)}.json"
     )
@@ -438,11 +429,7 @@ def taxii_cmd(
         password=password,
     )
     if db_path:
-        recs = [
-            IocRecord(ioc=m["ioc"], kind=m["kind"], source=api_root_url, first_seen=now())
-            for m in matches
-        ]
-        payload["added"] = add_iocs(db_path, recs)
+        payload["added"] = add_iocs(db_path, feed_records(found, source=api_root_url))
     if output:
         write_json(output, payload)
         _register_intel_output(
