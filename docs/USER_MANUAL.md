@@ -511,6 +511,7 @@ Carves deleted row records from database free pages and write-ahead logs (`.wal`
 dfs --cli forensics recover "/cases/CASE-2026-001/evidence/mmssms.db" \
   --case-dir "/cases/CASE-2026-001"
 ```
+*The database, its `-journal` and its `-wal` are read whole, so a file over 1 GiB is refused with a message naming the file, its size and the ceiling rather than half-read. Raise the limit deliberately with `--max-bytes <bytes>` for a large image, and cap the returned fragments with `--max-fragments` (default 500).*
 
 #### 4. Unified Timeline Reconstruction
 Correlates timestamps across SMS, call logs, browser sessions, chat messages, and location fixes into a unified chronological event ledger:
@@ -534,6 +535,7 @@ Scans raw disk dumps or unallocated space binaries for known file headers (JPEG,
 dfs --cli forensics carve "/evidence/userdata_raw.img" \
   --output "/cases/CASE-2026-001/derived/carved_files"
 ```
+*`--max-matches` caps how many files are written (default 25) and `--max-bytes` the image size read whole (default 1 GiB); an image over that ceiling is refused with its size and the limit in the message. Carving reads the image into memory, so anything in the multi-gigabyte range needs `--max-bytes` raised and enough RAM for the whole file.*
 
 ---
 

@@ -18,7 +18,7 @@ from dfs.modules.forensics.artifacts import parse_forensics_directory
 from dfs.modules.forensics.carving import carve_deleted_files
 from dfs.modules.forensics.correlation import correlate_artifacts_json_blobs
 from dfs.modules.forensics.parsers import decode_protobuf_file
-from dfs.modules.forensics.recovery import recover_deleted_records
+from dfs.modules.forensics.recovery import MAX_INPUT_BYTES, recover_deleted_records
 from dfs.modules.forensics.snapshot import create_snapshot
 from dfs.modules.forensics.sqlite_analyzer import analyze_sqlite
 from dfs.modules.forensics.timeline import build_timeline_report
@@ -419,12 +419,30 @@ def correlate_cmd(
 
 @forensics.command("recover")
 @click.argument("db_path", type=READABLE_FILE)
+@click.option(
+    "--max-fragments",
+    type=click.IntRange(min=1),
+    default=500,
+    show_default=True,
+    help="Stop after this many unique fragments.",
+)
+@click.option(
+    "--max-bytes",
+    type=click.IntRange(min=1),
+    default=MAX_INPUT_BYTES,
+    show_default=True,
+    help="Largest database read whole; a bigger file is refused, not truncated.",
+)
 @click.option("--output", type=click.Path(dir_okay=False, path_type=pathlib.Path))
 @click.option("--case-dir", type=click.Path(file_okay=False, exists=True, path_type=pathlib.Path))
 def recover_cmd(
-    db_path: pathlib.Path, output: pathlib.Path | None, case_dir: pathlib.Path | None
+    db_path: pathlib.Path,
+    max_fragments: int,
+    max_bytes: int,
+    output: pathlib.Path | None,
+    case_dir: pathlib.Path | None,
 ) -> None:
-    payload = recover_deleted_records(db_path)
+    payload = recover_deleted_records(db_path, max_fragments=max_fragments, max_bytes=max_bytes)
     output, derived = _resolve_forensics_output(
         output, case_dir, area="derived", filename=f"recovered_{db_path.stem}.json"
     )
@@ -458,16 +476,28 @@ def recover_cmd(
     "--source", type=click.Choice(["auto", "image", "sqlite"], case_sensitive=False), default="auto"
 )
 @click.option("--max-matches", type=int, default=25, show_default=True)
+@click.option(
+    "--max-bytes",
+    type=click.IntRange(min=1),
+    default=MAX_INPUT_BYTES,
+    show_default=True,
+    help="Largest image read whole; a bigger file is refused, not truncated.",
+)
 @click.option("--case-dir", type=click.Path(file_okay=False, exists=True, path_type=pathlib.Path))
 def carve_cmd(
     input_path: pathlib.Path,
     output_dir: pathlib.Path,
     source: str,
     max_matches: int,
+    max_bytes: int,
     case_dir: pathlib.Path | None,
 ) -> None:
     payload = carve_deleted_files(
-        input_path, output_dir, source=source.lower(), max_matches=max_matches
+        input_path,
+        output_dir,
+        source=source.lower(),
+        max_matches=max_matches,
+        max_bytes=max_bytes,
     )
     summary_path, derived = _resolve_forensics_output(
         output_dir / f"carve_{input_path.stem}.json",

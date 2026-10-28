@@ -40,6 +40,24 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **`forensics recover` and `forensics carve` refuse an input too large to read
+  whole, and name its size.** Both scanners called `read_bytes()` on the entire
+  file before `max_fragments` / `max_matches` applied — those cap the result,
+  not the read — so a 256 MiB input peaked at 256 MiB, 1:1, and a 4 GiB
+  `userdata` image was a 4 GiB allocation and a `MemoryError` that explained
+  nothing. The size is now checked with `stat()` against `MAX_INPUT_BYTES`
+  (1 GiB) before anything is allocated, and the same ceiling bounds the
+  `-journal` and `-wal` files read beside a database; a larger file raises
+  `ForensicsInputError` with the file, its size and the ceiling in the sentence
+  (`… is 268435456 bytes, over the 67108864-byte forensics input ceiling; raise
+  max_bytes to read it`). `--max-bytes` raises the ceiling for a deliberate
+  large run, and `forensics recover` now offers `--max-fragments`, which the
+  engine always accepted and the command never exposed. Measured: a 256 MiB
+  input refused with a 0.00 MiB peak, against the same file's 256 MiB before.
+  Pinned by `tests/unit/test_forensics_recovery.py`,
+  `tests/unit/test_forensics_carving.py` and
+  `tests/unit/test_forensics_cli_commands.py`.
+
 - **A report node whose parent was cut by the chain cap says so.** The Evidence
   Chain draws at most 60 artifacts, and a child whose parent fell outside that
   window held a correct `is_root` of false but still rendered as a plain box with

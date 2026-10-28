@@ -5,17 +5,49 @@ import re
 from collections import Counter
 from typing import Any
 
+from dfs.core.exceptions import DfsError
+
 _RE_URL = re.compile(r"https?://[^\s\"'<>]+")
 _RE_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _RE_PHONE = re.compile(r"\+?\d[\d -]{7,}\d")
 
+#: Largest input a forensics scanner will read into memory in one piece.
+#: ``recover_deleted_records`` and ``carve_deleted_files`` used ``read_bytes()``
+#: directly, so a 256 MiB input peaked at 256 MiB, 1:1, and a 4 GiB image was a
+#: 4 GiB allocation and a ``MemoryError`` that named nothing. The ceiling is a
+#: parameter (``--max-bytes``) because a deliberate large-image run is real.
+MAX_INPUT_BYTES = 1024 * 1024 * 1024
 
-def recover_deleted_records(db_path: pathlib.Path, *, max_fragments: int = 500) -> dict[str, Any]:
-    raw = db_path.read_bytes()
+
+class ForensicsInputError(DfsError):
+    """An input file is larger than the scanner may read whole."""
+
+
+def _input_limit(max_bytes: int | None) -> int:
+    """Resolve the ceiling at call time, so a test or a caller can raise it."""
+    return MAX_INPUT_BYTES if max_bytes is None else max_bytes
+
+
+def _read_bounded(path: pathlib.Path, limit: int) -> bytes:
+    """Read *path* whole, refusing anything larger than *limit* before reading."""
+    size = path.stat().st_size
+    if size > limit:
+        raise ForensicsInputError(
+            f"{path} is {size} bytes, over the {limit}-byte forensics input ceiling; "
+            "raise max_bytes to read it"
+        )
+    return path.read_bytes()
+
+
+def recover_deleted_records(
+    db_path: pathlib.Path, *, max_fragments: int = 500, max_bytes: int | None = None
+) -> dict[str, Any]:
+    limit = _input_limit(max_bytes)
+    raw = _read_bounded(db_path, limit)
     page_size = _sqlite_page_size(raw)
     if page_size <= 0:
         return {"path": str(db_path), "error": "Not a SQLite database", "fragments": []}
-    sources = _recovery_sources(db_path, raw, page_size=page_size)
+    sources = _recovery_sources(db_path, raw, page_size=page_size, max_bytes=limit)
     fragments: list[dict[str, Any]] = []
     for source in sources:
         fragments.extend(_fragments_from_blob(source, limit=max_fragments))
@@ -58,7 +90,9 @@ def recover_deleted_records(db_path: pathlib.Path, *, max_fragments: int = 500) 
     }
 
 
-def _recovery_sources(db_path: pathlib.Path, raw: bytes, *, page_size: int) -> list[dict[str, Any]]:
+def _recovery_sources(
+    db_path: pathlib.Path, raw: bytes, *, page_size: int, max_bytes: int | None = None
+) -> list[dict[str, Any]]:
     sources: list[dict[str, Any]] = [
         {"source_kind": "main-db", "origin": str(db_path), "offset": 0, "blob": raw},
     ]
@@ -88,6 +122,7 @@ def _recovery_sources(db_path: pathlib.Path, raw: bytes, *, page_size: int) -> l
                     "blob": raw[start:end],
                 }
             )
+    limit = _input_limit(max_bytes)
     journal_path = db_path.with_name(db_path.name + "-journal")
     if journal_path.exists():
         sources.append(
@@ -95,13 +130,13 @@ def _recovery_sources(db_path: pathlib.Path, raw: bytes, *, page_size: int) -> l
                 "source_kind": "rollback-journal",
                 "origin": str(journal_path),
                 "offset": 0,
-                "blob": journal_path.read_bytes(),
+                "blob": _read_bounded(journal_path, limit),
             }
         )
     wal_path = db_path.with_name(db_path.name + "-wal")
     if wal_path.exists():
         sources.extend(
-            _wal_frames(wal_path.read_bytes(), page_size=page_size, origin=str(wal_path))
+            _wal_frames(_read_bounded(wal_path, limit), page_size=page_size, origin=str(wal_path))
         )
     return sources
 

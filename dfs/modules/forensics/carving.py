@@ -3,7 +3,12 @@ from __future__ import annotations
 import pathlib
 from typing import Any, TypedDict
 
-from dfs.modules.forensics.recovery import _recovery_sources, _sqlite_page_size
+from dfs.modules.forensics.recovery import (
+    _input_limit,
+    _read_bounded,
+    _recovery_sources,
+    _sqlite_page_size,
+)
 
 
 class _CarveSignature(TypedDict):
@@ -52,9 +57,10 @@ def carve_deleted_files(
     *,
     source: str = "auto",
     max_matches: int = 50,
+    max_bytes: int | None = None,
 ) -> dict[str, Any]:
     output_dir.mkdir(parents=True, exist_ok=True)
-    scan_sources = _scan_sources(input_path, source=source)
+    scan_sources = _scan_sources(input_path, source=source, max_bytes=max_bytes)
     carved: list[dict[str, Any]] = []
     counter = 0
     for source_entry in scan_sources:
@@ -79,13 +85,15 @@ def carve_deleted_files(
     }
 
 
-def _scan_sources(input_path: pathlib.Path, *, source: str) -> list[dict[str, Any]]:
-    raw = input_path.read_bytes()
+def _scan_sources(
+    input_path: pathlib.Path, *, source: str, max_bytes: int | None = None
+) -> list[dict[str, Any]]:
+    raw = _read_bounded(input_path, _input_limit(max_bytes))
     if source == "image":
         return [{"source_kind": "raw-image", "origin": str(input_path), "offset": 0, "blob": raw}]
     if source == "sqlite" or (source == "auto" and raw.startswith(b"SQLite format 3\x00")):
         page_size = _sqlite_page_size(raw)
-        return _recovery_sources(input_path, raw, page_size=page_size)
+        return _recovery_sources(input_path, raw, page_size=page_size, max_bytes=max_bytes)
     return [{"source_kind": "raw-image", "origin": str(input_path), "offset": 0, "blob": raw}]
 
 

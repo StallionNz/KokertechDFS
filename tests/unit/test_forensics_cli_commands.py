@@ -41,6 +41,75 @@ class _ParsedReport:
     summary: dict[str, int]
 
 
+def test_recover_refuses_an_input_over_the_ceiling_and_names_the_size(
+    monkeypatch, tmp_path: pathlib.Path
+) -> None:
+    """The ceiling is a failure the operator can read, not an empty result."""
+    from dfs.modules.forensics import recovery as recovery_mod
+    from dfs_headless_cli import forensics as forensics_cli
+
+    big = tmp_path / "big.db"
+    big.write_bytes(b"SQLite format 3\x00" + b"\x00" * 4_000)
+    monkeypatch.setattr(
+        forensics_cli, "recover_deleted_records", recovery_mod.recover_deleted_records
+    )
+
+    result = CliRunner().invoke(forensics_cli.recover_cmd, [str(big), "--max-bytes", "2048"])
+
+    assert result.exit_code == 1
+    # ``DfsError`` reaches the operator as its own sentence, not "Unexpected error".
+    assert "4016 bytes" in result.output
+    assert "2048-byte" in result.output
+
+
+def test_recover_passes_the_ceiling_and_fragment_cap_through(
+    monkeypatch, tmp_path: pathlib.Path
+) -> None:
+    """Both limits reach the engine; the fragment cap was unreachable before."""
+    from dfs_headless_cli import forensics as forensics_cli
+
+    seen: dict[str, object] = {}
+
+    def fake(path, **kwargs):
+        seen.update(kwargs)
+        return {"fragments": [], "summary": {}}
+
+    monkeypatch.setattr(forensics_cli, "recover_deleted_records", fake)
+    monkeypatch.setattr(forensics_cli, "console", _console())
+    db = tmp_path / "x.db"
+    db.write_bytes(b"db")
+
+    _invoke(
+        forensics_cli.recover_cmd,
+        [str(db), "--max-fragments", "12", "--max-bytes", "4096"],
+    )
+
+    assert seen == {"max_fragments": 12, "max_bytes": 4096}
+
+
+def test_carve_passes_the_ceiling_through(monkeypatch, tmp_path: pathlib.Path) -> None:
+    """The raw-image ceiling is settable from the command that reads the image."""
+    from dfs_headless_cli import forensics as forensics_cli
+
+    seen: dict[str, object] = {}
+
+    def fake(input_path, output_dir, **kwargs):
+        seen.update(kwargs)
+        return {"carved_count": 0, "input": str(input_path), "output_dir": str(output_dir)}
+
+    monkeypatch.setattr(forensics_cli, "carve_deleted_files", fake)
+    monkeypatch.setattr(forensics_cli, "console", _console())
+    image = tmp_path / "image.bin"
+    image.write_bytes(b"img")
+
+    _invoke(
+        forensics_cli.carve_cmd,
+        [str(image), "--output-dir", str(tmp_path / "carved"), "--max-bytes", "4096"],
+    )
+
+    assert seen["max_bytes"] == 4096
+
+
 def test_forensics_helper_functions(monkeypatch, tmp_path: pathlib.Path) -> None:
     from dfs_headless_cli import forensics as forensics_cli
 
@@ -174,7 +243,10 @@ def test_forensics_cli_output_branches(monkeypatch, tmp_path: pathlib.Path) -> N
     monkeypatch.setattr(
         forensics_cli,
         "recover_deleted_records",
-        lambda _path: {"fragments": [{"text": "x"}], "summary": {"high_confidence_count": 1}},
+        lambda _path, **_k: {
+            "fragments": [{"text": "x"}],
+            "summary": {"high_confidence_count": 1},
+        },
     )
     monkeypatch.setattr(
         forensics_cli,
