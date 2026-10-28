@@ -28,6 +28,16 @@ completes (see `conductor/workflow.md`).
   Pinned by `tests/unit/test_bundle_version_gate.py`, which covers all three
   outcomes plus a `1.3.0` bundle whose engine reports `1.2.9`.
 
+- **The packaging job compares the wheel's installed `--version` with
+  `pyproject.toml`.** It installed `dist/dfs-*.whl` in a throwaway venv, ran
+  `dfs --version` and printed the line without comparing it, so a wheel left in
+  `dist/` from an earlier version passed the same way the stale bundle did.
+  `scripts/check_bundle_version.py --exe <venv>/bin/dfs` now reads
+  `[project].version` and requires both numbers the line carries to match it,
+  exiting 2 when the console script is absent or prints something that is not a
+  version line. Pinned by `tests/unit/test_bundle_version_gate.py`, including
+  the wiring assertion that the step no longer prints the line and calls nothing.
+
 ## [1.3.0] - 2026-10-28
 
 ### Fixed

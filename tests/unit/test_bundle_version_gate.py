@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import importlib.util
 import pathlib
+import re
 import sys
 import tomllib
 import types
@@ -198,3 +199,43 @@ def test_parse_accepts_the_shipped_line_with_its_trailing_newline() -> None:
     gate = _load_gate()
 
     assert gate.parse_version_line(MATCHING + "\r\n") == ("1.3.0", "1.3.0")
+
+
+def test_the_installed_console_script_is_checked_like_a_bundle(exe: pathlib.Path) -> None:
+    """`--exe` runs the same comparison on a script the wheel installed."""
+    gate = _load_gate()
+
+    assert gate.main(["--exe", str(exe)], EXPECTED, _runner(MATCHING)) == gate.PASS
+
+
+def test_an_installed_script_reporting_another_version_fails(
+    exe: pathlib.Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    "A wheel left in dist/ from an earlier version installs a console script that says so."
+    gate = _load_gate()
+
+    exit_code = gate.main(
+        ["--exe", str(exe)], EXPECTED, _runner("KokertechDFS v1.2.0 (engine dfs v1.2.0)")
+    )
+
+    assert exit_code == gate.FAILED
+    assert "installed cli version" in capsys.readouterr().err
+
+
+def test_an_absent_console_script_is_a_setup_failure_not_a_pass(
+    tmp_path: pathlib.Path,
+) -> None:
+    gate = _load_gate()
+
+    exit_code = gate.main(["--exe", str(tmp_path / "bin" / "dfs")], EXPECTED, _runner(MATCHING))
+
+    assert exit_code == gate.SETUP_FAILED
+
+
+def test_the_wheel_smoke_step_compares_the_installed_version() -> None:
+    """Printing the line was the bundle gate's old bug on the wheel's entry point."""
+    workflow = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+
+    # The command is wrapped over two lines with a shell continuation.
+    assert re.search(r"check_bundle_version\.py\s*\\?\s*--exe", workflow) is not None
+    assert '"$RUNNER_TEMP/wheel-smoke/bin/dfs" --version' not in workflow

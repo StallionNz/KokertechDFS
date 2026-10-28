@@ -27,6 +27,14 @@ carries with `[project].version`. A bundle frozen before the version bump answer
 `--version` perfectly well — one reporting 1.2.0 once sat in `dist/` beside a
 1.3.0 wheel — so answering is not the test; agreeing with `pyproject.toml` is.
 
+The wheel gets the same treatment, one artifact earlier: the `packaging` job
+installs `dist/dfs-*.whl` into a throwaway venv and runs
+`scripts/check_bundle_version.py --exe <venv>/bin/dfs`, which compares the
+console script it just installed. A wheel left in `dist/` from a previous
+version installs cleanly and answers `--version`; it is now a failed gate rather
+than a log line. `--exe` exits 2 when the script is missing or its output is not
+a version line, so "could not measure" is not a pass here either.
+
 ## Building an artifact by hand
 
 CI builds what gets published; building one locally is for checking a packaging

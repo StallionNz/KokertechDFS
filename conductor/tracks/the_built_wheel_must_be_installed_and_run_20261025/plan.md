@@ -48,3 +48,13 @@ been done: it needs the runner.
 Updated 2026-10-26: the YAML parses (`yaml.safe_load`) and the packaging/footprint
 tests pass locally. The step itself has still never run — `python-packages` was
 not broken on purpose, and no wheel was built or installed here.
+
+Updated 2026-10-28: the step's `dfs --version` printed the installed line and
+compared it with nothing — the same defect the bundle gate now rejects, where a
+1.2.0 artifact answers `--version` while a 1.3.0 wheel ships beside it. It now runs
+`scripts/check_bundle_version.py --exe "$RUNNER_TEMP/wheel-smoke/bin/dfs"`, which
+requires both numbers on the line to equal `[project].version` and exits 2 when
+the script is absent or its output is not a version line, so a wheel left in
+`dist/` from a previous version fails instead of logging. Pinned by
+`tests/unit/test_bundle_version_gate.py`. The deliberate-break box above is still
+open: it needs a runner.

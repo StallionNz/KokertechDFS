@@ -303,8 +303,15 @@ jobs:
           set -euo pipefail
           uv venv "$RUNNER_TEMP/wheel-smoke"
           uv pip install --python "$RUNNER_TEMP/wheel-smoke/bin/python" dist/dfs-*.whl
+          # Answering `--version` was all this proved, and the line it printed was
+          # compared with nothing: a wheel left in `dist/` from an earlier version
+          # installs a console script that says so, exactly like the bundle that
+          # passed while telling the log it was 1.2.0. The gate reads
+          # `[project].version` and requires both numbers on the line to match it,
+          # exiting 2 when it cannot measure the script at all.
+          uv run python scripts/check_bundle_version.py \
+            --exe "$RUNNER_TEMP/wheel-smoke/bin/dfs"
           cd "$RUNNER_TEMP"
-          "$RUNNER_TEMP/wheel-smoke/bin/dfs" --version
           "$RUNNER_TEMP/wheel-smoke/bin/dfs" case init \
             --case-id WHEEL-SMOKE --examiner CI --title "Wheel smoke" \
             --output "$RUNNER_TEMP/wheel-smoke-case"

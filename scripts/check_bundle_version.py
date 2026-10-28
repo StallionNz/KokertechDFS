@@ -1,4 +1,4 @@
-"""Refuse a frozen bundle whose ``--version`` disagrees with ``pyproject.toml``.
+"""Refuse a shipped executable whose ``--version`` disagrees with ``pyproject.toml``.
 
 The bundle job ran `dist/<bundle>/dfs.exe --version` and checked only that it
 exited 0, then printed what it said. On 2026-10-28 a bundle reporting
@@ -8,6 +8,12 @@ looked at it passed, and the largest artifact a user downloads was the one thing
 nothing compared against the release number. A stale bundle is worse than a
 missing one because it looks like a build.
 
+The wheel's console script printed the same line to the packaging job's log and
+nothing compared it either, so a wheel left in `dist/` from an earlier version
+installed cleanly, answered `--version`, and passed. ``--exe`` runs the same
+comparison on a named executable, which is how that step gates the entry point
+it just installed.
+
 The comparison is to `[project].version`, the number `dfs/core/version.py` syncs
 into `dfs.__version__` and the Rust crates. A frozen bundle bakes
 `dfs.__version__` in at build time, so a mismatch means the tree was frozen before
@@ -16,7 +22,7 @@ the bump — or that `dist/` still holds a previous release.
 Three outcomes, deliberately distinct:
 
 * ``ok`` — both the product and the engine version equal pyproject.
-* ``mismatch`` — the bundle answers and names another version. Exit 1.
+* ``mismatch`` — the executable answers and names another version. Exit 1.
 * ``unchecked`` — the executable is absent, will not start, exits non-zero or
   prints something that is not a version line. Exit 2: the gate could not measure
   it, which is not a pass.
@@ -25,6 +31,7 @@ Usage::
 
     python scripts/check_bundle_version.py            # checks dist/
     python scripts/check_bundle_version.py path/to/dist
+    python scripts/check_bundle_version.py --exe .venv/bin/dfs
 """
 
 from __future__ import annotations
@@ -100,7 +107,7 @@ def check_executable(
 ) -> Result:
     """Run ``exe --version`` and compare it with *expected*."""
     if not exe.is_file():
-        return Result(exe, UNCHECKED, f"{exe} was not built")
+        return Result(exe, UNCHECKED, f"{exe} does not exist (not built, or not installed)")
 
     try:
         completed = runner(
@@ -163,21 +170,49 @@ def main(
         type=pathlib.Path,
         help="distribution directory holding the built bundles (default: dist/)",
     )
+    parser.add_argument(
+        "--exe",
+        action="append",
+        default=[],
+        type=pathlib.Path,
+        metavar="PATH",
+        help=(
+            "check this executable instead of dist/ (repeatable), e.g. the console "
+            "script a freshly built wheel installed"
+        ),
+    )
     args = parser.parse_args(argv)
 
     want = expected if expected is not None else expected_version()
-    results = check_dist(args.dist, want, runner)
+    if args.exe:
+        results = [check_executable(path, want, runner) for path in args.exe]
+        label = "installed cli version"
+        remedy = (
+            "A console script reporting another version was installed from a wheel "
+            "built from another tree; rebuild with `uv build` and install "
+            "`dist/dfs-*.whl` before shipping."
+        )
+        not_measured = "Install the wheel first (`uv pip install dist/dfs-*.whl`)."
+    else:
+        results = check_dist(args.dist, want, runner)
+        label = "bundle version"
+        remedy = (
+            "A bundle frozen from another tree is a release that ships the wrong "
+            "code; rebuild it with `python -m PyInstaller "
+            "packaging/kokertechdfs.spec` before shipping."
+        )
+        not_measured = (
+            "Build both bundles first (`packaging/kokertechdfs.spec` and `packaging/dfs.spec`)."
+        )
 
     for result in results:
-        print(f"bundle version: {result.detail}")
+        print(f"{label}: {result.detail}")
 
     mismatched = [result for result in results if result.status == MISMATCH]
     if mismatched:
         print(
-            f"bundle version: {len(mismatched)} of {len(results)} bundle(s) disagree "
-            f"with pyproject.toml v{want}. A bundle frozen from another tree is a "
-            "release that ships the wrong code; rebuild it with "
-            "`python -m PyInstaller packaging/kokertechdfs.spec` before shipping.",
+            f"{label}: {len(mismatched)} of {len(results)} executable(s) disagree "
+            f"with pyproject.toml v{want}. {remedy}",
             file=sys.stderr,
         )
         return FAILED
@@ -185,14 +220,13 @@ def main(
     unchecked = [result for result in results if result.status == UNCHECKED]
     if unchecked:
         print(
-            f"bundle version: {len(unchecked)} of {len(results)} executable(s) could not "
-            "be compared, so this is not a pass. Build both bundles first "
-            "(`packaging/kokertechdfs.spec` and `packaging/dfs.spec`).",
+            f"{label}: {len(unchecked)} of {len(results)} executable(s) could not "
+            f"be compared, so this is not a pass. {not_measured}",
             file=sys.stderr,
         )
         return SETUP_FAILED
 
-    print(f"bundle version: {len(results)} executable(s) report v{want}, matching pyproject.toml")
+    print(f"{label}: {len(results)} executable(s) report v{want}, matching pyproject.toml")
     return PASS
 
 
