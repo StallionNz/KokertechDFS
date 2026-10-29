@@ -382,6 +382,9 @@ def test_cli_forensics_and_network(monkeypatch, tmp_path: pathlib.Path) -> None:
         #: Mirrors ``SqliteAnalysis.summary``; the CLI reads the truncation
         #: marker from it, so a double without it is not the production shape.
         summary: dict[str, object] = dataclasses.field(default_factory=dict)
+        #: Mirrors ``SqliteAnalysis.pragma``, which the CLI reads for the header's
+        #: journal version.
+        pragma: dict[str, object] = dataclasses.field(default_factory=dict)
 
     @dataclasses.dataclass
     class _ParsedReport:
