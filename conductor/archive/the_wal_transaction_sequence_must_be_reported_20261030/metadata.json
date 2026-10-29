@@ -1,0 +1,9 @@
+{
+  "track_id": "the_wal_transaction_sequence_must_be_reported_20261030",
+  "type": "feature",
+  "status": "archived",
+  "created_at": "2026-10-30T00:00:00Z",
+  "updated_at": "2026-10-30T00:00:00Z",
+  "description": "Recovery listed WAL frames but not the transactions they belong to, so CFTT SFT-08's sequencing assertion was not met; commit markers are now grouped into ordered frame ranges.",
+  "notes": "SFT-08 in the CFTT SQLite self-run report. The verdict stays partially met: a WAL frame carries no timestamp, so timelining is not attempted and no time is invented."
+}

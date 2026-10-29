@@ -513,27 +513,52 @@ def test_sft07_the_table_name_is_not_reported(tmp_path: pathlib.Path) -> None:
     )
 
 
-def test_sft08_wal_frames_are_sequenced_but_not_as_transactions(
-    tmp_path: pathlib.Path,
-) -> None:
-    """SFT-08 (AO-08) is partial: frame order is reported, transactions are not.
+def test_sft08_the_wal_transaction_sequence_is_reported(tmp_path: pathlib.Path) -> None:
+    """SFT-08 (AO-08) sequencing: the transactions, in order, with their ranges.
 
-    The payload lists every `-wal` frame with its index and page number, in file
-    order, which is what "sequence of transactions" would be built from. CFTT
-    asks for the transactions themselves, and no commit boundary or salt is
-    reported, so the case is recorded as partially met rather than met.
+    A WAL frame that ends a transaction carries the database size in pages after
+    the commit in bytes 4-8 of its header; every other frame carries zero. The
+    payload groups the frames on that marker, so the report is a sequence of
+    transactions rather than a list of pages — which is what CFTT asks for.
+
+    The case stays *partially* met: frames carry no timestamps, so the timeline
+    half cannot be produced from the log at all, and nothing here pretends to.
     """
     with _sft03_fixture(tmp_path, journal_mode="WAL") as db:
         payload = _recover(db)
 
     frames = [source for source in payload["sources"] if source["source_kind"] == "wal-frame"]
+    transactions = payload["wal_transactions"]
     indexes = [frame["frame_index"] for frame in frames]
 
-    assert frames and indexes == sorted(indexes)
-    assert indexes == list(range(len(frames))), "frame indexes are not contiguous"
+    assert frames and indexes == list(range(len(frames))), "frame indexes are not contiguous"
     assert payload["page_analysis"]["wal_present"] is True
-    assert not any("commit" in key for frame in frames for key in frame), (
-        "a commit marker appeared; update the verdict for SFT-08"
+    assert transactions, "the frames were not grouped into transactions"
+
+    # The transactions tile the frames, in file order, with no frame in two.
+    covered = [
+        index
+        for transaction in transactions
+        for index in range(transaction["first_frame"], transaction["last_frame"] + 1)
+    ]
+    assert covered == list(range(len(frames)))
+    assert [transaction["index"] for transaction in transactions] == list(range(len(transactions)))
+
+    # A commit marker is the last frame of a committed transaction, and nowhere
+    # else. The fixture makes three: the table creation, the 10,000 inserts and
+    # the delete/modify pair, so a lost boundary would show here as a count.
+    commits = [frame["frame_index"] for frame in frames if frame["commit"]]
+    committed_last_frames = [
+        transaction["last_frame"] for transaction in transactions if transaction["committed"]
+    ]
+    assert commits == committed_last_frames
+    assert len(commits) == 3, "the fixture writes three commits; the log says otherwise"
+    assert all(frame["db_pages_after_commit"] > 0 for frame in frames if frame["commit"])
+    assert all(frame["db_pages_after_commit"] == 0 for frame in frames if not frame["commit"])
+    assert payload["summary"]["wal_transaction_count"] == len(transactions)
+    assert payload["summary"]["wal_committed_transaction_count"] == len(commits)
+    assert all("timestamp" not in transaction for transaction in transactions), (
+        "a timestamp appeared in the WAL sequence; the case may now be met"
     )
 
 

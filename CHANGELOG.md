@@ -57,6 +57,26 @@ completes (see `conductor/workflow.md`).
 
 ### Added
 
+- **A WAL's transactions are reported in order, each with its frame range.**
+  CFTT SFT-08 asks a tool for "the sequence of transactions"; the recovery
+  payload listed frames, so a reader had to know that bytes 4–8 of a frame
+  header carry the database size after a commit before it could tell where one
+  transaction ended and the next began. Frames now carry `commit` and
+  `db_pages_after_commit`, the payload carries `wal_transactions` (index, frame
+  range, byte range, page range, pages committed, and `committed` — false for a
+  tail the log never finished), the summary carries `wal_transaction_count` and
+  `wal_committed_transaction_count`, and `dfs forensics recover` prints
+  `WAL: 3 transactions (3 committed): frames 0-1, frames 2-114, frames 115-120`.
+  The generated SFT-03 action reports its creation, insert and delete/modify
+  commits; NIST's `sft-03-WAL` file reports one transaction over frames 0–15
+  ending at database size 43 pages. SFT-08 stays **partially** met: a WAL frame
+  records no time, so the sequence is reported and the timeline is not
+  attempted, and the report's section says why. Pinned by
+  `tests/unit/test_forensics_recovery.py::test_the_wal_transactions_are_reported_with_their_frame_ranges`,
+  `tests/unit/test_forensics_cli_commands.py::test_recover_reports_the_wal_transaction_sequence`
+  and
+  `tests/conformance/test_cftt_sqlite_recovery.py::test_sft08_the_wal_transaction_sequence_is_reported`.
+
 - **The CFTT cases also run against NIST's own `cfreds` SQLite data sets, and
   the report records where the tool fails them.** The first self-run used
   generated fixtures because NIST's data sets were not downloaded; they are

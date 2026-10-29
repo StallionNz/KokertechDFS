@@ -167,11 +167,28 @@ def test_a_scan_that_ends_exactly_at_the_cap_is_not_capped(tmp_path: pathlib.Pat
     assert summary["fragment_cap_reached"] is False
 
 
+def _wal_bytes(
+    frames: list[tuple[int, int]], *, page_size: int = 4096, page_text: bytes | None = None
+) -> bytes:
+    """A WAL whose frames are ``(page_number, db_pages_after_commit)`` pairs.
+
+    A frame whose second value is non-zero is a commit: bytes 4-8 of a frame
+    header carry the database size in pages after that commit, and SQLite writes
+    zero there for a frame that does not end a transaction.
+    """
+    out = bytearray(b"\x00" * 32)
+    for index, (page_number, db_pages) in enumerate(frames):
+        page = bytearray(page_size)
+        if index == 0 and page_text:
+            page[300 : 300 + len(page_text)] = page_text
+        out += page_number.to_bytes(4, "big") + db_pages.to_bytes(4, "big") + b"\x00" * 16
+        out += bytes(page)
+    return bytes(out)
+
+
 def _wal_with_one_frame(page_body: bytes, page_size: int = 4096) -> bytes:
     """A 32-byte WAL header and one frame whose page carries *page_body*."""
-    page = bytearray(page_size)
-    page[300 : 300 + len(page_body)] = page_body
-    return b"\x00" * 32 + (1).to_bytes(4, "big") + b"\x00" * 20 + bytes(page)
+    return _wal_bytes([(1, 0)], page_size=page_size, page_text=page_body)
 
 
 def test_the_summary_counts_the_sidecars_the_scan_read(tmp_path: pathlib.Path) -> None:
@@ -218,6 +235,73 @@ def test_a_budget_cut_in_a_sidecar_truncates_the_totals(tmp_path: pathlib.Path) 
     assert summary["scanned_bytes"] == 8_192
     assert summary["truncated"] is True
     assert summary["budget_bytes"] == 4096
+
+
+def _wal_frames(payload: dict) -> list[dict]:
+    return [source for source in payload["sources"] if source["source_kind"] == "wal-frame"]
+
+
+def test_the_wal_transactions_are_reported_with_their_frame_ranges(
+    tmp_path: pathlib.Path,
+) -> None:
+    """CFTT SFT-08 (AO-08) asks for the sequence of transactions, not the frames.
+
+    A WAL frame header says whether the frame ends a transaction: bytes 4-8 carry
+    the database size in pages after the commit, and are zero for a frame in the
+    middle of one. Grouping on that marker turns the frame list into the
+    transactions CFTT asks for, and a tail of frames with no commit marker is a
+    transaction that never committed — reported as such, not folded into the last
+    one.
+    """
+    db = tmp_path / "x.db"
+    db.write_bytes(_sqlite_header())
+    (tmp_path / "x.db-wal").write_bytes(
+        _wal_bytes([(1, 0), (2, 0), (3, 3), (1, 0), (4, 4), (1, 0), (2, 0)])
+    )
+
+    payload = recover_deleted_records(db, max_fragments=10)
+    page_size = 4096
+    frame_bytes = 24 + page_size
+
+    assert [
+        (frame["commit"], frame["db_pages_after_commit"]) for frame in _wal_frames(payload)
+    ] == [
+        (False, 0),
+        (False, 0),
+        (True, 3),
+        (False, 0),
+        (True, 4),
+        (False, 0),
+        (False, 0),
+    ]
+
+    transactions = payload["wal_transactions"]
+    assert [
+        (txn["index"], txn["first_frame"], txn["last_frame"], txn["frame_count"], txn["committed"])
+        for txn in transactions
+    ] == [(0, 0, 2, 3, True), (1, 3, 4, 2, True), (2, 5, 6, 2, False)]
+    assert [txn["db_pages_after_commit"] for txn in transactions] == [3, 4, 0]
+    # A transaction's range is its frame data: from the first frame's page to the
+    # end of the last frame's page, with each 24-byte frame header between them.
+    first_data = 32 + 24
+    assert transactions[0]["start_offset"] == first_data
+    assert transactions[0]["end_offset"] == first_data + 2 * frame_bytes + page_size
+    assert transactions[1]["start_offset"] == first_data + 3 * frame_bytes
+    assert transactions[-1]["end_offset"] == first_data + 6 * frame_bytes + page_size
+    assert payload["summary"]["wal_transaction_count"] == 3
+    assert payload["summary"]["wal_committed_transaction_count"] == 2
+
+
+def test_a_database_without_a_wal_reports_no_transactions(tmp_path: pathlib.Path) -> None:
+    """The key is present and empty, so a reader never has to guess absence."""
+    db = tmp_path / "plain.db"
+    db.write_bytes(_sqlite_header())
+
+    payload = recover_deleted_records(db, max_fragments=10)
+
+    assert payload["wal_transactions"] == []
+    assert payload["summary"]["wal_transaction_count"] == 0
+    assert payload["summary"]["wal_committed_transaction_count"] == 0
 
 
 def test_recovery_marks_a_journal_it_only_partly_read(tmp_path: pathlib.Path) -> None:

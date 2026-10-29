@@ -83,7 +83,7 @@ words would misstate what the tool does.
 | SFT-05 | SQLite schema data reporting (optional) | **as expected** | AO-01, AO-02, AO-03 met |
 | SFT-06 | Recovered row metadata (optional) | **NA** | AO-04, AO-05 not provided (<a href="#g-3">G-3</a>) |
 | SFT-07 | SQLite recovered data information (optional) | **partially as expected** | AO-06 met; AO-07 not (<a href="#g-4">G-4</a>) |
-| SFT-08 | Journal sequencing / WAL timelining (optional) | **partially as expected** | AO-08 partial: frame order reported, transactions not (<a href="#sft-08">§3</a>) |
+| SFT-08 | Journal sequencing / WAL timelining (optional) | **partially as expected** | AO-08: the transaction sequence is reported from commit markers; the timeline cannot be — a WAL frame carries no timestamp (<a href="#sft-08">§3</a>) |
 
 Every verdict in that table is on the generated fixtures. On NIST's own files
 (section 5) SFT-01 and SFT-05 hold, and **SFT-03 does not**: the rows NIST
@@ -222,14 +222,36 @@ offset.
 **AO-07 not met.** No fragment names the table it came from. See
 <a href="#g-4">G-4</a>.
 
+<a id="sft-08"></a>
 ### SFT-08 — journal sequencing / WAL timelining (AO-08)
 
-Partial. The payload lists every `-wal` frame with `frame_index`, page number and
-data offset, in file order and with contiguous indexes, which is the sequence a
-transaction timeline would be built from. What CFTT asks for is the sequence of
-*transactions*; commit boundaries and WAL salts are not reported, and frames are
-read without filtering on commit order. The case is therefore recorded as
-partially met and is not claimed as timelining.
+**Sequencing met; timelining not attempted, because the evidence cannot supply
+it.**
+
+AO-08 asks for "the sequence of transactions". A WAL frame header says whether
+the frame ends one: bytes 4–8 carry the database size in pages *after* the
+commit and are zero for a frame in the middle of a transaction. The payload now
+groups the frames on that marker and reports each transaction's frame range, byte
+range, page range and the database size it committed, with a trailing group
+marked uncommitted when the log ends without one:
+
+| Evidence | Transactions | Frame ranges | Database pages after each commit |
+|---|---|---|---|
+| Generated SFT-03 WAL action | 3 | 0–1, 2–114, 115–120 | 2, 113, 114 |
+| NIST `sft-03-WAL_android.sqlite` | 1 | 0–15 | 43 |
+
+The generated action's three are the table creation, the 10,000 inserts and the
+delete/modify pair, in the order the actions ran, which is the sequence CFTT
+asks for. `dfs forensics recover` prints it as `WAL: 3 transactions (3
+committed): frames 0-1, frames 2-114, frames 115-120`.
+
+The timeline half is not met and no reader should read this as met. A frame
+header carries a page number, the database size, two salts and two checksums —
+no time, and SQLite never records when a transaction committed. A timestamp can
+only come from outside the log (an artifact time, a file-system time, a
+correlated event), which is a different claim from "the WAL says when". The case
+is therefore recorded as **partially as expected**: the sequence is reported,
+the time is not available from this log.
 
 ### CA-01 and CA-02 — the evidence was not changed
 

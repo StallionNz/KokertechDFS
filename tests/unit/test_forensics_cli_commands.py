@@ -98,6 +98,51 @@ def test_recover_reports_a_truncated_scan_instead_of_refusing(
     assert summary["budget_bytes"] == 2048
 
 
+def _wal_frames(frames: list[tuple[int, int]], page_size: int = 4096) -> bytes:
+    """WAL bytes whose frames are ``(page_number, db_pages_after_commit)``."""
+    out = bytearray(b"\x00" * 32)
+    for page_number, db_pages in frames:
+        out += page_number.to_bytes(4, "big") + db_pages.to_bytes(4, "big") + b"\x00" * 16
+        out += b"\x00" * page_size
+    return bytes(out)
+
+
+def test_recover_reports_the_wal_transaction_sequence(monkeypatch, tmp_path: pathlib.Path) -> None:
+    """CFTT SFT-08 asks for the sequence of transactions; the console says it."""
+    from dfs_headless_cli import forensics as forensics_cli
+
+    db = _database_with_url_pages(tmp_path / "wal.db", 2)
+    wal = tmp_path / "wal.db-wal"
+    wal.write_bytes(_wal_frames([(1, 0), (2, 2), (1, 0), (3, 3), (1, 0)]))
+    printed: list[str] = []
+    monkeypatch.setattr(forensics_cli, "console", _capturing_console(printed))
+
+    result = CliRunner().invoke(forensics_cli.forensics, ["recover", str(db)])
+
+    assert result.exit_code == 0, result.output
+    line = next(line for line in printed if line.startswith("WAL:"))
+    assert "WAL: 3 transactions" in line
+    assert "2 committed" in line
+    assert "frames 0-1" in line
+    assert "frames 2-3" in line
+    assert "frame 4 never committed" in line
+
+
+def test_recover_says_nothing_about_a_wal_that_is_not_there(
+    monkeypatch, tmp_path: pathlib.Path
+) -> None:
+    from dfs_headless_cli import forensics as forensics_cli
+
+    db = _database_with_url_pages(tmp_path / "nowal.db", 2)
+    printed: list[str] = []
+    monkeypatch.setattr(forensics_cli, "console", _capturing_console(printed))
+
+    result = CliRunner().invoke(forensics_cli.forensics, ["recover", str(db)])
+
+    assert result.exit_code == 0, result.output
+    assert not [line for line in printed if line.startswith("WAL:")]
+
+
 def test_recover_passes_the_budget_and_fragment_cap_through(
     monkeypatch, tmp_path: pathlib.Path
 ) -> None:

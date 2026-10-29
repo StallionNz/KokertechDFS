@@ -572,6 +572,37 @@ def _warn_if_fragment_capped(payload: dict[str, Any]) -> None:
     )
 
 
+def _describe_wal_sequence(payload: dict[str, Any]) -> str | None:
+    """The WAL's transactions in order, with the frame range of each.
+
+    CFTT SFT-08 asks a tool to report the *sequence of transactions*, and a
+    frame list is not that: the frames of one commit are indistinguishable from
+    the next without the commit marker. The ranges below are that marker grouped;
+    a trailing range marked "never committed" is frames past the last commit,
+    which is work the log never finished writing.
+    """
+    transactions = payload.get("wal_transactions") or []
+    if not transactions:
+        return None
+    committed = [transaction for transaction in transactions if transaction.get("committed")]
+    uncommitted = [transaction for transaction in transactions if not transaction.get("committed")]
+    spans = [_frame_span(transaction) for transaction in committed[:5]]
+    if len(committed) > 5:
+        spans.append(f"{len(committed) - 5} more committed")
+    count = "transaction" if len(transactions) == 1 else "transactions"
+    text = f"WAL: {len(transactions)} {count} ({len(committed)} committed)"
+    if spans:
+        text += ": " + ", ".join(spans)
+    for transaction in uncommitted[:5]:
+        text += f"; {_frame_span(transaction)} never committed"
+    return text
+
+
+def _frame_span(transaction: dict[str, Any]) -> str:
+    first, last = transaction["first_frame"], transaction["last_frame"]
+    return f"frame {first}" if first == last else f"frames {first}-{last}"
+
+
 @forensics.command("recover")
 @click.argument("db_path", type=READABLE_FILE)
 @click.option(
@@ -599,6 +630,9 @@ def recover_cmd(
     payload = recover_deleted_records(db_path, max_fragments=max_fragments, max_bytes=max_bytes)
     _warn_if_truncated(payload.get("summary", {}))
     _warn_if_fragment_capped(payload.get("summary", {}))
+    wal_sequence = _describe_wal_sequence(payload)
+    if wal_sequence:
+        console.print(wal_sequence)
     output, derived = _resolve_forensics_output(
         output, case_dir, area="derived", filename=f"recovered_{db_path.stem}.json"
     )
@@ -620,6 +654,10 @@ def recover_cmd(
                 "max_fragments": payload.get("summary", {}).get("max_fragments"),
                 "fragment_cap_reached": payload.get("summary", {}).get(
                     "fragment_cap_reached", False
+                ),
+                "wal_transaction_count": payload.get("summary", {}).get("wal_transaction_count", 0),
+                "wal_committed_transaction_count": payload.get("summary", {}).get(
+                    "wal_committed_transaction_count", 0
                 ),
             },
         )

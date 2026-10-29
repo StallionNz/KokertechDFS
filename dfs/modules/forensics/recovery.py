@@ -154,6 +154,10 @@ def recover_deleted_records(
             "wal_present": any(entry.get("source_kind") == "wal-frame" for entry in sources),
         }
         size_bytes, scanned_bytes, truncated = _evidence_totals(db_path, budget=max_bytes)
+        wal_transactions = _wal_transactions(
+            [source for source in sources if source.get("source_kind") == "wal-frame"],
+            page_size=page_size,
+        )
         summary = {
             "fragment_count": len(unique),
             "max_fragments": max_fragments,
@@ -163,6 +167,10 @@ def recover_deleted_records(
                 1 for fragment in unique if fragment.get("confidence") == "high"
             ),
             "source_counts": dict(sorted(source_counts.items())),
+            "wal_transaction_count": len(wal_transactions),
+            "wal_committed_transaction_count": sum(
+                1 for transaction in wal_transactions if transaction["committed"]
+            ),
             "size_bytes": size_bytes,
             "scanned_bytes": scanned_bytes,
             "truncated": truncated,
@@ -172,6 +180,7 @@ def recover_deleted_records(
         "path": str(db_path),
         "summary": summary,
         "page_analysis": page_analysis,
+        "wal_transactions": wal_transactions,
         "sources": [_public_source(source) for source in sources],
         "fragments": unique,
     }
@@ -405,6 +414,41 @@ def _overflow_candidates(reader: _InputReader, *, page_size: int) -> list[int]:
     return out
 
 
+def _wal_transactions(frames: list[dict[str, Any]], *, page_size: int) -> list[dict[str, Any]]:
+    """Group WAL frames into the transactions CFTT's AO-08 asks to be sequenced.
+
+    A transaction is the run of frames ending at a commit frame; frames after the
+    last commit belong to a transaction that never committed, and are reported as
+    a final group with ``committed: false`` rather than folded into its
+    predecessor. ``committed`` is therefore an observation about the evidence, not
+    an assumption that the log ended cleanly.
+    """
+    transactions: list[dict[str, Any]] = []
+    start = 0
+    while start < len(frames):
+        end = start
+        while not frames[end].get("commit") and end + 1 < len(frames):
+            end += 1
+        group = frames[start : end + 1]
+        committed = bool(group[-1].get("commit"))
+        transactions.append(
+            {
+                "index": len(transactions),
+                "first_frame": int(group[0].get("frame_index") or 0),
+                "last_frame": int(group[-1].get("frame_index") or 0),
+                "frame_count": len(group),
+                "first_page": group[0].get("page_number"),
+                "last_page": group[-1].get("page_number"),
+                "start_offset": int(group[0].get("offset") or 0),
+                "end_offset": int(group[-1].get("offset") or 0) + page_size,
+                "db_pages_after_commit": int(group[-1].get("db_pages_after_commit") or 0),
+                "committed": committed,
+            }
+        )
+        start = end + 1
+    return transactions
+
+
 def _wal_frames(reader: _InputReader, *, page_size: int, origin: str) -> list[dict[str, Any]]:
     if reader.limit < 32:
         return []
@@ -416,14 +460,22 @@ def _wal_frames(reader: _InputReader, *, page_size: int, origin: str) -> list[di
     offset = 32
     frame_index = 0
     while offset + 24 + frame_page_size <= reader.limit:
+        frame_header = reader.read_at(offset, 24)
         data_start = offset + 24
+        # Bytes 4-8 of the frame header are the database size in pages *after* the
+        # commit this frame completes, and are zero for a frame in the middle of a
+        # transaction. That byte is the only commit marker a WAL carries: the
+        # frames have no timestamps, which is why a WAL timeline cannot be built.
+        db_pages_after_commit = int.from_bytes(frame_header[4:8], "big")
         out.append(
             {
                 "source_kind": "wal-frame",
                 "origin": origin,
-                "page_number": int.from_bytes(reader.read_at(offset, 4), "big"),
+                "page_number": int.from_bytes(frame_header[0:4], "big"),
                 "frame_index": frame_index,
                 "offset": data_start,
+                "db_pages_after_commit": db_pages_after_commit,
+                "commit": db_pages_after_commit > 0,
                 "blob": reader.read_at(data_start, frame_page_size),
             }
         )
