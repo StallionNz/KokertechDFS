@@ -60,6 +60,20 @@ completes (see `conductor/workflow.md`).
   evidence for gaps G-3 and G-4, and the report's section 5 states it as
   not-as-expected rather than repeating the generated-fixture pass.
 
+- **The 100 rows NIST deletes are still in its evidence, which places SFT-03's
+  failure in the reader rather than the data set.** "Recovered none of them"
+  reads the same as "they are not there", so
+  `tests/conformance/test_cftt_cfreds_datasets.py` now decodes `invoice_items`
+  at page level (`_sqlite_cell_probe.py`) and finds all 100 deleted
+  `InvoiceLineId`s in both variations: in the WAL files they are still *live
+  cells* of the database file, because the delete exists only in the `-wal`,
+  and in the PERSIST files they sit in the `-journal`'s 14 pre-image page
+  records, whose header SQLite zeroed after the commit. The engine recovers
+  none of them because it reads printable runs and an all-numeric table has
+  none; the rows themselves were never lost. Report §5.4.1 records the
+  measurement, and NIST's WAL section lists id 2144 twice and 2145 never — the
+  PERSIST list is the one the suite transcribes.
+
 - **The CFTT Federated Testing SQLite data recovery cases run in the suite, and
   the first self-run report is in the tree.** NIST's SQLite module states eight
   test cases and thirteen core plus eight optional assertions; nothing here had

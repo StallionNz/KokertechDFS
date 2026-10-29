@@ -409,6 +409,43 @@ the scan extracts printable runs. The 545 and 551 fragments are the live text of
 the neighbouring tables — album and track names, customer emails and phone
 numbers — not deleted data.
 
+Note that 2,140 is what the analyzer reports, not what the file holds: it opens
+the database through SQLite, which applies the `-wal`, so it sees the
+post-delete table. The bytes in the file are a different question, and the next
+section answers it.
+
+#### 5.4.1 The rows are there — a page-level read
+
+A throwaway b-tree reader (`tests/conformance/_sqlite_cell_probe.py`, used by
+`test_sft03_nists_deleted_rows_are_still_in_the_evidence`) decodes
+`invoice_items` cells out of the page images and finds **all 100 deleted
+`InvoiceLineId`s in both variations**:
+
+| Variation | Where the deleted rows are | Cells found |
+|---|---|---|
+| `sft-03-WAL` (android, ios) | The database file itself. The delete lives only in the 16 `-wal` frames (65,952 bytes, one commit); the 43-page file was never rewritten, so it still carries the pre-delete leaves and **all 2,240 rows are live cells**. | 100 of 100, all in `main-db` |
+| `SFT-03_PERSIST` (android, ios) | The `-journal`. The 40-page main file is post-delete (2,140 live rows); SQLite zeroed the journal's 28-byte header after the commit, but its 14 page records (`4 + 4,096 + 4` bytes each) still carry pre-images holding all 2,240 rows. | 100 of 100, all in `journal` |
+
+The records come out whole rather than as fragments: `InvoiceLineId 43` decodes to
+`[43, 242, 0.99, 1]` — invoice, track, unit price, quantity — with the rest of
+its row intact. Nothing was overwritten and nothing needs carving.
+
+That fixes what this verdict means. The tool's failure is not that NIST's data
+set is unrecoverable, and not that the sidecars were skipped: it is that the
+recovery engine reads printable runs. In an all-numeric table there are none, so
+it reports 0 of 100 where a row parser would report 100 of 100. The sentence
+stands — SFT-03 is not met on NIST's data — but its cause is <a href="#g-3">G-3</a>
+and <a href="#g-4">G-4</a> alone, and the size of the gap is now measured
+rather than assumed.
+
+One documentation defect found on the way: the WAL section of
+`recovery/SQLiteDocumentation.rtf` lists `2144` twice and `2145` not at all. The
+PERSIST section's list is the one that matches the files — its 100 ids are
+exactly the 100 rows absent from the main database — so that is the list the
+suite transcribes. It is the same class of defect as the page counts and the
+short digests already noted in §6, and worth mentioning to `cftt@nist.gov`
+alongside this report.
+
 So the case's indicator — "data reports deleted, and modified row data as
 specified in each test action" — is **met on the generated fixtures and not met
 here**. The generated fixtures are text-heavy on purpose; NIST's table is the
@@ -437,13 +474,14 @@ the first `photo` sample is hex starting `ffd8ff`, a JPEG, and
 
 - It is three folders of one suite, at one version, on one platform. It says
   nothing about iOS devices or the rest of the tool.
-- It used the data as NIST shipped it and did not reconstruct the actions, so it
-  cannot say whether the shipped `-wal` still holds every deleted frame. It can
-  say both sidecars were read whole: 65,952 bytes of `-wal` and 57,968 bytes of
-  `-journal`, with `truncated: false`.
-- It adds no case that the generated suite does not already state, and it does
-  not replace that suite: §3's 100-of-100 counts are checkable because the rows
-  were planted, and this section's counts are not.
+- It used the data as NIST shipped it and did not reconstruct the actions. Both
+  sidecars were read whole — 65,952 bytes of `-wal`, 57,968 bytes of `-journal`,
+  `truncated: false` — and §5.4.1 says where the deleted rows are, but the
+  sequence that produced them is not rebuilt.
+- §5.4.1 reads the 100 rows with a test-only parser, not with the engine. That
+  is enough to place the gap; it is not a measurement of a recovery feature,
+  because there is no such feature yet. §3's 100-of-100 counts remain the ones
+  the tool itself produces.
 
 ## 6. What this report is worth, and what it is not
 

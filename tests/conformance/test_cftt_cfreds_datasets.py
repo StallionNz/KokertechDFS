@@ -25,6 +25,10 @@ content scan can find text. NIST's recovery data set deletes rows from
 `invoice_items`, whose columns are all numeric — so the same scan recovers none
 of them. That difference is the point of running against the real data, and
 `test_sft03_nists_deleted_rows_are_not_recovered` pins it rather than hiding it.
+Its complement, `test_sft03_nists_deleted_rows_are_still_in_the_evidence`, reads
+the same rows out of the page images, so the two together say "present in the
+evidence, invisible to the scanner" instead of leaving "not recovered" open to
+being read as "not there".
 """
 
 from __future__ import annotations
@@ -33,6 +37,9 @@ import os
 import pathlib
 
 import pytest
+
+# The page-level reader beside this file; pytest puts this directory on the path.
+from _sqlite_cell_probe import rows_present
 
 from dfs.modules.forensics.recovery import recover_deleted_records
 from dfs.modules.forensics.sqlite_analyzer import analyze_sqlite
@@ -74,6 +81,22 @@ RECOVERY_VARIATIONS = ("sft-03-WAL", "SFT-03_PERSIST")
 #: Chinook's `invoice_items` holds 2240 rows; NIST deletes 100 of them, and
 #: modifies `Quantity` on another 100.
 INVOICE_ITEMS_AFTER_DELETION = 2140
+
+#: Transcribed from `recovery/SQLiteDocumentation.rtf`, `SFT-03-PERSIST`.
+#: The WAL section of the same document lists these ids too, except that it
+#: writes 2144 twice and never 2145 — the one documented id of the 100 that
+#: would drop out. This set is the one that matches the file: the rows absent
+#: from the main database are exactly these.
+_DOCUMENTED_DELETION = (
+    "253;1285;1154;1413;515;1794;1947;367;1693;274;855;1510;1451;1092;545;"
+    "2188;1783;1590;131;1396;2144;1781;1098;201;263;981;2003;1727;922;347;"
+    "2227;1274;365;329;521;772;2145;1374;1457;1253;366;1538;1390;615;1219;"
+    "1653;1256;340;1982;1356;1943;1708;1532;1468;817;833;959;167;97;1902;"
+    "1097;697;830;1927;381;136;2136;2239;2084;1585;1883;43;738;1410;525;"
+    "1810;1591;598;2025;631;357;828;172;1864;1732;717;197;1131;1710;2115;"
+    "1283;1225;963;1609;1076;1099;1201;1717;1546;961"
+)
+DELETED_INVOICE_LINE_IDS = frozenset(map(int, _DOCUMENTED_DELETION.split(";")))
 
 
 def _dataset_path(folder: str, name: str) -> pathlib.Path:
@@ -126,7 +149,8 @@ def test_sft03_nists_deleted_rows_are_not_recovered(variation: str, platform: st
     Every column in that table is an integer or a real, so there is no printable
     run for a content scan to recover: the `-wal` frames and the `-journal` are
     listed and scanned, and produce nothing, and the payload is the live text of
-    the other tables. A page/cell parser would recover the rows; this engine is
+    the other tables. A page/cell parser recovers all 100 of them
+    (`test_sft03_nists_deleted_rows_are_still_in_the_evidence`); this engine is
     not one (gaps G-3 and G-4).
 
     The test therefore pins the limitation: if a fragment ever comes from the
@@ -149,6 +173,44 @@ def test_sft03_nists_deleted_rows_are_not_recovered(variation: str, platform: st
         "a fragment came from the sidecar; update the report's SFT-03 verdict on NIST data"
     )
     assert summary["fragment_cap_reached"] is False
+
+
+@pytest.mark.parametrize("platform", ["android", "ios"])
+@pytest.mark.parametrize("variation", RECOVERY_VARIATIONS)
+def test_sft03_nists_deleted_rows_are_still_in_the_evidence(variation: str, platform: str) -> None:
+    """The complement of the test above: the 100 rows are there, as cells.
+
+    Nothing is wrong with NIST's data. Decoding `invoice_items` from the page
+    images says where the deleted rows went, and the answer differs by journal
+    mode:
+
+    * `SFT-03_PERSIST` — the database file is post-delete (2140 live rows) and
+      the `-journal` holds full page images taken before the commit, so all
+      2240 rows are in the journal and the 100 deleted ones among them.
+    * `sft-03-WAL` — the delete lives only in the `-wal`, and a `-wal` is not
+      part of the database image a reader scans, so the file still holds all
+      2240 rows including the 100 "deleted" ones.
+
+    Either way the rows never left the evidence. What SFT-03 measures is the
+    reader: a content scan sees no printable run in integer columns, so it
+    reports none of them. That is G-3 and G-4, not a data set limitation, and
+    it is why this test and the one above must both pass.
+    """
+    path = _dataset_path("recovery", f"{variation}_{platform}.sqlite")
+    found = rows_present(path, DELETED_INVOICE_LINE_IDS)
+
+    assert set(found) == {"main-db", "journal"}
+    if "WAL" in variation:
+        assert found["main-db"] == DELETED_INVOICE_LINE_IDS, (
+            "a deleted row is missing from the WAL variation's database file"
+        )
+        assert found["journal"] == set(), "a WAL variation grew a rollback journal"
+    else:
+        assert found["journal"] == DELETED_INVOICE_LINE_IDS, (
+            "the journal's pre-image pages do not carry every deleted row"
+        )
+        assert found["main-db"] == set(), "a deleted row is still a live cell"
+    assert len(found["main-db"] | found["journal"]) == len(DELETED_INVOICE_LINE_IDS)
 
 
 @pytest.mark.parametrize("platform", ["android", "ios"])
