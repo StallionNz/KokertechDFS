@@ -8,6 +8,10 @@ report is as-of that moment, not now. A moved line number or a fixed finding is
 expected, and the citation guard does not check this directory for the same
 reason `conductor/archive/` is exempt.
 
+One report here is not a tree pass: `AUDIT_SKILL_project-xray_20261030.md` audits
+`project-xray-deep-scan-triscale-audit` rather than `Dfs`, and is named
+`AUDIT_SKILL_<skill>_<date>.md` to keep it out of the `AUDIT_Dfs_<MODE>` series.
+
 A "review everything" pass writes three files: one for the modes whose artifact
 is normally inline (`diff`, `spec`, `perf`, `ui`, `release`, in the `ALLMODES`
 file), one for `repo` and one for `security`.
@@ -19,6 +23,7 @@ file), one for `repo` and one for `security`.
 | `AUDIT_Dfs_REPO_20261024-2.md` · `AUDIT_Dfs_SECURITY_20261024-2.md` · `AUDIT_Dfs_ALLMODES_20261024-2.md` | `3a7bad2` | 6 repo findings (3 medium, 3 low) and 2 security (1 medium, 1 low) — 4 distinct defects — release gate `BLOCK`; all six fixed, see below |
 | `AUDIT_Dfs_REPO_20261024-3.md` · `AUDIT_Dfs_SECURITY_20261024-3.md` · `AUDIT_Dfs_ALLMODES_20261024-3.md` | `0d1e7d1` | 5 repo findings (1 high, 2 medium, 2 low) and 2 security, which are the same two root causes seen from the integrity and audit-trail sides — release gate `BLOCK`; superseded by the 2026-10-25 pass |
 | `AUDIT_Dfs_ALLMODES_20261025.md` | `b63f255` | **current**: all seven modes in one file — 69 findings (5 high, 37 medium, 23 low, 2 info; 67 confirmed plus 2 needs-validation), release gate `ship with conditions`; every finding has a track under `conductor/tracks/*_20261025/` |
+| `AUDIT_SKILL_project-xray_20261030.md` | `.agents/skills/project-xray-deep-scan-triscale-audit/` (local only) at `3b3d4eb` | **not a tree pass**: an audit of the x-ray skill itself — 15 findings on its scanner and report validator, 4 proven by running them (the prose/code split never fires, duplicate detection hashes a 2 MB prefix, the walk ignores `.gitignore`, the validator approves an empty report); repair plan in P0–P2, nothing implemented yet |
 
 ## State of the 2026-10-25 pass (current)
 
