@@ -11,7 +11,7 @@ lists each data set with its folder URL. The three relevant ones are
 
 * `SQLite Databases (Header and Table info)` — **header/**
 * `SQLite Data Recovery (deleted and modified records)` — **recovery/**
-* `SQLite Database containing BLOB data` — **blob/** (196 MiB, one file)
+* `SQLite Database containing BLOB data` — **blob/** (two files, 196 MiB each)
 
 Each folder carries `SQLiteDocumentation.rtf`; the expectations below are
 transcribed from it, not inferred from the tool. The data is deliberately not in
