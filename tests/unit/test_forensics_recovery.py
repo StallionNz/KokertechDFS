@@ -167,6 +167,59 @@ def test_a_scan_that_ends_exactly_at_the_cap_is_not_capped(tmp_path: pathlib.Pat
     assert summary["fragment_cap_reached"] is False
 
 
+def _wal_with_one_frame(page_body: bytes, page_size: int = 4096) -> bytes:
+    """A 32-byte WAL header and one frame whose page carries *page_body*."""
+    page = bytearray(page_size)
+    page[300 : 300 + len(page_body)] = page_body
+    return b"\x00" * 32 + (1).to_bytes(4, "big") + b"\x00" * 20 + bytes(page)
+
+
+def test_the_summary_counts_the_sidecars_the_scan_read(tmp_path: pathlib.Path) -> None:
+    """`size_bytes` and `scanned_bytes` describe the evidence, not one file.
+
+    On CFTT's WAL action the summary said 4,096 bytes while the `-wal` held every
+    recovered value, so `scanned_bytes` understated what had been read by two
+    orders of magnitude — a reader taking it for "how much evidence was read" was
+    wrong. Both figures now cover the database and each sidecar the scan opened.
+    """
+    db = tmp_path / "x.db"
+    db.write_bytes(_sqlite_header())
+    journal_body = b"\x00" * 512 + b"https://example.com/journal"
+    journal = tmp_path / "x.db-journal"
+    journal.write_bytes(journal_body.ljust(4096, b"\x00"))
+    wal = tmp_path / "x.db-wal"
+    wal.write_bytes(_wal_with_one_frame(b"https://example.com/wal"))
+
+    out = recover_deleted_records(db, max_fragments=50)
+    summary = out["summary"]
+
+    assert summary["size_bytes"] == sum(path.stat().st_size for path in (db, journal, wal))
+    assert summary["scanned_bytes"] == summary["size_bytes"]
+    assert summary["truncated"] is False
+    texts = [fragment["text"] for fragment in out["fragments"]]
+    assert "https://example.com/wal" in texts, "the `-wal` was not read; the total proves nothing"
+    assert "https://example.com/journal" in texts
+
+
+def test_a_budget_cut_in_a_sidecar_truncates_the_totals(tmp_path: pathlib.Path) -> None:
+    """A side file cut at the budget makes the run partial, and the totals say so.
+
+    The budget applies to each evidence file, so the honest total is the sum of
+    what each one was allowed to give: cutting the `-journal` in half must not
+    leave `size_bytes` equal to `scanned_bytes` with `truncated: false`.
+    """
+    db = tmp_path / "x.db"
+    db.write_bytes(_sqlite_header() + b"\x00" * (8192 - len(_sqlite_header())))
+    (tmp_path / "x.db-journal").write_bytes(b"\x00" * 8192)
+
+    summary = recover_deleted_records(db, max_bytes=4096)["summary"]
+
+    assert summary["size_bytes"] == 16_384
+    assert summary["scanned_bytes"] == 8_192
+    assert summary["truncated"] is True
+    assert summary["budget_bytes"] == 4096
+
+
 def test_recovery_marks_a_journal_it_only_partly_read(tmp_path: pathlib.Path) -> None:
     """The side files obey the same budget, and each says when it was cut short."""
     from dfs.modules.forensics import recovery as recovery_mod

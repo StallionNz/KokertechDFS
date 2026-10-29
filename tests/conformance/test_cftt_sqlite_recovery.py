@@ -557,13 +557,26 @@ def test_a_fragment_cap_says_it_was_reached(tmp_path: pathlib.Path) -> None:
 
 
 def test_the_scan_budget_is_reported_as_truncation(tmp_path: pathlib.Path) -> None:
-    """The budget that *is* reported, because a partial scan must not read as a full one."""
+    """The budget that *is* reported, because a partial scan must not read as a full one.
+
+    The totals cover every file the scan opens — the database and the `-journal`
+    or `-wal` beside it — so a budget that cuts the sidecar counts as a partial
+    run too. The expectation is summed from the files rather than hard-coded, so
+    the test cannot agree with a summary that counted only one of them.
+    """
     with _sft03_fixture(tmp_path, journal_mode="PERSIST") as db:
         payload = _recover(db, max_bytes=64 * 1024)
 
     summary = payload["summary"]
+    evidence = [
+        path
+        for path in (db, pathlib.Path(str(db) + "-journal"), pathlib.Path(str(db) + "-wal"))
+        if path.exists()
+    ]
+    assert len(evidence) > 1, "the fixture shipped no sidecar; nothing would be tested here"
     assert summary["truncated"] is True
-    assert summary["scanned_bytes"] == 64 * 1024
+    assert summary["size_bytes"] == sum(path.stat().st_size for path in evidence)
+    assert summary["scanned_bytes"] == sum(min(64 * 1024, path.stat().st_size) for path in evidence)
     assert summary["scanned_bytes"] < summary["size_bytes"]
     assert summary["budget_bytes"] == 64 * 1024
 

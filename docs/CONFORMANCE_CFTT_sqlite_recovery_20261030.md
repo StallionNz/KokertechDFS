@@ -297,12 +297,25 @@ and recovers none of the 100 deleted rows.
 Same root cause as G-3: the table a cell belongs to is only knowable from the
 b-tree structure that a content scan does not walk.
 
-A fifth observation, not a verdict: the recovery summary's `size_bytes` and
-`scanned_bytes` describe the **main database file only**. In the WAL action they
-read 4,096 bytes while 498,552 bytes of `-wal` were read and produced every
-recovered value; `source_counts` shows the frames, but the size fields do not
-include them. A reader taking `scanned_bytes` for "how much evidence was read"
-would be wrong by two orders of magnitude.
+**A fifth observation, closed the same day — the recovery totals counted one
+file.** The recovery summary's `size_bytes` and `scanned_bytes` described the
+**main database file only**. In the generated SFT-03 WAL action they read 4,096
+bytes while 498,552 bytes of `-wal` produced every recovered value;
+`source_counts` showed the frames, but the size fields did not include them, so a
+reader taking `scanned_bytes` for "how much evidence was read" was wrong by two
+orders of magnitude.
+
+Both totals now sum over every file the scan opens — the database and each
+sidecar present — and `truncated` is true when **any** of them was cut at
+`--max-bytes`, so a cut sidecar cannot leave `scanned_bytes` equal to
+`size_bytes` with `truncated: false`. The same generated action now reads
+502,648 of 502,648 bytes (4,096 + 498,552); NIST's `sft-03-WAL` file reads
+242,080 of 242,080 (176,128 + 65,952). Pinned by
+`tests/unit/test_forensics_recovery.py::test_the_summary_counts_the_sidecars_the_scan_read`,
+`::test_a_budget_cut_in_a_sidecar_truncates_the_totals` and
+`tests/conformance/test_cftt_sqlite_recovery.py::test_the_scan_budget_is_reported_as_truncation`,
+which sums the expectation from the files so it cannot agree with a summary
+that counted one of them.
 
 ---
 
@@ -404,7 +417,8 @@ for a content scan to recover, and the tool recovers none of the 200 rows.
 
 The sidecars are not ignored: the payload lists 16 `wal-frame` sources for the
 WAL files and one `rollback-journal` for the PERSIST files, and `scanned_bytes`
-covers each database in full (`truncated: false`). They hold numeric cells, and
+covers each file in full — 242,080 bytes for the WAL files, 176,128 of database
+and 65,952 of `-wal` — with `truncated: false`. They hold numeric cells, and
 the scan extracts printable runs. The 545 and 551 fragments are the live text of
 the neighbouring tables — album and track names, customer emails and phone
 numbers — not deleted data.

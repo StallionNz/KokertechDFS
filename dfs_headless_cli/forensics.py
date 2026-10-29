@@ -585,7 +585,7 @@ def _warn_if_fragment_capped(payload: dict[str, Any]) -> None:
     "--max-bytes",
     type=click.IntRange(min=1),
     default=None,
-    help="Scan at most this many bytes of the database; truncation is reported.",
+    help="Scan at most this many bytes of each evidence file; truncation is reported.",
 )
 @click.option("--output", type=click.Path(dir_okay=False, path_type=pathlib.Path))
 @click.option("--case-dir", type=click.Path(file_okay=False, exists=True, path_type=pathlib.Path))

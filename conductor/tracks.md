@@ -109,16 +109,19 @@ recorded) travel with the directory.
 ### Archived 2026-10-30 (CFTT SQLite self-run)
 
 The two report-level gaps from
-`docs/CONFORMANCE_CFTT_sqlite_recovery_20261030.md`. The tool did the work in
-both cases and the payload did not say so, so each closed with a test that pins
-the sentence a reader sees, not only the value. The run's other two gaps — G-3
-(a recovered value is not a row) and G-4 (no fragment names its table) — need a
-page/cell parser rather than a flag and stay as limitations in the report.
+`docs/CONFORMANCE_CFTT_sqlite_recovery_20261030.md`, and the fifth observation in
+its section 4, which turned out to be the same class of defect. The tool did the
+work in every case and the payload did not say so, so each closed with a test
+that pins the sentence a reader sees, not only the value. The run's other two
+gaps — G-3 (a recovered value is not a row) and G-4 (no fragment names its
+table) — need a page/cell parser rather than a flag and stay as limitations in
+the report.
 
 | Finding | Track | Type | Phases | Verification record |
 |---|---|---|---|---|
 | G-1 | [Report the SQLite header's journal version, not the opened copy's](./archive/report_the_header_journal_version_20261030/) | bugfix | 4 | `pragma` gained `header_journal_mode`, `write_version`, `read_version` and `journal_mode_source: "connection"`, read from header bytes 18–19 instead of from a PRAGMA, and `dfs forensics sqlite` prints `Journal mode: header says wal (write 2, read 2); opened copy says delete` when the two disagree. `pytest tests/conformance tests/unit/test_forensics_sqlite_analyzer.py -q` — 42 passed, exit 0; `ruff check`, `ruff format` and `ty check` clean. The report's SFT-01 verdict moved from partially to as expected. |
 | G-2 | [Report the fragment cap and whether it was reached](./archive/the_fragment_cap_must_say_it_was_reached_20261030/) | bugfix | 4 | `summary` carries `max_fragments` and `fragment_cap_reached`; each source is asked for one fragment past the cap, so a scan that ends exactly at the cap is not called capped. The command, its case metadata, the TUI callback and the Rust TUI's context line all repeat it. `pytest tests/conformance tests/unit/test_forensics_recovery.py tests/unit/test_forensics_cli_commands.py tests/unit/test_forensics_sqlite_analyzer.py -q` — 66 passed, exit 0; `cargo test --offline` in `dfs-tui` — 188 passed; `ruff check`, `ruff format`, `ty check` and `cargo fmt --check` clean. |
+| §4 observation | [Count the sidecars in the recovery totals](./archive/recovery_totals_must_count_the_sidecars_20261030/) | bugfix | 4 | `summary.size_bytes` and `scanned_bytes` sum over the database and each sidecar present, and `truncated` is true when any of them was cut at `--max-bytes`. The generated SFT-03 WAL action moved from 4,096 bytes reported to 502,648 of 502,648; NIST's `sft-03-WAL` file reads 242,080 of 242,080 (176,128 + 65,952). `pytest tests/conformance tests/unit/test_forensics_recovery.py tests/unit/test_forensics_cli_commands.py -q` — 67 passed, exit 0; `ruff check`, `ruff format --check` and `ty check` clean. |
 
 ### Archived 2026-10-28 (2026-10-25 audit)
 

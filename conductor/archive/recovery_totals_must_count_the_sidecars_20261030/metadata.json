@@ -1,0 +1,9 @@
+{
+  "track_id": "recovery_totals_must_count_the_sidecars_20261030",
+  "type": "bugfix",
+  "status": "archived",
+  "created_at": "2026-10-30T00:00:00Z",
+  "updated_at": "2026-10-30T00:00:00Z",
+  "description": "The recovery summary's size_bytes and scanned_bytes counted the main database file only, so a hard-stopped WAL database reported 4,096 bytes read while the -wal was 498,552, and a sidecar cut at --max-bytes left truncated:false.",
+  "notes": "The fifth observation in the CFTT SQLite self-run report (section 4), raised by SFT-03's WAL action. The totals now sum over the database and each sidecar present, and truncated is true when any of them was cut."
+}

@@ -79,6 +79,37 @@ class _InputReader:
             position += own
 
 
+def _sidecar_paths(db_path: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path]:
+    """The rollback journal and the write-ahead log SQLite keeps beside a database."""
+    return (
+        db_path.with_name(db_path.name + "-journal"),
+        db_path.with_name(db_path.name + "-wal"),
+    )
+
+
+def _evidence_totals(db_path: pathlib.Path, *, budget: int | None) -> tuple[int, int, bool]:
+    """``(size_bytes, scanned_bytes, truncated)`` over every file the scan opens.
+
+    The sidecars are evidence: on a hard-stopped database they can hold every
+    byte the scan recovers, while the database file itself is one page. Counting
+    only the database made ``scanned_bytes`` understate what had been read — 4,096
+    bytes reported where the ``-wal`` had supplied every value — so the totals are
+    the sum over the files, and *truncated* is true when **any** of them was cut at
+    the budget rather than only the database.
+    """
+    size_bytes = 0
+    scanned_bytes = 0
+    truncated = False
+    for path in (db_path, *_sidecar_paths(db_path)):
+        if not path.exists():
+            continue
+        reader = _InputReader(path, budget=budget)
+        size_bytes += reader.size
+        scanned_bytes += reader.limit
+        truncated = truncated or reader.truncated
+    return size_bytes, scanned_bytes, truncated
+
+
 def recover_deleted_records(
     db_path: pathlib.Path, *, max_fragments: int = 500, max_bytes: int | None = None
 ) -> dict[str, Any]:
@@ -122,6 +153,7 @@ def recover_deleted_records(
             ),
             "wal_present": any(entry.get("source_kind") == "wal-frame" for entry in sources),
         }
+        size_bytes, scanned_bytes, truncated = _evidence_totals(db_path, budget=max_bytes)
         summary = {
             "fragment_count": len(unique),
             "max_fragments": max_fragments,
@@ -131,9 +163,9 @@ def recover_deleted_records(
                 1 for fragment in unique if fragment.get("confidence") == "high"
             ),
             "source_counts": dict(sorted(source_counts.items())),
-            "size_bytes": reader.size,
-            "scanned_bytes": reader.limit,
-            "truncated": reader.truncated,
+            "size_bytes": size_bytes,
+            "scanned_bytes": scanned_bytes,
+            "truncated": truncated,
             "budget_bytes": max_bytes,
         }
     return {
@@ -196,7 +228,7 @@ def _recovery_sources(
                     "blob": page,
                 }
             )
-    journal_path = db_path.with_name(db_path.name + "-journal")
+    journal_path, wal_path = _sidecar_paths(db_path)
     if journal_path.exists():
         with _InputReader(journal_path, budget=budget) as journal:
             sources.append(
@@ -209,7 +241,6 @@ def _recovery_sources(
                     "truncated": journal.truncated,
                 }
             )
-    wal_path = db_path.with_name(db_path.name + "-wal")
     if wal_path.exists():
         with _InputReader(wal_path, budget=budget) as wal:
             sources.extend(_wal_frames(wal, page_size=page_size, origin=str(wal_path)))

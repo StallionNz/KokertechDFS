@@ -12,6 +12,20 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **The recovery summary's byte totals count the sidecars, so `scanned_bytes`
+  is the evidence actually read.** `size_bytes` and `scanned_bytes` described
+  the main database file only, while `-journal` and `-wal` are scanned as
+  sources of their own: CFTT's SFT-03 WAL action reported 4,096 bytes read where
+  the `-wal` was 498,552 of the 502,648 bytes that produced every value, and a
+  sidecar cut at `--max-bytes` left `truncated: false` on a partial run. Both
+  totals now sum over the database and each sidecar present, and `truncated` is
+  true when any of them was cut. NIST's `sft-03-WAL` file reads
+  242,080 of 242,080 (176,128 + 65,952). The `--max-bytes` help and the manual
+  now say the budget is per evidence file. Pinned by
+  `tests/unit/test_forensics_recovery.py::test_the_summary_counts_the_sidecars_the_scan_read`,
+  `::test_a_budget_cut_in_a_sidecar_truncates_the_totals` and
+  `tests/conformance/test_cftt_sqlite_recovery.py::test_the_scan_budget_is_reported_as_truncation`.
+
 - **The SQLite analysis reports the file header's journal version instead of
   passing the opened copy's mode off as the file's.** `PRAGMA journal_mode` was
   asked of the private read-only copy the analysis opens, so a WAL database whose
