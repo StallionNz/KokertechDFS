@@ -60,6 +60,7 @@ bytes rather than from the actions that produced them.
 | SQLite (fixture writer) | 3.50.4 |
 | Date of run | 2026-10-30 |
 | Commands exercised | `dfs forensics sqlite --deep`, `dfs forensics recover` |
+| Revision | verdicts updated 2026-10-30 when G-1 (`ef69502`) and G-2 (`31ce260`) closed |
 
 ---
 
@@ -72,9 +73,9 @@ words would misstate what the tool does.
 
 | Case | Title | Verdict | Assertions |
 |---|---|---|---|
-| SFT-01 | SQLite header parsing | **partially as expected** | CA-03, CA-06, CA-07 met; CA-04, CA-05 not (<a href="#g-1">G-1</a>) |
+| SFT-01 | SQLite header parsing | **as expected** | CA-03, CA-06, CA-07 met; CA-04, CA-05 met as far as a closed file can answer them (<a href="#g-1">G-1</a>, closed) |
 | SFT-02 | SQLite schema reporting | **as expected** | CA-08, CA-09, CA-10 met with `--deep` (CA-10 is opt-in; see §3) |
-| SFT-03 | SQLite recoverable rows | **as expected** | CA-11, CA-12 met at value level; 100/100 deleted and 100/100 modified in both actions |
+| SFT-03 | SQLite recoverable rows | **as expected** | CA-11, CA-12 met at value level; 100/100 deleted and 100/100 modified in both actions, with the cap's effect reported (<a href="#g-2">G-2</a>, closed) |
 | SFT-04 | SQLite data element metadata | **as expected** | CA-13 met: every fragment names the file it came from |
 | SFT-05 | SQLite schema data reporting (optional) | **as expected** | AO-01, AO-02, AO-03 met |
 | SFT-06 | Recovered row metadata (optional) | **NA** | AO-04, AO-05 not provided (<a href="#g-3">G-3</a>) |
@@ -102,21 +103,26 @@ page count, 56–59 text encoding):
 | SFT-01-UTF16BE-PERSIST | PERSIST, UTF-16be, 1024 | 1024 | 7 | 7 | UTF-16be | UTF-16be |
 | SFT-01-UTF16LE-OFF | OFF, UTF-16le, 8192 | 8192 | 2 | 2 | UTF-16le | UTF-16le |
 
-**Not as expected: journal mode.** With the `-wal` still beside the database the
-tool reports `wal`. Once the database has been closed cleanly — which is the
+**As expected, since G-1 closed on 2026-10-30.** With the `-wal` still beside
+the database the tool reports `wal`. Once the database is closed cleanly — the
 state CFTT's action leaves after `.quit`, because SQLite checkpoints and removes
 the `-wal` — the header still records WAL (bytes 18 and 19 both `2`), and the
-tool reports `delete`. It reports the mode of the connection it opened rather
-than the file's format version, and it never reports the write version and read
-version separately, which is what CA-04 and CA-05 ask for by name. See
-<a href="#g-1">G-1</a>.
+payload now says both things and which is which: `journal_mode: "delete"` with
+`journal_mode_source: "connection"` is the private copy the analysis opened,
+while `header_journal_mode: "wal"`, `write_version: 2` and `read_version: 2` are
+the file's own answer, read from the header instead of asked of a connection.
+When the two disagree the command prints one line — `Journal mode: header says
+wal (write 2, read 2); opened copy says delete` — so the copy's mode is never
+left to stand for the file's. CA-04 and CA-05 are met as far as a closed file can
+answer them.
 
 The PERSIST and OFF actions are a different matter and are not a tool defect:
 neither mode name is stored in the file (both leave header versions at `1`), so
 no tool can read the word "PERSIST" or "OFF" back from a closed database. The
-tool reports `delete`, which matches the header's legacy version. CFTT's
-worksheet asks for the mode that was set; that one field is unanswerable from
-the file and is recorded here as an ambiguity in the case, not as a failure.
+tool reports `header_journal_mode: "rollback"` for both, which is what the bytes
+say, with `delete` as the connection's mode. CFTT's worksheet asks for the mode
+that was set; that one field is unanswerable from the file and is recorded here
+as an ambiguity in the case, not as a failure.
 
 ### SFT-02 — schema reporting (CA-08 … CA-10)
 
@@ -155,6 +161,13 @@ row data as specified in each test action" — met in full for the 200 values th
 action specifies. CA-12 is met in the strongest form available: the WAL action's
 values came from the `-wal` frames and the PERSIST action's from the database,
 its freelist pages **and** the `-journal`.
+
+The run that produced this table set `--max-fragments 200000`, so the cap never
+bound and the counts are a census of what the scans found. Since 2026-10-30 that
+is checkable rather than assumed: `summary.max_fragments` names the cap in force
+and `summary.fragment_cap_reached` says whether the scan stopped there, so a
+reader can tell a sample from a census without knowing the command line that was
+used. See <a href="#g-2">G-2</a>.
 
 Two limits belong in the same paragraph as the pass, because a reader will
 otherwise over-read it:
@@ -231,27 +244,37 @@ it is the assertion CFTT's CA-01/CA-02 exist to catch.
 
 ## 4. Gaps this run found
 
-Both of the first two are report-level defects rather than missing features: the
-tool did the work and the payload did not say so. They matter to a CFTT reader
-because each one lets a bounded answer read as a complete one.
+G-3 and G-4 are engine-level: the tool recovers content, and CFTT's optional
+cases ask for structure. G-1 and G-2 were report-level — the tool did the work
+and the payload did not say so — and both were closed on 2026-10-30, in
+`ef69502` and `31ce260`, with the verdicts above updated as they landed. Each
+entry keeps what the run saw and records what changed.
 
 <a id="g-1"></a>
 **G-1 — journal mode is the connection's, not the file's (SFT-01, CA-04/CA-05).**
-The payload's `pragma.journal_mode` comes from `PRAGMA journal_mode` on the
-opened copy. A WAL database whose `-wal` is absent — the normal state after a
-clean close — reports `delete` while the header says WAL, and neither header
-byte is reported. Closing it means reading bytes 18 and 19 and reporting
-`write_version`/`read_version` beside `journal_mode`, keeping the existing key
-for the connection's mode.
+*Closed 2026-10-30.* The payload's `pragma.journal_mode` came from
+`PRAGMA journal_mode` on the opened copy, so a WAL database whose `-wal` was
+absent — the normal state after a clean close — reported `delete` while the
+header said WAL, and neither header byte was reported at all. `pragma` now
+carries `header_journal_mode` with `write_version`/`read_version` from header
+bytes 18 and 19, plus `journal_mode_source: "connection"` on the unchanged key,
+and the command prints the disagreement in one sentence. SFT-01 moved from
+partially to as expected. `dfs/modules/forensics/sqlite_analyzer.py` and
+`dfs_headless_cli/forensics.py`; pinned by
+`tests/unit/test_forensics_sqlite_analyzer.py::test_the_header_journal_version_is_reported_beside_the_connections`.
 
 <a id="g-2"></a>
 **G-2 — the fragment cap is invisible (SFT-03, CA-11).**
-`--max-fragments` stops the scan at N, and `summary.truncated` describes only the
-byte budget: a capped run reports `truncated: false` and a `fragment_count`
-equal to the cap, so nothing distinguishes a sample from a census. CFTT's CA-11
-asks for *all* recoverable rows. Closing it means reporting the cap in force and
-whether it was reached (`max_fragments`, `fragment_cap_reached`), the way
-`max_events`/`truncated` already work on the timeline report.
+*Closed 2026-10-30.* `--max-fragments` stopped the scan at N, and
+`summary.truncated` described only the byte budget: a capped run reported
+`truncated: false` and a `fragment_count` equal to the cap, so nothing
+distinguished a sample from a census — and CFTT's CA-11 asks for *all*
+recoverable rows. `summary` now carries `max_fragments` and
+`fragment_cap_reached`; each source is asked for one fragment past the cap so a
+scan that ends exactly at the cap is not called capped; and the command, its case
+metadata, the TUI callback and the TUI result context all repeat the cap.
+Pinned by
+`tests/unit/test_forensics_recovery.py::test_a_fragment_cap_says_it_was_reached`.
 
 <a id="g-3"></a>
 **G-3 — recovered data is content, not rows (SFT-06, AO-04/AO-05).**
@@ -286,9 +309,11 @@ would be wrong by two orders of magnitude.
   fixtures is the only change required.
 - It says nothing about iOS, Android images, or the rest of the tool. The
   commands exercised are `dfs forensics sqlite` and `dfs forensics recover`.
-- Four gaps are recorded above. A report that lists them is worth more than a
-  clean one nobody can check; the point of running the suite every release is
-  that gaps G-1 and G-2 are cheap to close, and the verdicts here then change.
+- Two gaps remain above, both engine-level: recovered data is content, not rows,
+  and no fragment names its table. The two report-level gaps were closed the same
+  day this report was written, and the verdicts already reflect that — which is
+  the argument for re-running the suite every release, since a closed gap is only
+  closed for as long as a test says so.
 
 ## 6. Reproducing this run
 

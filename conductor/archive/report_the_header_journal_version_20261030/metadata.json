@@ -1,9 +1,9 @@
 {
   "track_id": "report_the_header_journal_version_20261030",
   "type": "bugfix",
-  "status": "active",
+  "status": "archived",
   "created_at": "2026-10-30T00:00:00Z",
   "updated_at": "2026-10-30T00:00:00Z",
   "description": "The SQLite analysis reports PRAGMA journal_mode from the read-only copy it opens, so a cleanly closed WAL database says 'delete' while its header still says WAL, and the header's write/read version is never reported at all.",
-  "notes": "G-1 in the CFTT SQLite self-run report; CFTT SFT-01 (CA-04, CA-05) is recorded as partially met because of it."
+  "notes": "G-1 in the CFTT SQLite self-run report; CFTT SFT-01 (CA-04, CA-05) was recorded as partially met because of it. Closed in ef69502; the report's SFT-01 verdict is now as expected."
 }
