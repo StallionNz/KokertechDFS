@@ -35,6 +35,47 @@ def test_build_timeline_report_normalizes_browser_and_media(tmp_path: pathlib.Pa
     assert report["summary"]["source_counts"]["media"] == 1
 
 
+def _sms_with_six_messages(tmp_path: pathlib.Path) -> pathlib.Path:
+    sms = [
+        {"address": "+1", "body": f"m{index}", "date_ms": 1_700_000_000_000 + index * 60_000}
+        for index in range(6)
+    ]
+    path = tmp_path / "sms.json"
+    path.write_text(json.dumps(sms), encoding="utf-8")
+    return path
+
+
+def test_a_capped_timeline_keeps_the_newest_and_counts_what_it_dropped(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A capped timeline used to return the oldest events and claim they were all.
+
+    With ``max_events=3`` over six messages it kept m0..m2 — the earliest activity,
+    dropping the most recent three — and the payload carried no sign that anything
+    was missing, so 5,000 events read as a complete timeline.
+    """
+    sms = _sms_with_six_messages(tmp_path)
+
+    report = build_timeline_report(sms_path=sms, max_events=3)
+
+    assert [event["summary"] for event in report["events"]] == ["m3", "m4", "m5"]
+    assert report["event_count"] == 3
+    assert report["truncated"] is True
+    assert report["hidden_count"] == 3
+    assert report["summary"]["first_ts_ms"] == 1_700_000_000_000 + 3 * 60_000
+
+
+def test_a_timeline_within_the_cap_is_not_marked_truncated(tmp_path: pathlib.Path) -> None:
+    """The marker must mean something: a complete timeline reports no omission."""
+    sms = _sms_with_six_messages(tmp_path)
+
+    report = build_timeline_report(sms_path=sms, max_events=6)
+
+    assert report["event_count"] == 6
+    assert report["truncated"] is False
+    assert report["hidden_count"] == 0
+
+
 def test_build_timeline_report_handles_phase_one_forensics_sources(tmp_path: pathlib.Path) -> None:
     accounts = tmp_path / "accounts.json"
     app_usage = tmp_path / "usagestats.json"

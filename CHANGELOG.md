@@ -40,6 +40,22 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A capped timeline keeps the newest events and says how many it dropped.**
+  `build_timeline_report` cut the sorted list with `events[:max_events]`, so a
+  case with 9,000 events returned the **oldest** 5,000 and dropped the most
+  recent ones — the part a timeline is read for — and the payload carried no
+  sign that anything was missing, because `event_count` read 5,000 either way.
+  The cap now keeps the newest events and reports what it left out: `truncated`,
+  `hidden_count`, `total_event_count` and the `max_events` in force, so the total
+  is `event_count + hidden_count`. `forensics timeline` gains `--max-events`
+  (`IntRange(min=1)`, default 5000, previously unreachable and invisible) and
+  prints `Timeline truncated: showing the newest N of M events (K oldest
+  omitted)`; the TUI callback reports the same in its message and artifact
+  metadata instead of "Wrote 5,000 events". Pinned by
+  `tests/unit/test_forensics_timeline.py`,
+  `tests/unit/test_forensics_cli_commands.py` and
+  `tests/unit/test_tui_callback_action_matrix.py`.
+
 - **A carved file appears only once it is complete.** `carve_deleted_files`
   wrote each matched region straight to its artifact path, so a read that failed
   on the third of twelve blocks left a truncated `carved_000_jpg.jpg` where a

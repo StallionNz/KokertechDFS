@@ -520,6 +520,7 @@ dfs --cli forensics timeline \
   --case-dir "/cases/CASE-2026-001" \
   --output "/cases/CASE-2026-001/derived/unified_timeline.json"
 ```
+*`--max-events` caps the returned ledger at the **newest** events (default 5000), because recent activity is what a timeline is read for. A capped run is never passed off as the whole case: the payload carries `truncated`, `hidden_count`, `total_event_count` and the `max_events` in force — so the total is `event_count + hidden_count` — and both the command and the TUI say `Timeline truncated: showing the newest N of M events (K oldest omitted)`.*
 
 #### 5. Artifact Directory Parser (ALEAPP Compatibility)
 Ingests an evidence directory (or external ALEAPP export) and normalizes system accounts, app usage statistics, Bluetooth pairings, and notification history:

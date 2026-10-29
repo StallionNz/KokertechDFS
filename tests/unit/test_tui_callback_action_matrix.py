@@ -632,3 +632,39 @@ def test_tui_callback_action_matrix(
     for action, payload in actions:
         result = callback(action, payload)
         assert result["ok"] is True, action
+
+
+def test_the_tui_timeline_reports_the_events_it_omitted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A capped timeline must not report the window as the whole case.
+
+    ``build_timeline_report`` returns the newest events up to a cap and marks the
+    rest, so a surface that prints only ``event_count`` says "5,000 events" for
+    nine thousand and hides the omission from the operator.
+    """
+    import dfs_headless_cli.tui_callback as cb
+
+    monkeypatch.setattr(
+        cb,
+        "build_timeline_report",
+        lambda **_kwargs: {
+            "case_dir": None,
+            "event_count": 3,
+            "total_event_count": 11,
+            "hidden_count": 8,
+            "truncated": True,
+            "max_events": 3,
+            "undated_item_count": 0,
+            "undated_items": [],
+            "sources": [],
+            "summary": {},
+            "events": [],
+        },
+    )
+
+    result = cb.build_tui_callback(object())("forensics.timeline", {})
+
+    assert result["ok"] is True
+    assert "newest 3 of 11 events" in result["message"]
+    assert "8 oldest omitted" in result["message"]

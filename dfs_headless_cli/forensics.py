@@ -21,7 +21,7 @@ from dfs.modules.forensics.parsers import decode_protobuf_file
 from dfs.modules.forensics.recovery import recover_deleted_records
 from dfs.modules.forensics.snapshot import create_snapshot
 from dfs.modules.forensics.sqlite_analyzer import analyze_sqlite
-from dfs.modules.forensics.timeline import build_timeline_report
+from dfs.modules.forensics.timeline import DEFAULT_MAX_EVENTS, build_timeline_report
 
 
 @click.group(
@@ -212,6 +212,13 @@ def sqlite_cmd(
 
 
 @forensics.command("timeline")
+@click.option(
+    "--max-events",
+    type=click.IntRange(min=1),
+    default=DEFAULT_MAX_EVENTS,
+    show_default=True,
+    help="Return at most this many events, keeping the newest; the payload reports the rest.",
+)
 @click.option("--sms", type=READABLE_FILE)
 @click.option("--call-logs", type=READABLE_FILE)
 @click.option("--browser", type=READABLE_FILE)
@@ -222,6 +229,7 @@ def sqlite_cmd(
 @click.option("--output", type=click.Path(dir_okay=False, path_type=pathlib.Path))
 @click.option("--case-dir", type=click.Path(file_okay=False, exists=True, path_type=pathlib.Path))
 def timeline_cmd(
+    max_events: int,
     sms: pathlib.Path | None,
     call_logs: pathlib.Path | None,
     browser: pathlib.Path | None,
@@ -241,7 +249,14 @@ def timeline_cmd(
         location_path=location,
         parsed_artifacts_path=parsed_artifacts,
         case_dir=case_dir,
+        max_events=max_events,
     )
+    if payload.get("truncated"):
+        console.print(
+            f"Timeline truncated: showing the newest {payload.get('event_count')} of "
+            f"{payload.get('total_event_count')} events "
+            f"({payload.get('hidden_count')} oldest omitted)"
+        )
     output, derived = _resolve_forensics_output(
         output, case_dir, area="derived", filename="timeline.json"
     )
@@ -262,6 +277,8 @@ def timeline_cmd(
             metadata={
                 "event_count": payload.get("event_count", 0),
                 "source_count": len(payload.get("sources", [])),
+                "truncated": payload.get("truncated", False),
+                "hidden_count": payload.get("hidden_count", 0),
             },
         )
         if derived:

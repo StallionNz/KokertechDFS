@@ -287,6 +287,16 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
             parsed_artifacts_path=parsed_artifacts_path,
             case_dir=case_dir,
         )
+        # The engine caps the list at the newest events; a capped run must say so
+        # on this surface too, or the event count reads as the whole timeline.
+        if payload.get("truncated"):
+            described = (
+                f"the newest {payload.get('event_count', 0)} of "
+                f"{payload.get('total_event_count', 0)} events "
+                f"({payload.get('hidden_count', 0)} oldest omitted)"
+            )
+        else:
+            described = f"{payload.get('event_count', 0)} events"
         if output is not None:
             write_json(output, payload)
             input_paths = [
@@ -304,10 +314,12 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
                 metadata={
                     "event_count": payload.get("event_count", 0),
                     "source_count": len(payload.get("sources", [])),
+                    "truncated": payload.get("truncated", False),
+                    "hidden_count": payload.get("hidden_count", 0),
                 },
             )
-            return _ok(payload, f"Wrote {payload.get('event_count', 0)} events to {output}")
-        return _ok(payload, f"Built {payload.get('event_count', 0)} timeline events")
+            return _ok(payload, f"Wrote {described} to {output}")
+        return _ok(payload, f"Built a timeline of {described}")
 
     if action == "forensics.parse":
         source_dir = (

@@ -117,6 +117,36 @@ def test_carve_passes_the_ceiling_through(monkeypatch, tmp_path: pathlib.Path) -
     assert seen["max_bytes"] == 4096
 
 
+def test_timeline_reports_a_capped_event_list(monkeypatch, tmp_path: pathlib.Path) -> None:
+    """``--max-events`` accepts a cap and the omission reaches the operator."""
+    from dfs_headless_cli import forensics as forensics_cli
+
+    sms = tmp_path / "sms.json"
+    sms.write_text(
+        json.dumps(
+            [
+                {"address": "+1", "body": f"m{index}", "date_ms": 1_700_000_000_000 + index}
+                for index in range(4)
+            ]
+        ),
+        encoding="utf-8",
+    )
+    output = tmp_path / "timeline.json"
+    monkeypatch.setattr(forensics_cli, "console", _console())
+
+    result = CliRunner().invoke(
+        forensics_cli.timeline_cmd,
+        ["--sms", str(sms), "--max-events", "2", "--output", str(output)],
+    )
+
+    assert result.exit_code == 0
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert payload["event_count"] == 2
+    assert payload["truncated"] is True
+    assert payload["hidden_count"] == 2
+    assert [event["summary"] for event in payload["events"]] == ["m2", "m3"]
+
+
 def test_carve_reports_a_short_carve_and_writes_nothing(
     monkeypatch, tmp_path: pathlib.Path
 ) -> None:

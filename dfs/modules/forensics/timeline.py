@@ -17,6 +17,9 @@ from dfs.modules.forensics._timeline_helpers import (
     unique_sources,
 )
 
+#: Default number of events ``build_timeline_report`` returns.
+DEFAULT_MAX_EVENTS = 5000
+
 
 @dataclasses.dataclass(frozen=True)
 class TimelineEvent:
@@ -133,8 +136,19 @@ def build_timeline_report(
     notifications_path: pathlib.Path | None = None,
     parsed_artifacts_path: pathlib.Path | None = None,
     case_dir: pathlib.Path | None = None,
-    max_events: int = 5000,
+    max_events: int = DEFAULT_MAX_EVENTS,
 ) -> dict[str, Any]:
+    """Build a case timeline from explicit files and the case's own artifacts.
+
+    ``max_events`` caps the returned list at the **newest** events, because the
+    latest activity is what a timeline is read for; a cap that kept the earliest
+    events hid the most recent ones. A capped report says so rather than passing
+    the window off as the whole case: ``truncated`` is true, ``hidden_count`` is
+    how many of the oldest events were left out, and ``max_events`` is the cap in
+    force. ``event_count`` stays the number of events actually returned, so a
+    reader can recover the total as ``event_count + hidden_count`` and cannot
+    mistake a window for a complete timeline.
+    """
     explicit_sources = [
         TimelineSource(family, str(path), "explicit")
         for family, path in [
@@ -190,8 +204,12 @@ def build_timeline_report(
             }
         )
     events.sort(key=lambda item: item.ts_ms)
-    if len(events) > max_events:
-        events = events[:max_events]
+    total_events = len(events)
+    if max_events <= 0:
+        events = []
+    elif total_events > max_events:
+        events = events[-max_events:]
+    hidden_count = total_events - len(events)
     source_counts: dict[str, int] = {}
     kind_counts: dict[str, int] = {}
     for event in events:
@@ -200,6 +218,10 @@ def build_timeline_report(
     return {
         "case_dir": str(case_dir) if case_dir is not None else None,
         "event_count": len(events),
+        "total_event_count": total_events,
+        "hidden_count": hidden_count,
+        "truncated": hidden_count > 0,
+        "max_events": max_events,
         "undated_item_count": len(undated_items),
         "sources": source_rows,
         "summary": {
