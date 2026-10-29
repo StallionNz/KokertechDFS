@@ -505,6 +505,8 @@ dfs --cli forensics sqlite "/cases/CASE-2026-001/evidence/mmssms.db" \
 ```
 *The default reads the schema, a sample row per table and the row counts `ANALYZE` recorded (`sqlite_stat1`); it does not read the whole file, so the output says `Integrity check: not run (pass --deep)`. Add `--deep` to scan every table for exact counts and run `PRAGMA integrity_check` — minutes on a multi-gigabyte database.*
 
+*`pragma.journal_mode` is the mode of the private read-only copy the analysis opens, and `journal_mode_source: "connection"` says so. The file's own answer is beside it: `header_journal_mode` (`wal` or `rollback`) with `write_version` and `read_version`, read from header bytes 18 and 19. A WAL database that was closed cleanly has no `-wal` left and still reports `wal` there, where the copy answers `delete` — and when the two disagree the command prints `Journal mode: header says wal (write 2, read 2); opened copy says delete`. `delete`, `truncate`, `persist` and `off` all record header version 1, so a closed file cannot say which of the four it was, and the payload reports `rollback` rather than inventing one.*
+
 #### 3. Deleted Record Recovery (SQLite & WAL)
 Carves deleted row records from database free pages and write-ahead logs (`.wal`):
 ```bash

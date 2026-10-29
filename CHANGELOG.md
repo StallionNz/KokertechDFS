@@ -10,6 +10,24 @@ completes (see `conductor/workflow.md`).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The SQLite analysis reports the file header's journal version instead of
+  passing the opened copy's mode off as the file's.** `PRAGMA journal_mode` was
+  asked of the private read-only copy the analysis opens, so a WAL database whose
+  `-wal` SQLite checkpointed and removed on clean close — the state an app
+  leaves, and the state CFTT's header action leaves after `.quit` — reported
+  `delete` while its header still said WAL. The payload now carries
+  `header_journal_mode` (`wal` / `rollback`) with the header's `write_version`
+  and `read_version` beside the unchanged connection value, and
+  `journal_mode_source: "connection"` says which question that value answers;
+  the command prints one line when the two disagree. `delete`, `truncate`,
+  `persist` and `off` all write header version 1, so a closed file reports
+  `rollback` rather than a mode it cannot know. Closes gap G-1 of the CFTT
+  self-run and moves its SFT-01 verdict to as expected. Pinned by
+  `tests/unit/test_forensics_sqlite_analyzer.py::test_the_header_journal_version_is_reported_beside_the_connections`
+  and `tests/conformance/test_cftt_sqlite_recovery.py::test_sft01_the_header_journal_version_is_reported`.
+
 ### Added
 
 - **The CFTT Federated Testing SQLite data recovery cases run in the suite, and

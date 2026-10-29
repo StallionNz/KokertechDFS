@@ -7,6 +7,13 @@ from typing import Any
 
 from dfs.core.sqlite_io import open_evidence_db, quote_identifier
 
+_SQLITE_HEADER = b"SQLite format 3\x00"
+
+#: What the header's write-format version says the file was written with: 1 for
+#: the rollback journal (``delete``, ``truncate``, ``persist`` and ``off`` all
+#: record it) and 2 for WAL. Any other value is unknown, and is reported as such.
+_HEADER_JOURNAL_MODES = {1: "rollback", 2: "wal"}
+
 
 @dataclasses.dataclass(frozen=True)
 class ColumnInfo:
@@ -153,7 +160,7 @@ def analyze_sqlite(
             path=str(path),
             tables=tables,
             objects=objects,
-            pragma=_pragma_summary(con),
+            pragma=_pragma_summary(con, path=path),
             wal={
                 "path": str(wal_path),
                 "exists": wal_path.exists(),
@@ -292,7 +299,7 @@ def _sample_rows(con: sqlite3.Connection, table_name: str, *, limit: int) -> lis
     return out
 
 
-def _pragma_summary(con: sqlite3.Connection) -> dict[str, Any]:
+def _pragma_summary(con: sqlite3.Connection, *, path: pathlib.Path) -> dict[str, Any]:
     summary: dict[str, Any] = {}
     for key in [
         "page_size",
@@ -306,4 +313,41 @@ def _pragma_summary(con: sqlite3.Connection) -> dict[str, Any]:
         "encoding",
     ]:
         summary[key] = _string_scalar(con, f"PRAGMA {key}")
+    # `journal_mode` above is the connection's, not the file's, and the two differ
+    # for a WAL database SQLite closed cleanly: it checkpointed and removed the
+    # `-wal`, so the copy this analysis opened answers `delete` while the file's
+    # own bytes still say WAL. `journal_mode_source` says which question was
+    # answered, and the header's answer is reported beside it rather than instead
+    # of it — neither is the other's fact.
+    summary["journal_mode_source"] = "connection"
+    summary.update(_header_journal_facts(path))
     return summary
+
+
+def _header_journal_facts(path: pathlib.Path) -> dict[str, Any]:
+    """Return the journal format the file header records, or ``None``s.
+
+    Bytes 18 and 19 of the 100-byte header are the file format write version and
+    read version. They survive a checkpoint, which is why a WAL file that has no
+    ``-wal`` beside it is still identifiable as a WAL file, and why the header is
+    read here rather than asked of a connection.
+
+    A file shorter than a header, or one that does not start with the SQLite
+    magic, has no answer: every field is ``None`` and nothing is guessed.
+    """
+    facts: dict[str, Any] = {
+        "write_version": None,
+        "read_version": None,
+        "header_journal_mode": None,
+    }
+    try:
+        with path.open("rb") as handle:
+            header = handle.read(20)
+    except OSError:
+        return facts
+    if len(header) < 20 or header[:16] != _SQLITE_HEADER:
+        return facts
+    facts["write_version"] = header[18]
+    facts["read_version"] = header[19]
+    facts["header_journal_mode"] = _HEADER_JOURNAL_MODES.get(header[18])
+    return facts

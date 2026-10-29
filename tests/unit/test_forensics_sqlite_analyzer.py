@@ -263,6 +263,86 @@ def test_the_default_analysis_runs_no_integrity_check_or_table_scan(
     assert seen, "the guarded connection never saw a query"
 
 
+def test_the_header_journal_version_is_reported_beside_the_connections(
+    tmp_path: pathlib.Path,
+) -> None:
+    """CFTT SFT-01 (CA-04/CA-05): a cleanly closed WAL file still says WAL.
+
+    ``PRAGMA journal_mode`` answers the mode of the connection the analyzer
+    opened — rollback, i.e. ``delete``, for a WAL database whose ``-wal`` SQLite
+    checkpointed and removed on clean close. Header bytes 18 and 19 say what
+    format the file was written in, and the payload must report both rather than
+    letting the connection's answer stand for the file's.
+    """
+    evidence = _checkpointed_wal_database(tmp_path)
+
+    pragma = analyze_sqlite(evidence).pragma
+
+    assert pragma["journal_mode"] == "delete"
+    assert pragma["journal_mode_source"] == "connection"
+    assert pragma["header_journal_mode"] == "wal"
+    assert pragma["write_version"] == 2
+    assert pragma["read_version"] == 2
+
+
+@pytest.mark.parametrize("mode", ["PERSIST", "OFF"])
+def test_a_rollback_journal_file_reports_the_header_it_has(
+    tmp_path: pathlib.Path, mode: str
+) -> None:
+    """DELETE, PERSIST, TRUNCATE and OFF all write header version 1, so the
+    header cannot name which was set; the tool must not pretend it can."""
+    db = tmp_path / "rollback.db"
+    con = sqlite3.connect(str(db))
+    try:
+        con.execute(f"PRAGMA journal_mode={mode}")
+        con.execute("CREATE TABLE t (id INTEGER)")
+        con.execute("INSERT INTO t VALUES (1)")
+        con.commit()
+    finally:
+        con.close()
+
+    pragma = analyze_sqlite(db).pragma
+
+    assert pragma["header_journal_mode"] == "rollback"
+    assert pragma["write_version"] == 1
+    assert pragma["read_version"] == 1
+    assert pragma["journal_mode"] == "delete", "the connection's default mode"
+
+
+def test_a_file_without_a_sqlite_header_reports_no_journal_version(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A short or foreign file is ``null``, not a guess about its journal."""
+    junk = tmp_path / "junk.bin"
+    junk.write_bytes(b"not a database")
+    missing = tmp_path / "missing.db"
+
+    for path in (junk, missing):
+        facts = sqlite_analyzer._header_journal_facts(path)
+        assert facts == {
+            "write_version": None,
+            "read_version": None,
+            "header_journal_mode": None,
+        }, path
+
+
+def test_the_cli_names_a_journal_mode_the_header_disagrees_with(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The one line a human reads must not pass the opened copy's mode off as
+    the file's, which is the whole of CFTT CA-04/CA-05."""
+    from dfs_headless_cli import forensics as forensics_cli
+
+    evidence = _checkpointed_wal_database(tmp_path)
+
+    result = CliRunner().invoke(forensics_cli.forensics, ["sqlite", str(evidence)])
+
+    assert result.exit_code == 0, result.output
+    assert (
+        "Journal mode: header says wal (write 2, read 2); opened copy says delete" in result.output
+    )
+
+
 def test_the_deep_check_still_reports_what_it_did(tmp_path: pathlib.Path) -> None:
     db = tmp_path / "deep.db"
     con = sqlite3.connect(str(db))

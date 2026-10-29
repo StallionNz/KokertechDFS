@@ -20,7 +20,8 @@ order within that mode.
 ## Active Tracks
 
 Seven of the sixty-nine tracks from the 2026-10-25 all-modes audit remain open;
-the other sixty-two are archived below. Each carries `spec.md`, `plan.md` and
+the other sixty-two are archived below. Two more tracks come from the CFTT
+SQLite self-run rather than an audit, and are listed under conformance mode. Each carries `spec.md`, `plan.md` and
 `metadata.json`. A plan's checkboxes are the record of what has landed, and a
 ticked box names the test that pins it. Four of the seven have not started; the
 other three — `REL-2`, `REL-4`, `REL-5` — carry a phase log saying which box
@@ -96,6 +97,21 @@ that remain are the ones whose proof needs a tag or a runner, not a diff.
 | REL-2 | [Build and start the frozen bundle in CI](./tracks/the_shipped_bundle_must_be_built_and_started_by_the_gate_20261025/) | feature | high |
 | REL-4 | [Produce a checksummed release artifact from a tag](./tracks/a_release_must_ship_a_verifiable_artifact_20261025/) | feature | medium |
 | REL-5 | [Install the built wheel and run its entry point](./tracks/the_built_wheel_must_be_installed_and_run_20261025/) | feature | medium |
+
+### conformance mode — 2 open of 2
+
+Not an audit mode: these two come from the first run of NIST's CFTT SQLite data
+recovery cases (`docs/CONFORMANCE_CFTT_sqlite_recovery_20261030.md`). Both are
+report-level defects — the tool did the work and the payload did not say so —
+which is why each is a track and not a limitation. The run's other two gaps,
+G-3 (a recovered value is not a row) and G-4 (no fragment names its table),
+would need a page/cell parser rather than a flag and stay as limitations in the
+report.
+
+| Finding | Track | Type | Severity |
+|---|---|---|---|
+| G-1 | [Report the header's journal version, not the opened copy's](./tracks/report_the_header_journal_version_20261030/) | bugfix | medium |
+| G-2 | [Report the fragment cap and whether it was reached](./tracks/the_fragment_cap_must_say_it_was_reached_20261030/) | bugfix | medium |
 
 ---
 

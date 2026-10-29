@@ -62,7 +62,7 @@ NA = "not available"
 #: Case -> verdict, transcribed from SQLiteTestAssertions.pdf. `all_actions`
 #: means each action the PDF defines for that case was run.
 CFTT_CASES: dict[str, dict[str, object]] = {
-    "SFT-01": {"title": "SQLite header parsing", "verdict": PARTIAL, "actions": "3"},
+    "SFT-01": {"title": "SQLite header parsing", "verdict": AS_EXPECTED, "actions": "3"},
     "SFT-02": {"title": "SQLite schema reporting", "verdict": AS_EXPECTED, "actions": "1"},
     "SFT-03": {"title": "SQLite recoverable rows", "verdict": AS_EXPECTED, "actions": "2"},
     "SFT-04": {"title": "SQLite data element metadata", "verdict": AS_EXPECTED, "actions": "2"},
@@ -278,16 +278,16 @@ def test_sft01_page_size_page_count_and_encoding_match_the_header(
         assert reported["encoding"] == expected["encoding"], name
 
 
-def test_sft01_journal_mode_does_not_come_from_the_header(tmp_path: pathlib.Path) -> None:
-    """Known gap G-1: CA-04/CA-05 (write/read version) are never reported.
+def test_sft01_the_header_journal_version_is_reported(tmp_path: pathlib.Path) -> None:
+    """SFT-01 (CA-04, CA-05): the file's own journal format, from bytes 18 and 19.
 
     A WAL database that was closed cleanly has no `-wal` left, and its header
-    still says WAL — bytes 18 and 19 hold 2. The tool reports the journal mode of
-    the connection it opened (a private copy, read-only), which answers `delete`.
-    CFTT asks for the header's write version and read version separately; neither
-    is in the payload under any name.
+    still says WAL — bytes 18 and 19 hold 2. The connection the analysis opens is
+    a private read-only copy, which answers `delete`; the payload must say which
+    question that answer belongs to, and report the header's answer beside it.
 
-    When this is fixed, this test and G-1 in the report change together.
+    This was gap G-1 in the 2026-10-30 self-run and is closed: the report keeps
+    the verdict's evidence, and this test is the reason it could change.
     """
     db = _build_simple(
         tmp_path / "SFT-01-UTF8-WAL.sqlite", journal_mode="WAL", encoding="UTF-8", page_size=4096
@@ -297,8 +297,11 @@ def test_sft01_journal_mode_does_not_come_from_the_header(tmp_path: pathlib.Path
 
     pragma = _analyze(db)["pragma"]
 
-    assert pragma["journal_mode"] == "delete", "the header says WAL; the report must say so"
-    assert not {"write_version", "read_version"} & set(pragma), "G-1: no header version field"
+    assert pragma["journal_mode"] == "delete", "the mode of the opened copy"
+    assert pragma["journal_mode_source"] == "connection"
+    assert pragma["header_journal_mode"] == "wal"
+    assert pragma["write_version"] == header["write_version"]
+    assert pragma["read_version"] == header["read_version"]
 
 
 def test_sft02_schema_reporting_lists_every_table_column_and_row_count(

@@ -155,6 +155,30 @@ def snapshot_cmd(
     console.print(str(out))
 
 
+def _journal_mode_line(pragma: dict[str, Any]) -> str | None:
+    """Name a disagreement between the file header and the opened copy, or ``None``.
+
+    The analysis reads a private, read-only copy, so ``PRAGMA journal_mode``
+    answers the mode of that connection: every rollback mode — ``delete``,
+    ``truncate``, ``persist``, ``off`` — is one answer to it, and a WAL database
+    whose ``-wal`` was checkpointed away on clean close is indistinguishable from
+    a rollback one unless the header is read. When the two disagree, the one line
+    a human reads must say so rather than pass the copy's mode off as the file's.
+    """
+    header_mode = pragma.get("header_journal_mode")
+    connection_mode = pragma.get("journal_mode")
+    if not header_mode or not connection_mode:
+        return None
+    if (str(connection_mode).lower() == "wal") == (header_mode == "wal"):
+        return None
+    # One sentence that fits a narrow console, because a wrapped fact is skimmed.
+    return (
+        f"Journal mode: header says {header_mode} "
+        f"(write {pragma.get('write_version')}, read {pragma.get('read_version')}); "
+        f"opened copy says {connection_mode}"
+    )
+
+
 @forensics.command("sqlite")
 @click.argument("path", type=READABLE_FILE)
 @click.option("--output", type=click.Path(dir_okay=False, path_type=pathlib.Path))
@@ -185,6 +209,9 @@ def sqlite_cmd(
             f"{len(analysis.tables) + hidden_count} tables "
             f"({hidden_count} omitted)"
         )
+    mode_line = _journal_mode_line(analysis.pragma)
+    if mode_line:
+        console.print(mode_line)
     output, derived = _resolve_forensics_output(
         output, case_dir, area="derived", filename=f"sqlite_{path.stem}.json"
     )
