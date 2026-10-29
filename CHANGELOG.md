@@ -12,6 +12,29 @@ completes (see `conductor/workflow.md`).
 
 ### Added
 
+- **`dfs report certify` emits the FRE 902(14) certification a tender needs.**
+  The tool could re-hash a case and sign a report, but nothing produced the one
+  document the rule describes: a statement of the process of digital
+  identification, naming the examiner, the program and its version, the UTC
+  window the evidence was collected in, and one SHA-256 pair per artifact — the
+  hash recorded at registration beside the hash of the bytes re-read at export.
+  The document is written as canonical JSON (sorted keys, compact separators,
+  UTF-8) and carries a `digest` over its own body, so `--sign` (GPG;
+  `--gpg-key-id` selects a key) or `--private-key` (RSA) produces a detached signature over
+  exactly the bytes an examiner keeps, and the signature file is registered as
+  `certification-signature`. The window is derived from the record (case
+  creation, artifact collection, job start/end) unless `--window-start`/
+  `--window-end` state it — a warrant interval is a legal fact, not a property of
+  the case store — in which case the payload says `window.source: examiner`; a
+  value with no offset is read as UTC and an interval that runs backwards is
+  refused with exit 2 before anything is written. The command's exit status is
+  the case record's verdict on the `report integrity --check` vocabulary (0
+  verified, 1 not verified, 2 invalid), and drifted evidence is certified as
+  drifted — `artifacts[].status`, `verdict` and `advisory` say so — rather than
+  being refused a document or written as a clean one. Pinned by
+  `tests/unit/test_report_certification.py`, which also proves the digest covers
+  the body and that signing does not change it.
+
 - **`forensics timeline` pages a long case with `--since`/`--until` instead of
   only capping it.** The command could return the newest 5,000 events but had no
   way to ask for an earlier day, so a case larger than the cap could only be

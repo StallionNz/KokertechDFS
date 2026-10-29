@@ -953,7 +953,7 @@ dfs --cli report generate \
 #### 3. Chain of Custody Certificate
 Generates a formal chain-of-custody tracking receipt listing every evidence file, its ingest timestamp, file size, SHA-256 digest, and handling investigator:
 ```bash
-dfs --cli report custody \
+dfs --cli report chain-of-custody \
   --case-dir "/cases/CASE-2026-001" \
   --format html \
   --output "/cases/CASE-2026-001/reports/chain_of_custody.html"
@@ -990,6 +990,41 @@ dfs --cli report generate \
   --format html \
   --sign-key "LAB_SECRET_KEY_HEX_9821"
 ```
+
+#### 6. FRE 902(14) Certification
+Emits the certificate the rule asks for — the process of digital identification,
+written down: the examiner, the tool and its version, the UTC window the evidence
+was collected in, and one SHA-256 pair per artifact (the hash recorded at
+registration, and the hash of the bytes re-read at export).
+
+```bash
+dfs --cli report certify --case-dir "/cases/CASE-2026-001"
+```
+
+The document is written as canonical JSON (sorted keys, compact separators,
+UTF-8) and carries a `digest` over its own body, so a detached signature covers
+exactly the bytes that are kept:
+
+```bash
+dfs --cli report certify \
+  --case-dir "/cases/CASE-2026-001" \
+  --sign --private-key "%USERPROFILE%\keys\examiner_private.pem"
+```
+
+`--sign` uses GPG when it is present (`--gpg-key-id` selects a key), and
+`--private-key` signs with an RSA key instead. Either way the signature lands
+beside the document as `.asc` and is registered in the case as
+`certification-signature`.
+
+A warrant's window is a legal fact, not a property of the case store, so it can
+be stated instead of derived with `--window-start` / `--window-end` (ISO-8601;
+a value with no offset is read as UTC, and the payload records
+`window.source: examiner`). The exit status is the case record's verdict, the
+same vocabulary as `report integrity --check`: `0` verified, `1` not verified
+(empty inventory, unknown verdict), `2` invalid. A certification over modified
+or unreadable evidence says so in `artifacts[].status`, `verdict` and
+`advisory`, and exits 2 — it does not fail to write, and it does not read as a
+clean one.
 
 ---
 
@@ -1359,8 +1394,9 @@ dfs --cli crypto_wallet wallet <DB> --lookup  # Parse wallet DB and enrich balan
 # REPORTING & CHAIN OF CUSTODY
 # ==========================================
 dfs --cli report generate --case-dir <DIR> ...# Render HTML/PDF forensic reports
-dfs --cli report custody --case-dir <DIR>     # Generate formal chain of custody receipt
+dfs --cli report chain-of-custody --case-dir <DIR>  # Formal chain of custody receipt
 dfs --cli report integrity --case-dir <DIR>   # Recalculate & verify artifact hashes
+dfs --cli report certify --case-dir <DIR>     # FRE 902(14) certification, detached-signable
 ```
 
 ---

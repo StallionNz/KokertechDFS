@@ -143,6 +143,14 @@ FEATURE_MATRIX: tuple[FeatureEntry, ...] = (
         "Verifies recorded artifact hashes inside managed case workspaces and emits operator-facing summaries.",
     ),
     FeatureEntry(
+        "reporting",
+        "FRE 902(14) certification",
+        "dfs report certify",
+        "functional",
+        "base install",
+        "Canonical JSON naming the examiner, tool version, UTC window and one recorded/current SHA-256 pair per artifact; detached-signable with GPG or an RSA key.",
+    ),
+    FeatureEntry(
         "apk",
         "APK permissions / manifest / heuristics",
         "dfs apk permissions|analyze|vulnerability",

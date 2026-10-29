@@ -37,11 +37,13 @@ from dfs.core._case_models import (
     CaseRuntimeSession,
 )
 from dfs.core._case_reporting import (
+    case_certification_report,
     case_chain_of_custody_items,
     case_chain_of_custody_report,
     case_evidence_inventory,
     case_integrity_report,
     case_lineage_graph,
+    certification_exit_status,
     export_case_bundle,
     generate_case_chain_of_custody,
     summarize_case_manifest,
@@ -97,6 +99,8 @@ __all__ = [
     "summarize_case_manifest",
     "case_evidence_inventory",
     "case_integrity_report",
+    "case_certification_report",
+    "certification_exit_status",
     "case_chain_of_custody_items",
     "case_chain_of_custody_report",
     "generate_case_chain_of_custody",

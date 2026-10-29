@@ -328,7 +328,7 @@ if (Get-Command Register-ArgumentCompleter -ErrorAction SilentlyContinue) {
             }
         }
         elseif ($subcommandLower -eq 'report') {
-            $reportSubcmds = @('chain-of-custody', 'compare', 'generate', 'integrity')
+            $reportSubcmds = @('certify', 'chain-of-custody', 'compare', 'generate', 'integrity')
             if ($tokens.Count -eq 2 -or $prevToken -eq 'report') {
                 return $reportSubcmds | Where-Object { $_ -like "$wordToComplete*" } |
                     ForEach-Object { [CompletionResult]::new($_, $_, 'ParameterValue', $_) }

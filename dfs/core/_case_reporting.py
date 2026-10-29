@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import datetime as dt
 import json
 import pathlib
 import sqlite3
@@ -9,6 +10,7 @@ from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from dfs import branding
 from dfs.core._case_artifacts import _artifact_filter_payload, _select_case_artifacts
 from dfs.core._case_common import (
     _manifest_path,
@@ -22,6 +24,7 @@ from dfs.core._case_runtime import _runtime_session_summary_payload
 from dfs.core._case_store import CaseStore, verify_event_chain
 from dfs.core.exceptions import ReportingError
 from dfs.core.hashing import sha256_file
+from dfs.modules.reporting.certification import build_certification_payload
 from dfs.modules.reporting.chain_of_custody import (
     EvidenceItem,
     build_chain_of_custody_payload,
@@ -833,3 +836,161 @@ def export_case_bundle(
         )
 
     return export_payload
+
+
+def _instant(value: str | None) -> dt.datetime | None:
+    """Parse a recorded UTC timestamp, or ``None`` when it is absent or odd.
+
+    Compared as datetimes rather than as strings: ``isoformat`` omits a zero
+    microsecond, so a lexicographic minimum would be a property of how the
+    clock happened to fall, not of when the event happened.
+    """
+    if not value:
+        return None
+    try:
+        parsed = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.UTC)
+    return parsed.astimezone(dt.UTC)
+
+
+def _certification_window(
+    manifest: Any,
+    inventory: Sequence[dict[str, Any]],
+    *,
+    window_start_utc: str | None,
+    window_end_utc: str | None,
+) -> dict[str, Any]:
+    """Return the UTC interval the certification covers.
+
+    Derived from the record: the earliest instant it knows about (case creation,
+    an artifact's collection, a job's start) to the latest (a job's end, an
+    artifact's collection, the case's last write). An examiner may state the
+    interval instead — a warrant's window is a legal fact, not a property of the
+    case store — and the payload records which of the two it is. A window that
+    runs backwards is refused: an interval that ends before it starts certifies
+    nothing and would be signed anyway.
+    """
+    starts = [_instant(manifest.created_at_utc)]
+    ends = [_instant(manifest.updated_at_utc)]
+    for row in inventory:
+        collected = _instant(row.get("created_at_utc"))
+        starts.append(collected)
+        ends.append(collected)
+    for job in manifest.jobs:
+        starts.append(_instant(job.started_at_utc))
+        ends.append(_instant(job.ended_at_utc))
+
+    resolved_start = _instant(window_start_utc) if window_start_utc else None
+    resolved_end = _instant(window_end_utc) if window_end_utc else None
+    source = "examiner" if (resolved_start or resolved_end) else "case record"
+    if resolved_start is None:
+        resolved_start = min((value for value in starts if value is not None), default=None)
+    if resolved_end is None:
+        resolved_end = max((value for value in ends if value is not None), default=None)
+    if resolved_start is None or resolved_end is None:
+        raise ReportingError(
+            "The case record carries no timestamp to certify a UTC window from; "
+            "pass --window-start and --window-end"
+        )
+    if resolved_start > resolved_end:
+        raise ReportingError(
+            f"The certification window ends before it starts "
+            f"({resolved_start.isoformat()} > {resolved_end.isoformat()})"
+        )
+    return {
+        "start_utc": resolved_start.isoformat(),
+        "end_utc": resolved_end.isoformat(),
+        "timezone": "UTC",
+        "source": source,
+    }
+
+
+def case_certification_report(
+    case_dir: pathlib.Path,
+    *,
+    examiner: str | None = None,
+    window_start_utc: str | None = None,
+    window_end_utc: str | None = None,
+    notes: str | None = None,
+    _manifest: Any | None = None,
+) -> dict[str, Any]:
+    """Build the FRE 902(14) certification document for a case.
+
+    One integrity report supplies everything: the per-artifact recorded and
+    current SHA-256, the status of each, and the case-level verdicts. Re-hashing
+    here a second time would make the document a statement about a different
+    read of the same bytes than the one whose verdict it publishes.
+    """
+    manifest = _manifest or load_case_manifest(case_dir)
+    integrity = case_integrity_report(case_dir, _manifest=manifest)
+    summary = integrity["summary"]
+    inventory = integrity["artifacts"]
+    artifacts = [
+        {
+            "artifact_id": row["artifact_id"],
+            "name": pathlib.Path(str(row["path"])).name,
+            "path": row["path"],
+            "category": row["category"],
+            "source_command": row["source_command"],
+            "device_serial": row["device_serial"],
+            "collected_at_utc": row["created_at_utc"],
+            "size_bytes": (
+                row["current_size_bytes"]
+                if row["current_size_bytes"] is not None
+                else row["recorded_size_bytes"]
+            ),
+            "recorded_sha256": row["recorded_sha256"],
+            "current_sha256": row["current_sha256"],
+            "status": row["status"],
+        }
+        for row in inventory
+    ]
+    status_counts = Counter(row["status"] for row in inventory)
+    verdict = {
+        "case_record_status": integrity["case_record_status"],
+        "custody_chain_status": summary.get("custody_chain_status"),
+        "custody_chain_head_sha256": integrity["custody_chain"].get("chain_head_sha256"),
+        "audit_trail_status": summary.get("event_chain_status"),
+        "artifact_status_counts": dict(sorted(status_counts.items())),
+        "advisory": integrity["advisory"],
+    }
+    return build_certification_payload(
+        case={
+            "case_id": manifest.case_id,
+            "title": manifest.title,
+            "created_at_utc": manifest.created_at_utc,
+        },
+        examiner=examiner or manifest.examiner,
+        tool={
+            "name": branding.APP_NAME,
+            "version": branding.APP_VERSION,
+            "engine": branding.ENGINE_NAME,
+            "engine_version": branding.ENGINE_VERSION,
+        },
+        window=_certification_window(
+            manifest,
+            inventory,
+            window_start_utc=window_start_utc,
+            window_end_utc=window_end_utc,
+        ),
+        artifacts=artifacts,
+        verdict=verdict,
+        generated_at_utc=_utc_now(),
+        notes=notes,
+    )
+
+
+def certification_exit_status(payload: Mapping[str, Any]) -> int:
+    """Return the exit status for a written certification.
+
+    Same vocabulary as ``report integrity --check``: ``0`` only for a verified
+    case record, ``2`` for tampering or an unreadable artifact, ``1`` for any
+    other answer that is not a verification. A certification that exits 0 over
+    drifted evidence would be the claim-without-evidence defect this product
+    exists to remove.
+    """
+    verdict = str((payload.get("verdict") or {}).get("case_record_status") or "unknown")
+    return 0 if verdict == "verified" else 2 if verdict == "invalid" else 1

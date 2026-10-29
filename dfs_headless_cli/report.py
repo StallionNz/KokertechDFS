@@ -9,14 +9,22 @@ from rich.console import Console
 
 from dfs.core.case import (
     artifact_is_inside_case,
+    case_certification_report,
     case_chain_of_custody_items,
     case_chain_of_custody_report,
     case_integrity_report,
     case_output_path,
+    certification_exit_status,
     find_case_artifact,
     load_case_manifest,
     register_case_artifact,
     summarize_case_manifest,
+)
+from dfs.core.exceptions import ReportingError
+from dfs.modules.reporting.certification import (
+    canonical_json,
+    parse_utc_instant,
+    render_certification_text,
 )
 from dfs.modules.reporting.chain_of_custody import (
     EvidenceItem,
@@ -436,6 +444,134 @@ def chain_of_custody(
             description=f"GPG signature for the chain-of-custody report of case {resolved_case_id}.",
         )
     click.echo(str(output_path))
+
+
+@report.command("certify")
+@click.option(
+    "--case-dir",
+    type=click.Path(exists=True, file_okay=False, dir_okay=True),
+    required=True,
+    help="Case workspace to certify.",
+)
+@click.option("--examiner", required=False, help="Examiner named on the certification.")
+@click.option("--format", "out_format", type=click.Choice(["json", "text"]), default="json")
+@click.option("--output", type=click.Path(dir_okay=False), required=False)
+@click.option(
+    "--window-start",
+    required=False,
+    help="ISO-8601 UTC instant the certified window starts (default: the case record).",
+)
+@click.option(
+    "--window-end",
+    required=False,
+    help="ISO-8601 UTC instant the certified window ends (default: the case record).",
+)
+@click.option("--notes", default="")
+@click.option("--sign", is_flag=True, default=False)
+@click.option("--gpg-key-id", required=False)
+@click.option(
+    "--private-key",
+    type=click.Path(exists=True, dir_okay=False),
+    required=False,
+    help="RSA private key for a detached signature instead of GPG.",
+)
+def certify(
+    case_dir: str,
+    examiner: str | None,
+    out_format: str,
+    output: str | None,
+    window_start: str | None,
+    window_end: str | None,
+    notes: str,
+    sign: bool,
+    gpg_key_id: str | None,
+    private_key: str | None,
+) -> None:
+    """Emit a FRE 902(14) certification of a case, and optionally sign it.
+
+    The document names the examiner, the tool and its version, the UTC window
+    the evidence was collected in, and one SHA-256 pair per artifact (recorded
+    and re-read at export). It is written as canonical JSON, so a detached
+    signature covers exactly the bytes an examiner keeps. The exit status is the
+    case record's verdict: 0 verified, 2 tampering or an unreadable artifact, 1
+    anything else that is not a verification.
+    """
+    case_path = pathlib.Path(case_dir)
+    manifest = load_case_manifest(case_path)
+    try:
+        resolved_start = (
+            parse_utc_instant(window_start, flag="--window-start") if window_start else None
+        )
+        resolved_end = parse_utc_instant(window_end, flag="--window-end") if window_end else None
+        payload = case_certification_report(
+            case_path,
+            examiner=examiner,
+            window_start_utc=resolved_start,
+            window_end_utc=resolved_end,
+            notes=notes or None,
+        )
+    except (ValueError, ReportingError) as exc:
+        raise click.BadParameter(str(exc), param_hint="--window-start") from exc
+
+    suffix = "json" if out_format == "json" else "txt"
+    output_path = (
+        pathlib.Path(output)
+        if output
+        else _default_output(case_path, filename=f"certification_{manifest.case_id}.{suffix}")
+    )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    if out_format == "json":
+        output_path.write_bytes(canonical_json(payload))
+    else:
+        output_path.write_text(render_certification_text(payload), encoding="utf-8")
+
+    signature = (
+        sign_report_file(
+            output_path,
+            key_id=gpg_key_id,
+            private_key_path=pathlib.Path(private_key) if private_key else None,
+        )
+        if sign
+        else {"status": "not-requested"}
+    )
+
+    _register_output(
+        case_path,
+        output_path=output_path,
+        category="certification",
+        source_command="report certify",
+        case_id=manifest.case_id,
+        metadata={
+            "format": out_format,
+            "case_record_status": payload["verdict"]["case_record_status"],
+            "artifact_count": len(payload["artifacts"]),
+            "window": payload["window"],
+            "digest": payload["digest"]["value"],
+            "signature_status": signature.get("status"),
+        },
+        description=f"FRE 902(14) certification of case {manifest.case_id} "
+        f"({len(payload['artifacts'])} artifacts, digest {payload['digest']['value'][:12]}).",
+    )
+    if case_path and signature.get("status") == "signed" and signature.get("signature_path"):
+        _register_output(
+            case_path,
+            output_path=pathlib.Path(str(signature["signature_path"])),
+            category="certification-signature",
+            source_command="report certify",
+            case_id=manifest.case_id,
+            metadata={"signed_output": str(output_path)},
+            description=f"Detached signature for the certification of case {manifest.case_id}.",
+        )
+    click.echo(str(output_path))
+
+    code = certification_exit_status(payload)
+    if code:
+        click.echo(
+            f"case record: {payload['verdict']['case_record_status']} — "
+            f"{payload['verdict']['advisory']}",
+            err=True,
+        )
+        raise SystemExit(code)
 
 
 @report.command("integrity")
