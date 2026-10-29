@@ -56,6 +56,9 @@ class _Analysis:
     #: Mirrors ``SqliteAnalysis.summary``; the CLI reads the truncation marker
     #: from it, so a double without it is not the production shape.
     summary: dict[str, object] = dataclasses.field(default_factory=dict)
+    #: Mirrors ``SqliteAnalysis.pragma``, which the CLI reads for the header's
+    #: journal version.
+    pragma: dict[str, object] = dataclasses.field(default_factory=dict)
 
 
 @dataclasses.dataclass
@@ -118,6 +121,92 @@ def test_recover_passes_the_budget_and_fragment_cap_through(
     )
 
     assert seen == {"max_fragments": 12, "max_bytes": 4096}
+
+
+def _database_with_url_pages(path: pathlib.Path, count: int) -> pathlib.Path:
+    """One URL per page, so the fragment count is exactly *count*."""
+    page_size = 4096
+    header = bytearray(b"SQLite format 3\x00" + b"\x00" * (100 - 16))
+    header[16:18] = page_size.to_bytes(2, "big")
+    pages = [bytes(header) + b"\x00" * (page_size - len(header))]
+    for index in range(count):
+        page = bytearray(page_size)
+        url = f"https://example.com/{index:03d}".encode()
+        page[300 : 300 + len(url)] = url
+        pages.append(bytes(page))
+    path.write_bytes(b"".join(pages))
+    return path
+
+
+def test_recover_names_the_fragment_cap_when_it_binds(monkeypatch, tmp_path: pathlib.Path) -> None:
+    """A capped run must not read as a census — on the console or in the case.
+
+    `--max-fragments` stopped the scan and only `truncated` (the byte budget) was
+    reported, so the count printed was indistinguishable from a full recovery.
+    """
+    from dfs_headless_cli import forensics as forensics_cli
+
+    db = _database_with_url_pages(tmp_path / "many.db", 12)
+    printed: list[str] = []
+    registered: list[dict[str, object]] = []
+    monkeypatch.setattr(forensics_cli, "console", _capturing_console(printed))
+    monkeypatch.setattr(
+        forensics_cli,
+        "case_output_path",
+        lambda case_dir, area, filename: case_dir / area / filename,
+    )
+    monkeypatch.setattr(
+        forensics_cli, "register_case_artifact", lambda **kwargs: registered.append(kwargs)
+    )
+    monkeypatch.setattr(forensics_cli, "find_case_artifact", lambda *_a, **_k: None)
+    case_dir = tmp_path / "case"
+    (case_dir / "derived").mkdir(parents=True)
+
+    result = CliRunner().invoke(
+        forensics_cli.forensics,
+        ["recover", str(db), "--max-fragments", "5", "--case-dir", str(case_dir)],
+    )
+
+    assert result.exit_code == 0, result.output
+    cap_line = next(line for line in printed if line.startswith("Fragment cap:"))
+    assert "--max-fragments 5" in cap_line
+    assert "sample" in cap_line
+    metadata = registered[0]["metadata"]
+    assert isinstance(metadata, dict)
+    assert metadata["max_fragments"] == 5
+    assert metadata["fragment_cap_reached"] is True
+
+
+def test_recover_says_nothing_about_a_cap_that_did_not_bind(
+    monkeypatch, tmp_path: pathlib.Path
+) -> None:
+    from dfs_headless_cli import forensics as forensics_cli
+
+    db = _database_with_url_pages(tmp_path / "few.db", 3)
+    printed: list[str] = []
+    monkeypatch.setattr(forensics_cli, "console", _capturing_console(printed))
+
+    result = CliRunner().invoke(
+        forensics_cli.forensics, ["recover", str(db), "--max-fragments", "50"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert not [line for line in printed if line.startswith("Fragment cap:")]
+
+
+def test_the_tui_says_a_recovery_was_capped(tmp_path: pathlib.Path) -> None:
+    """The panel's one-line answer is a count; a capped count must say so."""
+    from tests.unit.test_tui_callback import DummyApp, build_tui_callback
+
+    db = _database_with_url_pages(tmp_path / "tui-many.db", 600)
+    callback = build_tui_callback(DummyApp())
+
+    result = callback("forensics.recover", {"path": str(db)})
+
+    assert result is not None
+    assert result["ok"] is True, result
+    assert "500-fragment cap" in result["message"], result["message"]
+    assert "sample" in result["message"]
 
 
 def test_carve_passes_the_ceiling_through(monkeypatch, tmp_path: pathlib.Path) -> None:

@@ -28,6 +28,19 @@ completes (see `conductor/workflow.md`).
   `tests/unit/test_forensics_sqlite_analyzer.py::test_the_header_journal_version_is_reported_beside_the_connections`
   and `tests/conformance/test_cftt_sqlite_recovery.py::test_sft01_the_header_journal_version_is_reported`.
 
+- **A capped SQLite recovery says it was capped.** `--max-fragments` stopped the
+  scan and the summary reported a `fragment_count` equal to the cap with
+  `truncated: false` — the byte budget's answer — so a capped scan was
+  indistinguishable from a census of the database, which is exactly what CFTT
+  SFT-03 (CA-11, "all recoverable rows") asks for. The summary now carries
+  `max_fragments` and `fragment_cap_reached`, each source is asked for one
+  fragment past the cap so "more remain" is observed rather than inferred from
+  the count matching the limit, and `dfs forensics recover`, its case metadata,
+  the TUI callback and the TUI's result context all repeat the cap. Closes gap
+  G-2 of the CFTT self-run. Pinned by
+  `tests/unit/test_forensics_recovery.py::test_a_fragment_cap_says_it_was_reached`
+  and `tests/conformance/test_cftt_sqlite_recovery.py::test_a_fragment_cap_says_it_was_reached`.
+
 ### Added
 
 - **The CFTT Federated Testing SQLite data recovery cases run in the suite, and

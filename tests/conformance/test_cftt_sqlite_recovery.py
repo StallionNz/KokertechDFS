@@ -537,20 +537,23 @@ def test_sft08_wal_frames_are_sequenced_but_not_as_transactions(
     )
 
 
-def test_a_fragment_cap_does_not_read_as_a_complete_scan(tmp_path: pathlib.Path) -> None:
-    """Known gap G-2: `--max-fragments` is a cap, and the summary does not say so.
+def test_a_fragment_cap_says_it_was_reached(tmp_path: pathlib.Path) -> None:
+    """SFT-03 (CA-11): a capped scan is a sample, and the summary says so.
 
     `summary.truncated` describes the *scan budget* (`--max-bytes`), not the
-    fragment cap, so a run that stopped at 5 says `truncated: false` and an
-    examiner has no field telling a sample from a census. CFTT's CA-11 asks for
-    "all recoverable rows", so this matters to the verdict.
+    fragment cap, so a run that stopped at 5 used to say `truncated: false` with
+    no field telling a sample from a census — and CFTT's CA-11 asks for "all
+    recoverable rows". This was gap G-2 in the 2026-10-30 self-run and is closed.
     """
     with _sft03_fixture(tmp_path, journal_mode="PERSIST") as db:
-        payload = _recover(db, max_fragments=5)
+        capped = _recover(db, max_fragments=5)["summary"]
+        whole = _recover(db)["summary"]
 
-    assert payload["summary"]["fragment_count"] == 5
-    assert payload["summary"]["truncated"] is False, "G-2: the cap is invisible"
-    assert "max_fragments" not in payload["summary"], "G-2: the cap is now reported"
+    assert capped["fragment_count"] == 5
+    assert capped["max_fragments"] == 5
+    assert capped["fragment_cap_reached"] is True
+    assert capped["truncated"] is False, "the byte budget was not the limit"
+    assert whole["fragment_cap_reached"] is False, "this run read every source"
 
 
 def test_the_scan_budget_is_reported_as_truncation(tmp_path: pathlib.Path) -> None:

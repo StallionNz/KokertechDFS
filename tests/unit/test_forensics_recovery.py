@@ -109,6 +109,64 @@ def test_recovery_scans_only_the_budget_and_reports_truncation(
     assert url.decode() not in [fragment["text"] for fragment in partial["fragments"]]
 
 
+def _database_with_url_pages(path: pathlib.Path, count: int) -> pathlib.Path:
+    """One URL per page, so the fragment count is exactly *count*."""
+    page_size = 4096
+    header_page = _sqlite_header(page_size) + b"\x00" * (page_size - len(_sqlite_header(page_size)))
+    pages = [header_page]
+    for index in range(count):
+        page = bytearray(page_size)
+        url = f"https://example.com/{index:03d}".encode()
+        page[300 : 300 + len(url)] = url
+        pages.append(bytes(page))
+    path.write_bytes(b"".join(pages))
+    return path
+
+
+def test_a_fragment_cap_says_it_was_reached(tmp_path: pathlib.Path) -> None:
+    """CFTT SFT-03 (CA-11) asks for *all* recoverable rows.
+
+    `--max-fragments` stops the scan and the summary reported a `fragment_count`
+    equal to the cap with `truncated: false`, so a capped run was
+    indistinguishable from a complete one. The cap in force and whether it bound
+    are both in the summary now.
+    """
+    db = _database_with_url_pages(tmp_path / "many.db", 12)
+
+    summary = recover_deleted_records(db, max_fragments=5)["summary"]
+
+    assert summary["fragment_count"] == 5
+    assert summary["max_fragments"] == 5
+    assert summary["fragment_cap_reached"] is True
+    assert summary["truncated"] is False, "the byte budget was not the limit"
+
+
+def test_a_scan_that_reaches_the_end_is_not_reported_as_capped(
+    tmp_path: pathlib.Path,
+) -> None:
+    db = _database_with_url_pages(tmp_path / "few.db", 3)
+
+    summary = recover_deleted_records(db, max_fragments=50)["summary"]
+
+    assert summary["fragment_count"] == 3
+    assert summary["max_fragments"] == 50
+    assert summary["fragment_cap_reached"] is False
+
+
+def test_a_scan_that_ends_exactly_at_the_cap_is_not_capped(tmp_path: pathlib.Path) -> None:
+    """Equality with the cap is not evidence of a cut: every source was read.
+
+    The cap probe asks each source for one fragment past the cap, so "more
+    remain" is observed rather than inferred from the count matching the limit.
+    """
+    db = _database_with_url_pages(tmp_path / "exact.db", 4)
+
+    summary = recover_deleted_records(db, max_fragments=4)["summary"]
+
+    assert summary["fragment_count"] == 4
+    assert summary["fragment_cap_reached"] is False
+
+
 def test_recovery_marks_a_journal_it_only_partly_read(tmp_path: pathlib.Path) -> None:
     """The side files obey the same budget, and each says when it was cut short."""
     from dfs.modules.forensics import recovery as recovery_mod

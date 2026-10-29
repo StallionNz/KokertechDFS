@@ -351,6 +351,55 @@ fn build_result_view_content_includes_forensics_context() {
 }
 
 #[test]
+fn build_result_view_content_names_a_capped_recovery() {
+    let content = build_result_view_content(
+        Some("Recovery saved to ./cases/CASE-555/derived/recovered_msgs.json"),
+        &[ResultPath {
+            label: "Output".to_string(),
+            value: "./cases/CASE-555/derived/recovered_msgs.json".to_string(),
+        }],
+        &serde_json::json!({
+            "fragments": [{"text": "https://example.com/x"}],
+            "summary": {
+                "fragment_count": 500,
+                "high_confidence_count": 12,
+                "max_fragments": 500,
+                "fragment_cap_reached": true
+            }
+        })
+        .to_string(),
+        Some("./cases/CASE-555"),
+    );
+
+    assert!(content
+        .contains("- Recovered fragments: 500 (stopped at the 500-fragment cap; more remain)"));
+}
+
+#[test]
+fn build_result_view_content_does_not_call_an_uncapped_recovery_capped() {
+    let content = build_result_view_content(
+        Some("Recovery saved to ./cases/CASE-556/derived/recovered_msgs.json"),
+        &[ResultPath {
+            label: "Output".to_string(),
+            value: "./cases/CASE-556/derived/recovered_msgs.json".to_string(),
+        }],
+        &serde_json::json!({
+            "fragments": [{"text": "https://example.com/x"}],
+            "summary": {
+                "fragment_count": 7,
+                "max_fragments": 500,
+                "fragment_cap_reached": false
+            }
+        })
+        .to_string(),
+        Some("./cases/CASE-556"),
+    );
+
+    assert!(content.contains("- Recovered fragments: 7"));
+    assert!(!content.contains("stopped at the"));
+}
+
+#[test]
 fn build_result_view_content_includes_security_context() {
     let content = build_result_view_content(
         Some("Attack-surface assessment saved to ./cases/CASE-444/derived/attack_surface.json"),

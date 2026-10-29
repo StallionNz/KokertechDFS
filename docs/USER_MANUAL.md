@@ -513,7 +513,7 @@ Carves deleted row records from database free pages and write-ahead logs (`.wal`
 dfs --cli forensics recover "/cases/CASE-2026-001/evidence/mmssms.db" \
   --case-dir "/cases/CASE-2026-001"
 ```
-*The database, its `-journal` and its `-wal` are streamed in fixed-size segments, so memory stays flat however large the file is — a 256 MiB database peaks around 24 MiB, and the peak is the same at 64 MiB. `--max-fragments` caps the returned fragments (default 500). `--max-bytes <bytes>` stops the scan at that many bytes; it is a budget, not a limit, so the result records `truncated: true` with `scanned_bytes`, `size_bytes` and `budget_bytes` instead of failing, and the console says so.*
+*The database, its `-journal` and its `-wal` are streamed in fixed-size segments, so memory stays flat however large the file is — a 256 MiB database peaks around 24 MiB, and the peak is the same at 64 MiB. `--max-fragments` caps the returned fragments (default 500), and a run that stops there says so rather than passing a sample off as a census: the summary carries `max_fragments` and `fragment_cap_reached`, the command prints `Fragment cap: stopped at --max-fragments N; fragments returned are a sample`, and the TUI's one-line result says the same. The cap and the byte budget are separate facts — `fragment_cap_reached` can be true while `truncated` is false. `--max-bytes <bytes>` stops the scan at that many bytes; it is a budget, not a limit, so the result records `truncated: true` with `scanned_bytes`, `size_bytes` and `budget_bytes` instead of failing, and the console says so.*
 
 #### 4. Unified Timeline Reconstruction
 Correlates timestamps across SMS, call logs, browser sessions, chat messages, and location fixes into a unified chronological event ledger:

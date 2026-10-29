@@ -40,7 +40,20 @@ pub(crate) fn build_forensics_context_section(parsed: Option<&Value>) -> Option<
 
         if root.get("fragments").and_then(Value::as_array).is_some() {
             if let Some(fragment_count) = summary.get("fragment_count").and_then(Value::as_u64) {
-                lines.push(format!("- Recovered fragments: {}", fragment_count));
+                // `--max-fragments` stops the scan, and a count equal to the cap
+                // read as a census until the summary said the cap had bound.
+                if summary.get("fragment_cap_reached").and_then(Value::as_bool) == Some(true) {
+                    let cap = summary
+                        .get("max_fragments")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(fragment_count);
+                    lines.push(format!(
+                        "- Recovered fragments: {} (stopped at the {}-fragment cap; more remain)",
+                        fragment_count, cap
+                    ));
+                } else {
+                    lines.push(format!("- Recovered fragments: {}", fragment_count));
+                }
             }
             if let Some(high_confidence) =
                 summary.get("high_confidence_count").and_then(Value::as_u64)

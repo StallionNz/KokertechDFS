@@ -558,6 +558,20 @@ def _warn_if_truncated(payload: dict[str, Any]) -> None:
     )
 
 
+def _warn_if_fragment_capped(payload: dict[str, Any]) -> None:
+    """Say the scan stopped at the fragment cap, so a sample is not a census.
+
+    ``truncated`` is the byte budget's answer, and it stays false when the cap is
+    what stopped the scan — which is exactly why the cap needs its own sentence.
+    """
+    if not payload.get("fragment_cap_reached"):
+        return
+    console.print(
+        f"Fragment cap: stopped at --max-fragments {payload.get('max_fragments')}; "
+        "fragments returned are a sample"
+    )
+
+
 @forensics.command("recover")
 @click.argument("db_path", type=READABLE_FILE)
 @click.option(
@@ -584,6 +598,7 @@ def recover_cmd(
 ) -> None:
     payload = recover_deleted_records(db_path, max_fragments=max_fragments, max_bytes=max_bytes)
     _warn_if_truncated(payload.get("summary", {}))
+    _warn_if_fragment_capped(payload.get("summary", {}))
     output, derived = _resolve_forensics_output(
         output, case_dir, area="derived", filename=f"recovered_{db_path.stem}.json"
     )
@@ -602,6 +617,10 @@ def recover_cmd(
                 "high_confidence_count": payload.get("summary", {}).get("high_confidence_count", 0),
                 "scanned_bytes": payload.get("summary", {}).get("scanned_bytes", 0),
                 "truncated": payload.get("summary", {}).get("truncated", False),
+                "max_fragments": payload.get("summary", {}).get("max_fragments"),
+                "fragment_cap_reached": payload.get("summary", {}).get(
+                    "fragment_cap_reached", False
+                ),
             },
         )
         if derived:

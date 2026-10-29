@@ -89,10 +89,18 @@ def recover_deleted_records(
         sources = _recovery_sources(reader, db_path, page_size=page_size, budget=max_bytes)
         fragments: list[dict[str, Any]] = []
         for source in sources:
-            fragments.extend(_fragments_from_source(source, limit=max_fragments))
-            if len(fragments) >= max_fragments:
+            # One fragment past the cap is the probe that makes "more remain" an
+            # observation rather than an inference: a source holding exactly
+            # `max_fragments` fragments cannot show whether the scan finished, and
+            # equality with the cap is not evidence that it stopped there.
+            fragments.extend(_fragments_from_source(source, limit=max_fragments + 1))
+            if len(fragments) > max_fragments:
                 break
         unique = _dedupe_fragments(fragments)[:max_fragments]
+        # The scan stopped because of the cap, not because the evidence ended.
+        # `truncated` below describes the byte budget only: the two limits answer
+        # different questions and neither may stand for the other.
+        cap_reached = len(fragments) > max_fragments
         source_counts = Counter(
             str(fragment.get("source_kind") or "unknown") for fragment in unique
         )
@@ -116,6 +124,8 @@ def recover_deleted_records(
         }
         summary = {
             "fragment_count": len(unique),
+            "max_fragments": max_fragments,
+            "fragment_cap_reached": cap_reached,
             "page_size": page_size,
             "high_confidence_count": sum(
                 1 for fragment in unique if fragment.get("confidence") == "high"

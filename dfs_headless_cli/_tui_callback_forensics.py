@@ -485,6 +485,16 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
             filename=f"recovered_{path.stem}.json",
         )
         payload = recover_deleted_records(path)
+        summary = payload.get("summary", {}) or {}
+        # The panel's one-line answer is the fragment count, so a count equal to
+        # the cap read as the whole database until the summary said it had bound.
+        if summary.get("fragment_cap_reached"):
+            described = (
+                f"Recovery: {len(payload.get('fragments', []))} fragments, stopped at the "
+                f"{summary.get('max_fragments')}-fragment cap; the result is a sample"
+            )
+        else:
+            described = "Recovery complete"
         if output is not None:
             write_json(output, payload)
             input_paths = [str(path)]
@@ -497,13 +507,13 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
                 parent_artifact_ids=_parent_artifact_ids(case_dir, input_paths),
                 metadata={
                     "fragment_count": len(payload.get("fragments", [])),
-                    "high_confidence_count": payload.get("summary", {}).get(
-                        "high_confidence_count", 0
-                    ),
+                    "high_confidence_count": summary.get("high_confidence_count", 0),
+                    "max_fragments": summary.get("max_fragments"),
+                    "fragment_cap_reached": summary.get("fragment_cap_reached", False),
                 },
             )
             return _ok(payload, f"Recovery saved to {output}")
-        return _ok(payload, "Recovery complete")
+        return _ok(payload, described)
 
     if action == "forensics.carve":
         path = pathlib.Path(_require(params, "path"))
