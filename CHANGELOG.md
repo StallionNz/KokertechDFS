@@ -43,6 +43,23 @@ completes (see `conductor/workflow.md`).
 
 ### Added
 
+- **The CFTT cases also run against NIST's own `cfreds` SQLite data sets, and
+  the report records where the tool fails them.** The first self-run used
+  generated fixtures because NIST's data sets were not downloaded; they are
+  public, behind a single-page portal whose API lists them
+  (`https://cfreds.nist.gov/api/datasets`, then a Drive folder per data set), so
+  `tests/conformance/test_cftt_cfreds_datasets.py` now runs SFT-01, SFT-03 and
+  SFT-05 against the three folders NIST ships — 23 files, 412,379,453 bytes —
+  when `DFS_CFREDS_SQLITE` points at them, and skips with the reason when it does
+  not. On NIST's files SFT-01 and SFT-05 are met: the header's journal version is
+  the only way to tell a checkpointed WAL file from a rollback one, and the BLOB
+  data set reports all six documented types. SFT-03 is **not** met: NIST deletes
+  100 `invoice_items` rows and modifies 100 more, every column of that table is
+  an integer or a real, so the `-wal` frames and `-journal` are read and yield
+  nothing while 545 and 551 fragments come from the live tables. That is
+  evidence for gaps G-3 and G-4, and the report's section 5 states it as
+  not-as-expected rather than repeating the generated-fixture pass.
+
 - **The CFTT Federated Testing SQLite data recovery cases run in the suite, and
   the first self-run report is in the tree.** NIST's SQLite module states eight
   test cases and thirteen core plus eight optional assertions; nothing here had
