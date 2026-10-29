@@ -6,9 +6,12 @@ is published from a commit the gates did not see.
 
 ## What a tag produces
 
-Pushing a tag that starts with `v` (for example `v1.3.0`) runs the `release` job
+Pushing a tag that starts with `v` (for example `v1.4.0`) runs the `release` job
 in `.github/workflows/ci.yml` after every other job has passed. It attaches four
-assets to the GitHub release:
+assets to the GitHub release, and the `publish` job then sends the wheel and the
+sdist to PyPI (see [Publishing to PyPI](#publishing-to-pypi)).
+
+The four GitHub release assets:
 
 | Asset | What it is |
 |---|---|
@@ -34,6 +37,54 @@ console script it just installed. A wheel left in `dist/` from a previous
 version installs cleanly and answers `--version`; it is now a failed gate rather
 than a log line. `--exe` exits 2 when the script is missing or its output is not
 a version line, so "could not measure" is not a pass here either.
+
+## Publishing to PyPI
+
+The `publish` job runs on the same tag, after `release`, and uploads
+`dfs-<version>-*.whl` and `dfs-<version>.tar.gz`. There is no API token or
+password anywhere: the job mints an OIDC token (`id-token: write`), and PyPI's
+trusted publisher for the project checks the claims against what was registered
+there. `environment: pypi` in the job is part of that claim — a run that is not
+in that environment is not the run PyPI was told to trust.
+
+One-time setup, none of which lives in this repository:
+
+1. Register the project on PyPI (the name `dfs` is unregistered as of
+   2026-10-30; if it is taken by the time a release runs, the upload fails with
+   PyPI's own message and the name has to be settled before the tag is pushed).
+2. Add a **trusted publisher** for it: owner and repository of this checkout,
+   workflow file `ci.yml`, environment `pypi`. Nothing else needs to match.
+3. Create the `pypi` environment in the repository settings. If it is given
+   required reviewers, the upload waits for them — the tag has already built and
+   attached the GitHub release by then, so an approval delay publishes nothing
+   half-finished.
+
+What the job does, in order: downloads the `release-<tag>` artifact the release
+job uploaded (it does not rebuild — a second build would publish bytes no
+`SHA256SUMS` line describes), refuses a tag that does not name
+`[project].version`, re-checks `SHA256SUMS` against the files it received,
+stages only the wheel and the sdist into `dist/pypi/`, attests both with
+`actions/attest-build-provenance`, and uploads them. `attestations: true` also
+publishes PEP 740 provenance to PyPI, signed with the same identity.
+
+Verify provenance after installing the file, or before:
+
+```bash
+gh attestation verify dist/dfs-<version>-*.whl --repo <owner>/<repo>
+```
+
+That answers which workflow, commit and run produced the artifact. It proves the
+build is attributable, not that the code is safe; the gates and `SHA256SUMS`
+cover different questions, and none of the three is a signature by a person.
+
+**A version is published once.** PyPI refuses a second upload of the same file
+name, so a re-tagged `v1.4.0` fails at the publish step rather than replacing
+what someone may already have installed. Bump the version and tag again.
+
+**Today the wheel is `win_amd64`.** The build runs on `windows-latest` because
+the bundle it ships is a Windows build, so no Linux or macOS wheel exists yet;
+those platforms install from the sdist (which needs a Rust toolchain) or use the
+frozen bundle from the GitHub release.
 
 ## Building an artifact by hand
 

@@ -10,7 +10,30 @@ completes (see `conductor/workflow.md`).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-10-30
+
 ### Added
+
+- **A tag now publishes the wheel and sdist to PyPI, with provenance.** The
+  `release` job attached four assets to a GitHub release, but no distribution
+  ever reached an index: `pip install dfs` installed nothing, and "the shipped
+  package" was whichever wheel someone had built by hand. A `publish` job now
+  runs on the same `v*` tag, after `release`, and uploads through PyPI's trusted
+  publishing — the workflow's OIDC token is the credential and PyPI's
+  trusted-publisher entry names this repository, `ci.yml` and the `pypi`
+  environment, so no API token exists to leak. It downloads the `release-<tag>`
+  artifact rather than rebuilding, re-checks `SHA256SUMS` against the files it
+  received, and stages only `dist/dfs-*.whl` and `dist/dfs-*.tar.gz` for upload,
+  so the Windows bundle attached to the GitHub release cannot reach PyPI and a
+  stray wheel from an earlier build cannot ride along in the directory. Both
+  files carry a build-provenance attestation (`actions/attest-build-provenance`,
+  verifiable with `gh attestation verify`), and `attestations: true` publishes
+  PEP 740 provenance to PyPI itself, so an installer can check the download
+  against the commit it was built from. `scripts/check_bundle_version.py --tag`
+  gates the job on the tag naming the version in `pyproject.toml` — a `v1.4.0`
+  tag over a 1.3.1 tree would otherwise upload dfs-1.3.1 under a release called
+  v1.4.0, and PyPI would accept it. Pinned by `tests/unit/test_release_publish.py`
+  and four `--tag` cases in `tests/unit/test_bundle_version_gate.py`.
 
 - **`dfs report certify` emits the FRE 902(14) certification a tender needs.**
   The tool could re-hash a case and sign a report, but nothing produced the one

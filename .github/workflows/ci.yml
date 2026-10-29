@@ -530,3 +530,76 @@ jobs:
             (Get-ChildItem dist/kokertechdfs-*.zip | Select-Object -ExpandProperty FullName) `
             dist/SHA256SUMS
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed with exit code $LASTEXITCODE" }
+
+  # A tag produced a GitHub release but never reached an index, so `pip install
+  # dfs` installed nothing and "the shipped package" was whatever had been built
+  # by hand on one workstation. This job uploads the wheel and the sdist that the
+  # release job already hashed — not a second build — through PyPI's trusted
+  # publishing: the OIDC token from this run is the credential, and PyPI's
+  # trusted-publisher entry for the project names this repository, this workflow
+  # file and the `pypi` environment. No API token exists anywhere to leak.
+  #
+  # The same identity signs a build-provenance attestation over those files, so
+  # `gh attestation verify` can answer which commit and which run produced the
+  # wheel someone installed. Nothing is published from a commit the gates did
+  # not see: `needs: [release]` is the whole provenance chain, and `release` in
+  # turn needs every other job.
+  publish:
+    name: publish (PyPI)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [release]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/dfs
+    permissions:
+      contents: read
+      # The credential: PyPI's trusted publisher checks the claim this mints.
+      id-token: write
+      # `actions/attest-build-provenance` records the attestation on the repo.
+      attestations: write
+    steps:
+      # The exact files `release` hashed, taken from the artifact it uploaded.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: release-${{ github.ref_name }}
+          path: dist
+
+      # The tag is what a user types into `pip install`. A v1.4.0 tag over a tree
+      # that still says 1.3.1 in pyproject.toml would upload dfs-1.3.1 under a
+      # release called v1.4.0, and PyPI would not care.
+      - name: The tag names the version in pyproject.toml
+        run: python3 scripts/check_bundle_version.py --tag "${{ github.ref_name }}"
+
+      # The sums were written by the job that hashed the files. Re-reading them
+      # here is the difference between publishing what was checked and publishing
+      # whatever arrived in `dist/`.
+      - name: SHA256SUMS matches the downloaded files
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
+
+      # PyPI takes distributions, not the Windows bundle. Build the upload
+      # directory from the two files by name, so a third file in `dist/` (the
+      # bundle zip, a stray wheel from an earlier build) cannot be published by
+      # the directory it happens to sit in.
+      - name: Stage the distributions for upload
+        run: |
+          mkdir -p dist/pypi
+          cp dist/dfs-*.whl dist/dfs-*.tar.gz dist/pypi/
+          ls -l dist/pypi
+
+      - name: Attest the build provenance of the wheel and sdist
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4
+        with:
+          subject-path: |
+            dist/dfs-*.whl
+            dist/dfs-*.tar.gz
+
+      # `attestations: true` also publishes PEP 740 provenance to PyPI itself,
+      # signed with the same OIDC identity, so an installer can check the file it
+      # downloads against the commit it was built from.
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@aef6c9b6e301dc803e1bc9133e9ce67ae9b0906b  # v1.14.3
+        with:
+          packages-dir: dist/pypi/
+          attestations: true

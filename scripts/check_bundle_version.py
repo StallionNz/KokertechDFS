@@ -19,19 +19,27 @@ into `dfs.__version__` and the Rust crates. A frozen bundle bakes
 `dfs.__version__` in at build time, so a mismatch means the tree was frozen before
 the bump — or that `dist/` still holds a previous release.
 
+``--tag`` applies the same comparison to a release tag, the name a user types
+into `pip install` and the name the GitHub release carries. A `v1.4.0` tag over
+a tree that still says 1.3.1 in `pyproject.toml` used to publish dfs-1.3.1
+under a release called v1.4.0 — two names for one build, and the wrong one is
+the one people install.
+
 Three outcomes, deliberately distinct:
 
 * ``ok`` — both the product and the engine version equal pyproject.
-* ``mismatch`` — the executable answers and names another version. Exit 1.
+* ``mismatch`` — the executable answers and names another version, or the tag
+  names another one. Exit 1.
 * ``unchecked`` — the executable is absent, will not start, exits non-zero or
-  prints something that is not a version line. Exit 2: the gate could not measure
-  it, which is not a pass.
+  prints something that is not a version line; or the tag does not name a
+  version at all. Exit 2: the gate could not measure it, which is not a pass.
 
 Usage::
 
     python scripts/check_bundle_version.py            # checks dist/
     python scripts/check_bundle_version.py path/to/dist
     python scripts/check_bundle_version.py --exe .venv/bin/dfs
+    python scripts/check_bundle_version.py --tag v1.4.0
 """
 
 from __future__ import annotations
@@ -78,6 +86,21 @@ class Result:
     exe: pathlib.Path
     status: str
     detail: str
+
+
+@dataclass(frozen=True)
+class TagResult:
+    """What a release tag names, and whether it agreed with the release number."""
+
+    tag: str
+    status: str
+    detail: str
+
+
+#: The release job triggers on `v*`; the version is what follows. A tag whose
+#: remainder does not start with a digit (`latest`, `vNext`, a branch name typed
+#: into the tag box) cannot be compared with a version, so it is `unchecked`.
+TAG_SHAPE = re.compile(r"^v?(?P<version>[0-9][0-9A-Za-z._-]*)$")
 
 
 def expected_version(pyproject: pathlib.Path = PYPROJECT) -> str:
@@ -147,6 +170,31 @@ def check_executable(
     return Result(exe, OK, f"{exe} -> KokertechDFS v{product} (engine dfs v{engine})")
 
 
+def check_tag(tag: str, expected: str) -> TagResult:
+    """Compare the version a release tag names with *expected*.
+
+    Only a leading ``v`` is stripped: a tag and a version that differ in any
+    other character are two names for one build, which is the defect this mode
+    exists to catch, and normalising them here would hide it.
+    """
+    match = TAG_SHAPE.match(tag.strip())
+    if match is None:
+        return TagResult(
+            tag,
+            UNCHECKED,
+            f"{tag!r} does not name a version (expected v{expected}; the release "
+            "job only runs on a v* tag)",
+        )
+    version = match.group("version")
+    if version.lower() != expected.lower():
+        return TagResult(
+            tag,
+            MISMATCH,
+            f"tag {tag} names v{version}, not v{expected} from pyproject.toml",
+        )
+    return TagResult(tag, OK, f"tag {tag} names v{version}, matching pyproject.toml")
+
+
 def check_dist(
     dist: pathlib.Path,
     expected: str,
@@ -181,9 +229,35 @@ def main(
             "script a freshly built wheel installed"
         ),
     )
+    parser.add_argument(
+        "--tag",
+        metavar="TAG",
+        default=None,
+        help="compare this release tag with [project].version instead of a build",
+    )
     args = parser.parse_args(argv)
 
     want = expected if expected is not None else expected_version()
+    if args.tag is not None:
+        tagged = check_tag(args.tag, want)
+        print(f"release tag: {tagged.detail}")
+        if tagged.status == MISMATCH:
+            print(
+                "release tag: the tag and pyproject.toml disagree. The tag is the "
+                "version people install, so a tag over another tree publishes the "
+                "wrong release; bump [project].version (and the crates) before "
+                "tagging, or tag the version the tree carries.",
+                file=sys.stderr,
+            )
+            return FAILED
+        if tagged.status != OK:
+            print(
+                "release tag: the tag could not be compared with pyproject.toml, so "
+                "this is not a pass. Tag the release as v<version>.",
+                file=sys.stderr,
+            )
+            return SETUP_FAILED
+        return PASS
     if args.exe:
         results = [check_executable(path, want, runner) for path in args.exe]
         label = "installed cli version"

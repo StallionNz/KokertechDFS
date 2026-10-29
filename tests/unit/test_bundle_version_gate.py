@@ -232,6 +232,40 @@ def test_an_absent_console_script_is_a_setup_failure_not_a_pass(
     assert exit_code == gate.SETUP_FAILED
 
 
+def test_a_tag_that_names_the_pyproject_version_passes() -> None:
+    gate = _load_gate()
+
+    result = gate.check_tag("v1.4.0", "1.4.0")
+
+    assert result.status == gate.OK
+    assert "1.4.0" in result.detail
+
+
+def test_a_tag_over_another_version_fails() -> None:
+    """`v1.4.0` over a 1.3.1 tree would publish dfs-1.3.1 under the wrong release."""
+    gate = _load_gate()
+
+    result = gate.check_tag("v1.4.0", "1.3.1")
+
+    assert result.status == gate.MISMATCH
+    assert "v1.4.0" in result.detail and "1.3.1" in result.detail
+
+
+def test_a_tag_that_is_not_a_version_is_not_a_pass() -> None:
+    gate = _load_gate()
+
+    assert gate.check_tag("vNext", "1.4.0").status == gate.UNCHECKED
+    assert gate.check_tag("", "1.4.0").status == gate.UNCHECKED
+
+
+def test_main_compares_the_tag_and_returns_the_matching_exit_status() -> None:
+    gate = _load_gate()
+
+    assert gate.main(["--tag", "v1.4.0"], "1.4.0", _runner(MATCHING)) == gate.PASS
+    assert gate.main(["--tag", "v1.4.0"], "1.3.1", _runner(MATCHING)) == gate.FAILED
+    assert gate.main(["--tag", "latest"], "1.4.0", _runner(MATCHING)) == gate.SETUP_FAILED
+
+
 def test_the_wheel_smoke_step_compares_the_installed_version() -> None:
     """Printing the line was the bundle gate's old bug on the wheel's entry point."""
     workflow = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
