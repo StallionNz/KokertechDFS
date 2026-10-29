@@ -10,6 +10,27 @@ completes (see `conductor/workflow.md`).
 
 ## [Unreleased]
 
+### Added
+
+- **The CFTT Federated Testing SQLite data recovery cases run in the suite, and
+  the first self-run report is in the tree.** NIST's SQLite module states eight
+  test cases and thirteen core plus eight optional assertions; nothing here had
+  ever been measured against them, so "it recovers deleted records" was an
+  assertion with no artifact behind it. `tests/conformance/test_cftt_sqlite_recovery.py`
+  transcribes SFT-01..08 (three header actions across WAL/PERSIST/OFF, schema
+  reporting, 100 deleted and 100 modified rows out of 10,000, per-element source
+  file and offset, schema metadata) and runs them through `dfs forensics sqlite`
+  and `dfs forensics recover` with generated fixtures whose recovery is counted
+  by identity. `docs/CONFORMANCE_CFTT_sqlite_recovery_20261030.md` records the
+  verdicts — SFT-02, 03, 04 and 05 as expected; SFT-01, 07 and 08 partially;
+  SFT-06 not available — and the four gaps behind them: the journal mode is the
+  opened copy's rather than the file header's, `--max-fragments` is not reported
+  as a cap, recovered values are not rows, and no fragment names its table. The
+  case-to-verdict table lives in the test module, and a test reads the report and
+  fails when the two disagree. A self-run report is not a NIST-issued one, and
+  the document says so where it also says what was substituted for NIST's data
+  sets. Pinned by `tests/conformance/test_cftt_sqlite_recovery.py`.
+
 ## [1.4.0] - 2026-10-30
 
 ### Added
