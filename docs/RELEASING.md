@@ -77,6 +77,12 @@ That answers which workflow, commit and run produced the artifact. It proves the
 build is attributable, not that the code is safe; the gates and `SHA256SUMS`
 cover different questions, and none of the three is a signature by a person.
 
+The attestation step needs artifact attestations to be available for this
+repository — public repositories, or a private one on GitHub Enterprise Cloud.
+On a private repository without them the step fails and the upload does not run;
+it is not skipped, because a release that quietly loses its provenance is the
+thing the step exists to prevent.
+
 **A version is published once.** PyPI refuses a second upload of the same file
 name, so a re-tagged `v1.4.0` fails at the publish step rather than replacing
 what someone may already have installed. Bump the version and tag again.
