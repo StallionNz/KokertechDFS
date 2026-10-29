@@ -397,6 +397,34 @@ handful of sentences in `SKILL.md`.
 
 ---
 
+## Status — P0 applied, 2026-10-30
+
+Done in the local skill (`.agents/` is gitignored, so none of this is in a commit):
+scanner `1.1.0`, four files touched — `scripts/xray_sweep.py`, `SKILL.md` §1, and a
+new `tests/` directory.
+
+| Finding | Change | What the same repo reports now |
+|---|---|---|
+| F-1 | `CODE_LANGS` = the `SOURCE_EXT` languages plus the markup ones; used at all four call sites. The credential pass lost its language gate and now covers every decoded text file, because a key pasted into a README is still a key | `suspicious_punct_in_code` **217** source files, `suspicious_punct` **181** docs — the split takes its `else` branch at last; the digest sentence no longer labels every in-code hit "real risk" |
+| F-2 | The digest streams `sha256` over the whole file; `sha256` now holds the full digest; `unhashed_count` / `unhashed_over_cap` name what `--hash-cap` left out | 1 duplicate group / 0.0 MB (was 40 / 30.5 MB — ignored-tree pairs and 2 MB prefix collisions are now excluded by construction) |
+| F-3 | `--file-set tracked` (default, `git ls-files`, `.gitignore` honoured) · `worktree` (adds untracked-but-unignored) · `walk` (everything, the automatic fallback for a tree without git). The applied mode is in the digest and the inventory, and an empty index falls back to the walk rather than reading as an empty project | **1,159 files / 10.3 MB** (was 3,053 / 1,071 MB, 95% of it ignored state); `untested_source` now begins with `dfs-core/fuzz/...` instead of the skill's own scripts |
+| F-5 (partial) | `tests/test_sweep.py`, eight tests written before the change; six failed for their stated reason and pass after | `./.venv/Scripts/python.exe -m pytest .agents/skills/project-xray-deep-scan-triscale-audit/tests -q` → 8 passed |
+| F-11 (partial) | `SCANNER_VERSION` → `1.1.0`, so a report can name the tool that produced it | header now reads `xray_sweep.py v1.1.0` |
+| F-12 (partial) | `SOURCE_EXT` is load-bearing again (F-1 is built from it); `SOURCE_EXT_LANGS` deleted | — |
+
+Still open: **F-4** (the validator that cannot fail), **F-6** (the exported list is
+still alphabetically truncated — its contamination is gone, its ordering is not),
+**F-7**, **F-8**, **F-9** (no finding identity between scans), **F-10**, the rest of
+F-12 (`CONFIG_EXT` and `DOC_EXT` are still unused), and F-13–F-15.
+
+Lint state after the change, stated plainly: `ruff check` reports 15 findings and
+`ty check` 14 diagnostics, all at lines this pass did not touch (`B007`, `E741`,
+`B033`, `C416`, `F541`, `UP017`, `UP031`; ty 747–824). The new tests are ruff-clean
+and formatted. I did not reformat the script: a whole-file `ruff format` would bury
+the five real changes, and that rewrite belongs with F-12's cleanup rather than here.
+
+---
+
 ## Appendix — what was run, and what it returned
 
 | Command (project interpreter, from `C:/Projects/Dfs`) | Result |
@@ -409,7 +437,8 @@ handful of sentences in `SKILL.md`.
 | `grep -rn logparse` | matches only `evals/evals.json` — the eval fixture does not exist |
 
 The fixture tree and scan outputs were removed after the audit; the commands above
-recreate them. Line citations are relative to
+recreate them. The P0 status section's numbers come from the same command run again
+at `c6d69ff` after the change. Line citations are relative to
 `.agents/skills/project-xray-deep-scan-triscale-audit/` (the paths are written short
 because eleven skills in this tree ship a `SKILL.md`, so a bare basename is ambiguous
 to the skill's own validator — see F-4). Line numbers refer to the skill as it stands
