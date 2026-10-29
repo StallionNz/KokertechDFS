@@ -50,6 +50,7 @@ pub(super) fn build_module() -> ModuleEntry {
                         "Parsed artifacts JSON path (optional)",
                         "",
                     ),
+                    number_field("max_events", "Max events (newest kept)", "5000"),
                     text_field(
                         "output",
                         "Output JSON path (optional if case dir set)",

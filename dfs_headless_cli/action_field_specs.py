@@ -2796,6 +2796,16 @@ ACTION_FIELD_SPECS: dict[str, tuple[dict[str, Any], ...]] = {
             "sensitive": None,
         },
         {
+            "key": "max_events",
+            "label": "Max events (newest kept)",
+            "kind": "number",
+            "required": False,
+            "default": 5000,
+            "choices": [],
+            "description": None,
+            "sensitive": None,
+        },
+        {
             "key": "output",
             "label": "Output JSON path (optional if case dir set)",
             "kind": "text",

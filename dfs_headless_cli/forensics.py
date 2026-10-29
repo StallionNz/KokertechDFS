@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import dataclasses
+import datetime
 import json
 import pathlib
+import re
 from typing import Any
 
 import click
@@ -211,6 +213,57 @@ def sqlite_cmd(
     console.print_json(json.dumps(payload))
 
 
+def _parse_timeline_instant(text: str, *, param: str) -> int:
+    """Read a timeline bound as epoch milliseconds or an ISO-8601 instant.
+
+    An ISO-8601 value without an offset is read as UTC, and the command prints the
+    resolved bounds so that assumption is visible rather than implied.
+
+    Raises:
+        click.BadParameter: If the text is neither an integer nor ISO-8601.
+    """
+    raw = text.strip()
+    if re.fullmatch(r"[+-]?\d+", raw):
+        return int(raw)
+    candidate = f"{raw[:-1]}+00:00" if raw[-1:] in {"Z", "z"} else raw
+    try:
+        parsed = datetime.datetime.fromisoformat(candidate)
+    except ValueError as exc:
+        raise click.BadParameter(
+            "expected epoch milliseconds or an ISO-8601 instant, e.g. 2024-01-31T09:00:00Z",
+            param_hint=param,
+        ) from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=datetime.UTC)
+    return int(parsed.timestamp() * 1000)
+
+
+def _format_timeline_instant(epoch_ms: int) -> str:
+    return datetime.datetime.fromtimestamp(epoch_ms // 1000, tz=datetime.UTC).strftime(
+        "%Y-%m-%d %H:%M:%S UTC"
+    )
+
+
+def _timeline_window_line(payload: dict[str, Any]) -> str:
+    """Name the window in resolved instants, so no timezone guess stays implicit."""
+    since_ms = payload.get("since_ms")
+    until_ms = payload.get("until_ms")
+    since_text = _format_timeline_instant(int(since_ms)) if since_ms is not None else None
+    until_text = _format_timeline_instant(int(until_ms)) if until_ms is not None else None
+    if since_text is None and until_text is None:
+        span = "no bound"
+    elif since_text is None:
+        span = f"up to {until_text}"
+    elif until_text is None:
+        span = f"{since_text} onward"
+    else:
+        span = f"{since_text} to {until_text}"
+    return (
+        f"Timeline window: {span}; {payload.get('out_of_window_count', 0)} of "
+        f"{payload.get('total_event_count', 0)} events fall outside it"
+    )
+
+
 @forensics.command("timeline")
 @click.option(
     "--max-events",
@@ -218,6 +271,18 @@ def sqlite_cmd(
     default=DEFAULT_MAX_EVENTS,
     show_default=True,
     help="Return at most this many events, keeping the newest; the payload reports the rest.",
+)
+@click.option(
+    "--since",
+    default=None,
+    help="Lower bound of the window: epoch milliseconds or ISO-8601 "
+    "(no offset is read as UTC). Inclusive.",
+)
+@click.option(
+    "--until",
+    default=None,
+    help="Upper bound of the window: epoch milliseconds or ISO-8601 "
+    "(no offset is read as UTC). Inclusive.",
 )
 @click.option("--sms", type=READABLE_FILE)
 @click.option("--call-logs", type=READABLE_FILE)
@@ -230,6 +295,8 @@ def sqlite_cmd(
 @click.option("--case-dir", type=click.Path(file_okay=False, exists=True, path_type=pathlib.Path))
 def timeline_cmd(
     max_events: int,
+    since: str | None,
+    until: str | None,
     sms: pathlib.Path | None,
     call_logs: pathlib.Path | None,
     browser: pathlib.Path | None,
@@ -240,6 +307,10 @@ def timeline_cmd(
     output: pathlib.Path | None,
     case_dir: pathlib.Path | None,
 ) -> None:
+    since_ms = _parse_timeline_instant(since, param="--since") if since else None
+    until_ms = _parse_timeline_instant(until, param="--until") if until else None
+    if since_ms is not None and until_ms is not None and since_ms > until_ms:
+        raise click.UsageError("--since must not be later than --until")
     payload = build_timeline_report(
         sms_path=sms,
         call_logs_path=call_logs,
@@ -250,12 +321,22 @@ def timeline_cmd(
         parsed_artifacts_path=parsed_artifacts,
         case_dir=case_dir,
         max_events=max_events,
+        since_ms=since_ms,
+        until_ms=until_ms,
     )
+    if since_ms is not None or until_ms is not None:
+        console.print(_timeline_window_line(payload))
     if payload.get("truncated"):
         console.print(
             f"Timeline truncated: showing the newest {payload.get('event_count')} of "
             f"{payload.get('total_event_count')} events "
             f"({payload.get('hidden_count')} oldest omitted)"
+        )
+    if payload.get("undated_truncated"):
+        console.print(
+            f"Undated items truncated: showing {len(payload.get('undated_items') or [])} of "
+            f"{payload.get('undated_item_count')} items "
+            f"({payload.get('undated_hidden_count')} omitted)"
         )
     output, derived = _resolve_forensics_output(
         output, case_dir, area="derived", filename="timeline.json"
@@ -279,6 +360,11 @@ def timeline_cmd(
                 "source_count": len(payload.get("sources", [])),
                 "truncated": payload.get("truncated", False),
                 "hidden_count": payload.get("hidden_count", 0),
+                "since_ms": payload.get("since_ms"),
+                "until_ms": payload.get("until_ms"),
+                "out_of_window_count": payload.get("out_of_window_count", 0),
+                "undated_truncated": payload.get("undated_truncated", False),
+                "undated_hidden_count": payload.get("undated_hidden_count", 0),
             },
         )
         if derived:

@@ -12,6 +12,31 @@ completes (see `conductor/workflow.md`).
 
 ### Added
 
+- **`forensics timeline` pages a long case with `--since`/`--until` instead of
+  only capping it.** The command could return the newest 5,000 events but had no
+  way to ask for an earlier day, so a case larger than the cap could only be
+  narrowed by reading the JSON by hand. Both bounds are inclusive and take epoch
+  milliseconds or an ISO-8601 instant; an ISO-8601 value with no offset is read
+  as UTC, and the command prints the resolved window (`Timeline window: … to …;
+  3 of 6 events fall outside it`) so that assumption is visible rather than
+  implied. Events outside the window are counted in `out_of_window_count`, which
+  keeps the payload's accounting total: `event_count + hidden_count +
+  out_of_window_count` is `total_event_count`, so a deliberate window and an
+  accidental cap stay distinguishable. An inverted window is refused with exit 2
+  instead of writing an empty report that would read as no activity, and an
+  unparseable bound names the flag rather than silently dropping the bound.
+  Pinned by `tests/unit/test_forensics_timeline.py` and
+  `tests/unit/test_forensics_cli_commands.py`.
+
+- **The TUI's Timeline action can set the event cap.** `--max-events` existed on
+  the command line only, so the TUI reported the 5,000-event cap but could not
+  change it. The forensics catalogue now prompts for `max_events` (default
+  5000), and the callback passes it through — a blank field leaves the engine's
+  default in place instead of becoming `max_events=0`, and a non-positive value
+  is rejected. The regenerated `action_field_specs.py` carries the field for the
+  desktop forms too. Pinned by `tests/unit/test_tui_callback_action_matrix.py`
+  and `tests/unit/test_field_specs_drift.py`.
+
 - **The bundle gate compares the frozen `--version` with `pyproject.toml`.** The
   bundle job ran `dist/<bundle>/dfs.exe --version` and checked only that it
   exited 0, so a bundle frozen before the version bump passed every gate that
@@ -39,6 +64,17 @@ completes (see `conductor/workflow.md`).
   the wiring assertion that the step no longer prints the line and calls nothing.
 
 ### Fixed
+
+- **A sampled `undated_items` list no longer looks like the whole list.** The
+  timeline report returned `undated_items[:40]` beside `undated_item_count: 60`
+  and nothing said which number described what, so a reader had to subtract to
+  discover the list was a sample — the same silent cut the event cap had, one
+  field over. The payload now carries `undated_truncated`, `undated_hidden_count`
+  and `undated_max_items`, and both surfaces say `Undated items truncated:
+  showing 40 of 60 items (20 omitted)`; the artifact metadata records the marker
+  too. Pinned by `tests/unit/test_forensics_timeline.py`,
+  `tests/unit/test_forensics_cli_commands.py` and
+  `tests/unit/test_tui_callback_action_matrix.py`.
 
 - **A capped timeline keeps the newest events and says how many it dropped.**
   `build_timeline_report` cut the sorted list with `events[:max_events]`, so a

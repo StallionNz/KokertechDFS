@@ -522,6 +522,15 @@ dfs --cli forensics timeline \
 ```
 *`--max-events` caps the returned ledger at the **newest** events (default 5000), because recent activity is what a timeline is read for. A capped run is never passed off as the whole case: the payload carries `truncated`, `hidden_count`, `total_event_count` and the `max_events` in force — so the total is `event_count + hidden_count` — and both the command and the TUI say `Timeline truncated: showing the newest N of M events (K oldest omitted)`.*
 
+*To page a long case instead of capping it, pass `--since` and/or `--until`. Both bounds are inclusive, accept epoch milliseconds or an ISO-8601 instant, and an ISO-8601 value with no offset is read as UTC — the command prints the resolved window so the assumption is visible:*
+```bash
+dfs --cli forensics timeline --case-dir "/cases/CASE-2026-001" \
+  --since 2023-11-14T00:00:00Z --until 2023-11-15T00:00:00Z
+```
+*Events outside the window are counted in `out_of_window_count`, so the whole case stays recoverable as `event_count + hidden_count + out_of_window_count`, and an inverted window (`--since` later than `--until`) is refused with exit 2 instead of being written as an empty report that reads like no activity.*
+
+*Records with no timestamp cannot be placed on the ledger. They are listed in `undated_items`, which is a sample of 40 (`undated_max_items`): `undated_item_count` is the true count, and `undated_truncated`/`undated_hidden_count` say the returned rows are a sample and how many were left out. Both the command and the TUI repeat it as `Undated items truncated: showing 40 of 60 items (20 omitted)`.*
+
 #### 5. Artifact Directory Parser (ALEAPP Compatibility)
 Ingests an evidence directory (or external ALEAPP export) and normalizes system accounts, app usage statistics, Bluetooth pairings, and notification history:
 ```bash

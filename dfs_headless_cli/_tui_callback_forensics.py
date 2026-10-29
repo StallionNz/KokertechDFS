@@ -271,12 +271,17 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
         location_path = _path_param(params.get("location"))
         parsed_artifacts_path = _path_param(params.get("parsed_artifacts"))
         case_dir = _path_param(params.get("case_dir"))
+        max_events = _int_param(params.get("max_events"))
+        if max_events is not None and max_events < 1:
+            raise ValueError("max_events must be at least 1")
         output, _derived = _resolve_case_output(
             _path_param(params.get("output")),
             case_dir,
             area="derived",
             filename="timeline.json",
         )
+        # An untouched number field is None, and the engine owns the default cap.
+        cap_kwargs = {} if max_events is None else {"max_events": max_events}
         payload = build_timeline_report(
             sms_path=sms_path,
             call_logs_path=calls_path,
@@ -286,6 +291,7 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
             location_path=location_path,
             parsed_artifacts_path=parsed_artifacts_path,
             case_dir=case_dir,
+            **cap_kwargs,
         )
         # The engine caps the list at the newest events; a capped run must say so
         # on this surface too, or the event count reads as the whole timeline.
@@ -297,6 +303,14 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
             )
         else:
             described = f"{payload.get('event_count', 0)} events"
+        # The undated list is a sample too: naming only its count reads as the list.
+        if payload.get("undated_truncated"):
+            described += (
+                "; undated items sampled "
+                f"({len(payload.get('undated_items') or [])} of "
+                f"{payload.get('undated_item_count', 0)} shown, "
+                f"{payload.get('undated_hidden_count', 0)} omitted)"
+            )
         if output is not None:
             write_json(output, payload)
             input_paths = [
@@ -316,6 +330,9 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
                     "source_count": len(payload.get("sources", [])),
                     "truncated": payload.get("truncated", False),
                     "hidden_count": payload.get("hidden_count", 0),
+                    "max_events": payload.get("max_events"),
+                    "undated_truncated": payload.get("undated_truncated", False),
+                    "undated_hidden_count": payload.get("undated_hidden_count", 0),
                 },
             )
             return _ok(payload, f"Wrote {described} to {output}")

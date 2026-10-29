@@ -20,6 +20,9 @@ from dfs.modules.forensics._timeline_helpers import (
 #: Default number of events ``build_timeline_report`` returns.
 DEFAULT_MAX_EVENTS = 5000
 
+#: How many of the undated items ``build_timeline_report`` returns.
+DEFAULT_MAX_UNDATED_ITEMS = 40
+
 
 @dataclasses.dataclass(frozen=True)
 class TimelineEvent:
@@ -137,6 +140,9 @@ def build_timeline_report(
     parsed_artifacts_path: pathlib.Path | None = None,
     case_dir: pathlib.Path | None = None,
     max_events: int = DEFAULT_MAX_EVENTS,
+    since_ms: int | None = None,
+    until_ms: int | None = None,
+    max_undated_items: int = DEFAULT_MAX_UNDATED_ITEMS,
 ) -> dict[str, Any]:
     """Build a case timeline from explicit files and the case's own artifacts.
 
@@ -144,11 +150,26 @@ def build_timeline_report(
     latest activity is what a timeline is read for; a cap that kept the earliest
     events hid the most recent ones. A capped report says so rather than passing
     the window off as the whole case: ``truncated`` is true, ``hidden_count`` is
-    how many of the oldest events were left out, and ``max_events`` is the cap in
-    force. ``event_count`` stays the number of events actually returned, so a
-    reader can recover the total as ``event_count + hidden_count`` and cannot
-    mistake a window for a complete timeline.
+    how many of the oldest events inside the window were left out, and
+    ``max_events`` is the cap in force. ``event_count`` stays the number of events
+    actually returned.
+
+    ``since_ms`` and ``until_ms`` page a long timeline instead of truncating it:
+    both bounds are inclusive and either may be omitted. Events outside the
+    window are counted in ``out_of_window_count``, so the total is recoverable as
+    ``event_count + hidden_count + out_of_window_count`` — a deliberate window and
+    an accidental cap stay distinguishable, and neither can pass for a complete
+    timeline. An inverted window raises ``ValueError`` rather than returning an
+    empty list that would read as "no activity".
+
+    ``undated_items`` is a sample of ``max_undated_items``, not the whole list: an
+    item that carries no timestamp cannot be placed on the timeline, and that list
+    is unbounded. ``undated_item_count`` is the true count, and
+    ``undated_truncated``/``undated_hidden_count`` say whether the returned rows
+    are a sample and how many were left out.
     """
+    if since_ms is not None and until_ms is not None and since_ms > until_ms:
+        raise ValueError(f"since_ms ({since_ms}) must not be later than until_ms ({until_ms})")
     explicit_sources = [
         TimelineSource(family, str(path), "explicit")
         for family, path in [
@@ -205,11 +226,23 @@ def build_timeline_report(
         )
     events.sort(key=lambda item: item.ts_ms)
     total_events = len(events)
+    in_window = [
+        event
+        for event in events
+        if (since_ms is None or event.ts_ms >= since_ms)
+        and (until_ms is None or event.ts_ms <= until_ms)
+    ]
+    out_of_window_count = total_events - len(in_window)
     if max_events <= 0:
         events = []
-    elif total_events > max_events:
-        events = events[-max_events:]
-    hidden_count = total_events - len(events)
+    elif len(in_window) > max_events:
+        events = in_window[-max_events:]
+    else:
+        events = in_window
+    hidden_count = len(in_window) - len(events)
+    undated_total = len(undated_items)
+    undated_sample = undated_items[: max(0, max_undated_items)]
+    undated_hidden_count = undated_total - len(undated_sample)
     source_counts: dict[str, int] = {}
     kind_counts: dict[str, int] = {}
     for event in events:
@@ -222,7 +255,13 @@ def build_timeline_report(
         "hidden_count": hidden_count,
         "truncated": hidden_count > 0,
         "max_events": max_events,
-        "undated_item_count": len(undated_items),
+        "since_ms": since_ms,
+        "until_ms": until_ms,
+        "out_of_window_count": out_of_window_count,
+        "undated_item_count": undated_total,
+        "undated_truncated": undated_hidden_count > 0,
+        "undated_hidden_count": undated_hidden_count,
+        "undated_max_items": max_undated_items,
         "sources": source_rows,
         "summary": {
             "first_ts_ms": events[0].ts_ms if events else None,
@@ -231,7 +270,7 @@ def build_timeline_report(
             "kind_counts": kind_counts,
         },
         "events": [dataclasses.asdict(event) for event in events],
-        "undated_items": undated_items[:40],
+        "undated_items": undated_sample,
     }
 
 

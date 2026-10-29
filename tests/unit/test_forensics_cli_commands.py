@@ -10,6 +10,32 @@ def _console() -> SimpleNamespace:
     return SimpleNamespace(print_json=lambda *_a, **_k: None, print=lambda *_a, **_k: None)
 
 
+def _capturing_console(printed: list[str]) -> SimpleNamespace:
+    return SimpleNamespace(
+        print_json=lambda *_a, **_k: None,
+        print=lambda message="", *_a, **_k: printed.append(str(message)),
+    )
+
+
+def _sms_messages(tmp_path: pathlib.Path, count: int = 6) -> pathlib.Path:
+    """Messages one minute apart starting at 1_700_000_000_000 (22:13:20 UTC)."""
+    path = tmp_path / "sms.json"
+    path.write_text(
+        json.dumps(
+            [
+                {
+                    "address": "+1",
+                    "body": f"m{index}",
+                    "date_ms": 1_700_000_000_000 + index * 60_000,
+                }
+                for index in range(count)
+            ]
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
 def _invoke(cmd, args, obj=None):
     runner = CliRunner()
     result = runner.invoke(cmd, args, obj=obj)
@@ -145,6 +171,141 @@ def test_timeline_reports_a_capped_event_list(monkeypatch, tmp_path: pathlib.Pat
     assert payload["truncated"] is True
     assert payload["hidden_count"] == 2
     assert [event["summary"] for event in payload["events"]] == ["m2", "m3"]
+
+
+def test_timeline_accepts_an_iso_window_and_names_the_instants(
+    monkeypatch, tmp_path: pathlib.Path
+) -> None:
+    """A window is how a long timeline is paged; the operator sees the instants used."""
+    from dfs_headless_cli import forensics as forensics_cli
+
+    sms = _sms_messages(tmp_path)
+    printed: list[str] = []
+    monkeypatch.setattr(forensics_cli, "console", _capturing_console(printed))
+    output = tmp_path / "timeline.json"
+
+    result = CliRunner().invoke(
+        forensics_cli.timeline_cmd,
+        [
+            "--sms",
+            str(sms),
+            "--since",
+            "2023-11-14T22:14:20Z",
+            "--until",
+            "2023-11-14T22:16:20+00:00",
+            "--output",
+            str(output),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert [event["summary"] for event in payload["events"]] == ["m1", "m2", "m3"]
+    assert payload["since_ms"] == 1_700_000_060_000
+    assert payload["until_ms"] == 1_700_000_180_000
+    assert payload["out_of_window_count"] == 3
+    window_line = next(line for line in printed if line.startswith("Timeline window:"))
+    assert "2023-11-14 22:14:20 UTC" in window_line
+    assert "2023-11-14 22:16:20 UTC" in window_line
+    assert "3 of 6 events fall outside it" in window_line
+
+
+def test_timeline_accepts_epoch_milliseconds_and_an_open_window(
+    monkeypatch, tmp_path: pathlib.Path
+) -> None:
+    """Epoch milliseconds need no timezone guess, and one bound is a valid window."""
+    from dfs_headless_cli import forensics as forensics_cli
+
+    sms = _sms_messages(tmp_path)
+    printed: list[str] = []
+    monkeypatch.setattr(forensics_cli, "console", _capturing_console(printed))
+    output = tmp_path / "timeline.json"
+
+    result = CliRunner().invoke(
+        forensics_cli.timeline_cmd,
+        ["--sms", str(sms), "--since", "1700000180000", "--output", str(output)],
+    )
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    assert [event["summary"] for event in payload["events"]] == ["m3", "m4", "m5"]
+    assert payload["until_ms"] is None
+    assert payload["out_of_window_count"] == 3
+    window_line = next(line for line in printed if line.startswith("Timeline window:"))
+    assert "2023-11-14 22:16:20 UTC onward" in window_line
+
+
+def test_timeline_refuses_a_window_that_ends_before_it_starts(tmp_path: pathlib.Path) -> None:
+    """An inverted window would write an empty report that looks like no activity."""
+    from dfs_headless_cli import forensics as forensics_cli
+
+    output = tmp_path / "timeline.json"
+
+    result = CliRunner().invoke(
+        forensics_cli.timeline_cmd,
+        [
+            "--sms",
+            str(_sms_messages(tmp_path)),
+            "--since",
+            "1700000180000",
+            "--until",
+            "1700000060000",
+            "--output",
+            str(output),
+        ],
+    )
+
+    assert result.exit_code == 2
+    assert "--since" in result.output
+    assert "--until" in result.output
+    assert not output.exists()
+
+
+def test_timeline_refuses_an_unparseable_bound(tmp_path: pathlib.Path) -> None:
+    """A typo in a bound must not silently become an unbounded timeline."""
+    from dfs_headless_cli import forensics as forensics_cli
+
+    result = CliRunner().invoke(
+        forensics_cli.timeline_cmd,
+        ["--sms", str(_sms_messages(tmp_path)), "--since", "last tuesday"],
+    )
+
+    assert result.exit_code == 2
+    assert "--since" in result.output
+
+
+def test_timeline_reports_a_sampled_undated_list(monkeypatch, tmp_path: pathlib.Path) -> None:
+    """The undated list is capped; the console line has to say it is a sample."""
+    from dfs_headless_cli import forensics as forensics_cli
+
+    printed: list[str] = []
+    monkeypatch.setattr(forensics_cli, "console", _capturing_console(printed))
+    monkeypatch.setattr(
+        forensics_cli,
+        "build_timeline_report",
+        lambda **_kwargs: {
+            "event_count": 0,
+            "total_event_count": 0,
+            "hidden_count": 0,
+            "truncated": False,
+            "max_events": 5000,
+            "since_ms": None,
+            "until_ms": None,
+            "out_of_window_count": 0,
+            "undated_item_count": 60,
+            "undated_truncated": True,
+            "undated_hidden_count": 20,
+            "undated_max_items": 40,
+            "undated_items": [{}] * 40,
+            "sources": [],
+            "summary": {},
+            "events": [],
+        },
+    )
+
+    _invoke(forensics_cli.timeline_cmd, [])
+
+    assert "Undated items truncated: showing 40 of 60 items (20 omitted)" in printed, printed
 
 
 def test_carve_reports_a_short_carve_and_writes_nothing(

@@ -668,3 +668,105 @@ def test_the_tui_timeline_reports_the_events_it_omitted(
     assert result["ok"] is True
     assert "newest 3 of 11 events" in result["message"]
     assert "8 oldest omitted" in result["message"]
+
+
+def _timeline_payload(**overrides: object) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "case_dir": None,
+        "event_count": 0,
+        "total_event_count": 0,
+        "hidden_count": 0,
+        "truncated": False,
+        "max_events": 5000,
+        "since_ms": None,
+        "until_ms": None,
+        "out_of_window_count": 0,
+        "undated_item_count": 0,
+        "undated_truncated": False,
+        "undated_hidden_count": 0,
+        "undated_max_items": 40,
+        "undated_items": [],
+        "sources": [],
+        "summary": {},
+        "events": [],
+    }
+    payload.update(overrides)
+    return payload
+
+
+def test_the_tui_timeline_reports_a_sampled_undated_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The undated list is capped, so a surface that prints the count alone lies."""
+    import dfs_headless_cli.tui_callback as cb
+
+    monkeypatch.setattr(
+        cb,
+        "build_timeline_report",
+        lambda **_kwargs: _timeline_payload(
+            undated_item_count=60,
+            undated_truncated=True,
+            undated_hidden_count=20,
+            undated_items=[{}] * 40,
+        ),
+    )
+
+    result = cb.build_tui_callback(object())("forensics.timeline", {})
+
+    assert result["ok"] is True
+    assert "undated items sampled" in result["message"]
+    assert "40 of 60" in result["message"]
+
+
+def test_the_tui_timeline_passes_its_max_events_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The catalog now offers a cap; the callback has to hand it to the engine."""
+    import dfs_headless_cli.tui_callback as cb
+
+    seen: dict[str, object] = {}
+
+    def fake(**kwargs: object) -> dict[str, object]:
+        seen.update(kwargs)
+        return _timeline_payload()
+
+    monkeypatch.setattr(cb, "build_timeline_report", fake)
+
+    result = cb.build_tui_callback(object())("forensics.timeline", {"max_events": "3"})
+
+    assert result["ok"] is True
+    assert seen["max_events"] == 3
+
+
+def test_the_tui_timeline_leaves_the_cap_to_the_engine_when_blank(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An untouched number field must not become ``max_events=0``."""
+    import dfs_headless_cli.tui_callback as cb
+
+    seen: dict[str, object] = {}
+
+    def fake(**kwargs: object) -> dict[str, object]:
+        seen.update(kwargs)
+        return _timeline_payload()
+
+    monkeypatch.setattr(cb, "build_timeline_report", fake)
+
+    result = cb.build_tui_callback(object())("forensics.timeline", {"max_events": ""})
+
+    assert result["ok"] is True
+    assert "max_events" not in seen
+
+
+def test_the_tui_timeline_refuses_a_non_positive_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A zero cap would return an empty timeline that reads as no activity."""
+    import dfs_headless_cli.tui_callback as cb
+
+    monkeypatch.setattr(cb, "build_timeline_report", lambda **_kwargs: _timeline_payload())
+
+    result = cb.build_tui_callback(object())("forensics.timeline", {"max_events": "0"})
+
+    assert result["ok"] is False
+    assert "max_events" in result["error"]
