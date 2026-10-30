@@ -1,0 +1,9 @@
+{
+  "track_id": "an_action_that_did_not_run_must_not_report_success_20261031",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-10-31T00:00:00Z",
+  "updated_at": "2026-10-31T00:00:00Z",
+  "description": "GATT returns simulated services as discovered, MITM reports RUNNING when iptables failed, a failed deauthentication is described as sent, adb backup succeeds without a file, and the APK analysis omits Android's own vulnerable defaults.",
+  "notes": "Scaffolded from findings F-12 and F-13 in SCAN_REPORT_Dfs_20261031.md. Severity high: four actions assert an outcome they never observed, and the APK gap hides the default configuration."
+}

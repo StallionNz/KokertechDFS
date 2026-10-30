@@ -1,0 +1,9 @@
+{
+  "track_id": "wire_the_device_quick_actions_20261031",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-10-31T00:00:00Z",
+  "updated_at": "2026-10-31T00:00:00Z",
+  "description": "The device panel's Shot, Logcat and Reboot buttons dispatch action ids the registry does not implement, so every press fails with an Unsupported action error that a three-second banner hides, with no job row and no busy indicator.",
+  "notes": "Scaffolded from scan finding F-17 in SCAN_REPORT_Dfs_20261031.md. The GUI suite drives a fake callback, which is why the dead ids survived; the red test must dispatch through the real registry."
+}

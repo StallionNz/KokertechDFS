@@ -1,0 +1,9 @@
+{
+  "track_id": "stop_blocking_the_event_loop_on_close_and_export_20261031",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-10-31T00:00:00Z",
+  "updated_at": "2026-10-31T00:00:00Z",
+  "description": "Closing a module window blocks the GUI thread for up to 2 s + 8 s per lane, triage discards the result of a 5 s worker wait and can destroy a live QThread, and case export hashes every artifact on the GUI thread with no progress or cancel.",
+  "notes": "Scaffolded from findings F-18, F-19 and F-20 in SCAN_REPORT_Dfs_20261031.md. The report's section 8.2 resolved the close-path disagreement against detaching the lane: keep the wait, make it visible and cancellable, because a windowless device call cannot be cancelled by the examiner."
+}

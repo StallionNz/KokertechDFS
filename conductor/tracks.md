@@ -2,12 +2,13 @@
 
 This file tracks all major development tracks for the project. Each track has its own detailed plan and specification in its respective folder under `conductor/tracks/` (active) or `conductor/archive/` (archived).
 
-Three scan sets are recorded here. The eight tracks from the first Project X-Ray
+Four scan sets are recorded here. The eight tracks from the first Project X-Ray
 scan (`SCAN_REPORT_Dfs_20261016.md`, §8.4) were archived on 2026-10-17, the seven
-from the second scan (`SCAN_REPORT_Dfs_20261020.md`, §8.4) on 2026-10-21, and the
-six from the third scan (`SCAN_REPORT_Dfs_20261021.md`, §9) on 2026-10-24. The
-rank order was the execution order — the ranking is impact ÷ (effort × risk),
-and the ordering rationale is in report §8.4.
+from the second scan (`SCAN_REPORT_Dfs_20261020.md`, §8.4) on 2026-10-21, the
+six from the third scan (`SCAN_REPORT_Dfs_20261021.md`, §9) on 2026-10-24, and
+the eight from the 2026-10-31 scan are open below. The rank order was the
+execution order — the ranking is impact ÷ (effort × risk), and the ordering
+rationale is in report §8.4.
 
 **Sixty-nine tracks were scaffolded from the 2026-10-25 all-modes audit**
 (`conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md`). They carry no rank order,
@@ -98,6 +99,34 @@ that remain are the ones whose proof needs a tag or a runner, not a diff.
 | REL-2 | [Build and start the frozen bundle in CI](./tracks/the_shipped_bundle_must_be_built_and_started_by_the_gate_20261025/) | feature | high |
 | REL-4 | [Produce a checksummed release artifact from a tag](./tracks/a_release_must_ship_a_verifiable_artifact_20261025/) | feature | medium |
 | REL-5 | [Install the built wheel and run its entry point](./tracks/the_built_wheel_must_be_installed_and_run_20261025/) | feature | medium |
+
+### 2026-10-31 scan — 8 open of 8
+
+These eight come from `SCAN_REPORT_Dfs_20261031.md` §9, a tri-scale scan of
+`98efb7b` that profiled all 1,159 tracked files and read about 110 of them in six
+delegated module passes. They are a separate set from the sixty-nine above: the
+2026-10-25 audit's modes are its own axes, and reranking one against the other
+would compare different claims. All eight are **open** — every box in every plan
+is unticked — and each plan's first phase is the red test for its finding. The
+order is the report's §8.4 ratio, not a severity order.
+
+Three of them carry a resolution the persona pass changed, and the plan says so:
+F-10's refusal is written to the authorisation trail, not into the case's event
+chain; F-18's close keeps its wait and makes it visible rather than detaching a
+device call from the window that can cancel it; and F-16's anchor must leave the
+case, because one stored inside it is rewritable by whoever tampered with the
+events.
+
+| Finding | Track | Type | Severity |
+|---|---|---|---|
+| F-1, F-4 | [A forensics parse failure must not read as absent evidence](./tracks/forensics_parse_failures_must_not_read_as_absent_20261031/) | bugfix | high |
+| F-9, F-10 | [An exploit's output and its refusal must both reach the case record](./tracks/exploit_effects_must_reach_the_case_record_20261031/) | bugfix | high |
+| F-12, F-13 | [An action that did not run must not report success](./tracks/an_action_that_did_not_run_must_not_report_success_20261031/) | bugfix | high |
+| F-17 | [Wire the device quick actions to actions that exist](./tracks/wire_the_device_quick_actions_20261031/) | bugfix | high |
+| F-2, F-3 | [Read the WAL's own header before reporting its transactions](./tracks/read_the_wal_before_trusting_it_20261031/) | bugfix | high |
+| F-18, F-19, F-20 | [Stop blocking the event loop when a window closes or a case exports](./tracks/stop_blocking_the_event_loop_on_close_and_export_20261031/) | bugfix | high |
+| F-5, F-6, F-14 | [Disclose every cap the analyses apply](./tracks/disclose_every_forensics_cap_20261031/) | bugfix | medium |
+| F-8, F-16 | [Narrow the event-chain claim, then anchor the record outside the case](./tracks/narrow_the_event_chain_claim_and_anchor_it_outside_20261031/) | refactor | medium |
 
 ---
 

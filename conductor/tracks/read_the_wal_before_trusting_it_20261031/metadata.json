@@ -1,0 +1,9 @@
+{
+  "track_id": "read_the_wal_before_trusting_it_20261031",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-10-31T00:00:00Z",
+  "updated_at": "2026-10-31T00:00:00Z",
+  "description": "WAL frames are parsed with no magic, version or checksum check, so any file named <db>-wal becomes reported transactions; and a database whose page 1 is unreadable is refused before the -wal beside it is ever read.",
+  "notes": "Scaffolded from scan findings F-2 and F-3 in SCAN_REPORT_Dfs_20261031.md. Phase 1's two fixtures fail today: the first reports invented transactions, the second returns no fragments and no summary."
+}

@@ -1,0 +1,9 @@
+{
+  "track_id": "disclose_every_forensics_cap_20261031",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-10-31T00:00:00Z",
+  "updated_at": "2026-10-31T00:00:00Z",
+  "description": "ALEAPP rows, carved matches, undated timeline items, HTTP request lists, the report's 100-row evidence inventory and the Rust TUI's table and timeline counts are all published as counts when they are page sizes.",
+  "notes": "Scaffolded from F-5, F-6 and F-14 in SCAN_REPORT_Dfs_20261031.md. The Python callback already renders 'showing N of M'; this track makes the other surfaces match it and never raises a ceiling."
+}

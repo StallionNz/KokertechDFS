@@ -1,0 +1,9 @@
+{
+  "track_id": "narrow_the_event_chain_claim_and_anchor_it_outside_20261031",
+  "type": "refactor",
+  "status": "active",
+  "created_at": "2026-10-31T00:00:00Z",
+  "updated_at": "2026-10-31T00:00:00Z",
+  "description": "verify_event_chain reports verified after the newest events are deleted, while its docstring claims a deleted row is detectable; the chain head is printed but compared to nothing. Narrow the claim first, then anchor the record in an artifact outside the case.",
+  "notes": "Scaffolded from findings F-8 and F-16 in SCAN_REPORT_Dfs_20261031.md. Three independent persona passes in that report rejected an anchor stored inside the case; the report's section 8.2 records the order: correct the docstring and pin the tail-deletion test, then decide what leaves the case."
+}
