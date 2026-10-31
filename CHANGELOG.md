@@ -12,6 +12,14 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A triage over ADB-over-TCP registers its summary.** The summary filename used
+  the raw serial, and a TCP serial is `host:port` — `:` is illegal in a Windows
+  filename, so `write_text` raised, the `OSError` branch logged a warning, and a
+  whole triage run produced no summary and no artifact while the UI said it
+  completed. The name is now built with `safe_record_name` (moved to
+  `dfs/core/path_safety.py` as the one copy the GUI, the CLI and the exploit
+  commands share) and a failed save sets an error status instead of a log line.
+
 - **A seal verified beside the signature no longer reads as `verified`.** When
   the path recorded in a custody seal was gone, `verify_artifact_seal` silently
   switched to a file of the same name next to the `.sig` and answered

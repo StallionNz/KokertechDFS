@@ -432,3 +432,26 @@ def test_every_triage_stage_dispatches_an_action_that_exists() -> None:
     missing = [stage.action_id for stage in TRIAGE_STAGES if stage.action_id not in known]
 
     assert missing == []
+
+
+def test_a_tcp_serial_still_writes_and_registers_the_triage_summary(qapp, tmp_path) -> None:
+    """An ADB-over-TCP serial is 'host:port'; ':' is illegal in a Windows filename."""
+    from dfs.core.case import create_case_workspace, load_case_manifest
+
+    case_dir = tmp_path / "case"
+    create_case_workspace(case_dir=case_dir, case_id="CASE-TCP", examiner="E", title="T")
+    dlg = TriageWizardDialog(
+        lambda _action, _params: {"ok": True},
+        "192.168.1.5:5555",
+        case_id="CASE-TCP",
+        case_dir=str(case_dir),
+    )
+    try:
+        dlg._write_summary({"stages": {"device_profile": {"ok": True}}}, case_dir)
+    finally:
+        dlg.close()
+
+    written = list(case_dir.glob("triage_summary_*"))
+    assert len(written) == 1, written
+    assert ":" not in written[0].name
+    assert "triage-summary" in [item.category for item in load_case_manifest(case_dir).artifacts]

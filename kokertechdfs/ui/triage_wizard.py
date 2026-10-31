@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from dfs.core.path_safety import safe_record_name
 from kokertechdfs.theme.tokens import COLORS, FONT_FAMILY_MONO, FONT_SIZE_SM
 from kokertechdfs.ui.fade_in_dialog import FadeInDialogMixin
 
@@ -419,11 +420,16 @@ class TriageWizardDialog(FadeInDialogMixin, QDialog):
 
     def _write_summary(self, results: dict[str, Any], case_dir: Path) -> None:
         """Write the triage summary into the case and register it as an artifact."""
-        out_file = case_dir / f"triage_summary_{self._serial}.json"
+        # An ADB-over-TCP serial is ``host:port``, and ':' is illegal in a Windows
+        # filename: the write raised and a whole triage run produced no evidence.
+        out_file = case_dir / f"triage_summary_{safe_record_name(self._serial)}.json"
         try:
             out_file.write_text(json.dumps(results, indent=2, default=str), encoding="utf-8")
         except OSError as exc:
+            # The run did happen; its summary did not reach the case. That is an
+            # error state, not a warning the operator has to find in the log.
             self._append_log("WARNING", f"Failed to auto-save to case directory: {exc}")
+            self._set_status(f"⚠️ Triage summary was not saved: {exc}", COLORS["error"])
             return
 
         try:

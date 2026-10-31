@@ -53,6 +53,22 @@ def validate_relative_component(raw: str, *, label: str) -> str:
     return text
 
 
+def safe_record_name(value: str) -> str:
+    """Return *value* as a single safe filename component.
+
+    An SSID, a BSSID, a package name or an ADB-over-TCP serial (``host:port``) is
+    chosen by the network or the device, not by us. Interpolated raw into a case
+    filename, a separator made ``case_output_path`` reject the name and a ``:``
+    made Windows reject the write — after the action had already run, so the
+    record the case needed was the thing that failed to be written.
+
+    Non-alphanumerics other than ``-`` and ``_`` become ``_``, and a value that
+    cleans down to nothing becomes ``value`` rather than an empty component.
+    """
+    cleaned = "".join(ch if ch.isalnum() or ch in {"-", "_"} else "_" for ch in value)
+    return cleaned.strip("_") or "value"
+
+
 def ensure_child_path(
     base_dir: pathlib.Path, target_path: pathlib.Path, *, label: str = "path"
 ) -> pathlib.Path:
