@@ -220,7 +220,13 @@ def _review_notes(
         notes.append(
             f"Top endpoint cluster: {top.get('host') or 'unknown'} with {top.get('count') or 0} endpoint observations."
         )
-    if any(str(item.get("url") or "").startswith("http://") for item in http_requests):
+    # A request line is cleartext whether or not its URL says so; the parser marks
+    # the scheme it had to infer, and that flag is what this note reads. Matching
+    # on ``http://`` alone never fired, because every synthesised URL was https.
+    if any(
+        item.get("scheme_inferred") or str(item.get("url") or "").startswith("http://")
+        for item in http_requests
+    ):
         notes.append("Cleartext HTTP requests were observed in the capture preview.")
     if int((analysis.get("tls") or {}).get("server_name_count") or 0):
         notes.append(

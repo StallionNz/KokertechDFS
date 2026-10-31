@@ -12,6 +12,14 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A parsed HTTP request line no longer claims `https://`.** `_request_url`
+  prefixed every request line with `https://`, so the stored URL, endpoint
+  pattern and fingerprint all stated TLS for traffic the capture showed in the
+  clear — and because every synthesised URL began with `https`, the "Cleartext
+  HTTP requests were observed" review note could never fire. The scheme is left
+  off a bare request line with `scheme_inferred: true` (and kept when the line
+  carries an absolute URL), and the note reads that flag.
+
 - **A triage over ADB-over-TCP registers its summary.** The summary filename used
   the raw serial, and a TCP serial is `host:port` — `:` is illegal in a Windows
   filename, so `write_text` raised, the `OSError` branch logged a warning, and a

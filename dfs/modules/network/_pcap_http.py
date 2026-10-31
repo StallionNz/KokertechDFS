@@ -26,6 +26,11 @@ def extract_http_requests(texts: list[str]) -> list[dict[str, Any]]:
             host_match = _HOST_HEADER.search(window)
             host = host_match.group(1).strip().lower() if host_match else None
             content_type = _CONTENT_TYPE.search(window)
+            stated_scheme = (
+                path.split("://", 1)[0].lower()
+                if path.startswith(("http://", "https://"))
+                else None
+            )
             record = {
                 "method": method,
                 "path": path,
@@ -33,6 +38,12 @@ def extract_http_requests(texts: list[str]) -> list[dict[str, Any]]:
                 "url": _request_url(host, path),
                 "content_type": content_type.group(1).strip() if content_type else None,
                 "parameter_keys": _query_keys(_request_url(host, path)),
+                # A bare request line carries no scheme. It is cleartext by
+                # definition, and inventing ``https://`` made the stored URL,
+                # pattern and fingerprint claim TLS the capture never showed. A
+                # request line with an absolute URL states its own scheme.
+                "scheme": stated_scheme,
+                "scheme_inferred": stated_scheme is None,
             }
             key = (method, host or "", path)
             if key in seen:
@@ -54,6 +65,8 @@ def extract_http_requests(texts: list[str]) -> list[dict[str, Any]]:
                     "url": url,
                     "content_type": None,
                     "parameter_keys": _query_keys(url),
+                    "scheme": url.split("://", 1)[0].lower() if "://" in url else None,
+                    "scheme_inferred": False,
                 }
             )
     return requests[:200]
@@ -116,11 +129,17 @@ def summarize_http_requests(
 
 
 def _request_url(host: str | None, path: str) -> str:
+    """Join a request line's host and path without inventing a scheme.
+
+    A parsed ``GET /login HTTP/1.1`` plus ``Host:`` is a cleartext request, so
+    stamping ``https://`` on it recorded the app as having encrypted traffic it
+    sent in the open. The scheme is left off and ``scheme_inferred`` says why.
+    """
     if path.startswith(("http://", "https://")):
         return path
     if host:
         prefix = "" if path.startswith("/") else "/"
-        return f"https://{host}{prefix}{path}"
+        return f"{host}{prefix}{path}"
     return path
 
 

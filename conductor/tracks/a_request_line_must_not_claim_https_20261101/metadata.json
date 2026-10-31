@@ -1,0 +1,9 @@
+{
+  "track_id": "a_request_line_must_not_claim_https_20261101",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-11-01T00:00:00Z",
+  "updated_at": "2026-11-01T00:00:00Z",
+  "description": "Every parsed request line was stored with an invented https:// scheme, so the URL, pattern and fingerprint claimed TLS and the cleartext review note could never fire; the scheme is left off with scheme_inferred set.",
+  "notes": "Scaffolded from ENHANCE-9 in conductor/audits/ADVISORY_Dfs_20261031.md."
+}
