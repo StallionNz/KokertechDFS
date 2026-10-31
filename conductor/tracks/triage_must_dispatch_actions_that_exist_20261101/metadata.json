@@ -1,0 +1,9 @@
+{
+  "track_id": "triage_must_dispatch_actions_that_exist_20261101",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-11-01T00:00:00Z",
+  "updated_at": "2026-11-01T00:00:00Z",
+  "description": "Two of the wizard's five stages dispatched action ids no handler implements; stage 3 now sends security.app_sweep and the wallet stage is removed because the only candidate action needs a database path the wizard cannot supply.",
+  "notes": "Scaffolded from ENHANCE-2 in conductor/audits/ADVISORY_Dfs_20261031.md. The advisory expected a two-id rename; the wallet id was correct as crypto.wallets but that action requires a local path, so the stage could not be repaired without new UI."
+}

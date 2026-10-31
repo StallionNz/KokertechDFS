@@ -12,6 +12,16 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **Rapid Triage runs four checks, all of which exist.** The wizard staged
+  `security.sweep` (no such action anywhere in the tree) and `crypto.wallet`
+  (the action is `crypto.wallets`), so two of its five steps failed on every run
+  and the operator found out by watching them fail. Stage 3 now dispatches
+  `security.app_sweep`, the device sweep it described. The wallet stage is
+  removed rather than renamed: `crypto.wallets` requires a local database `path`
+  that a serial-based wizard cannot supply, so renaming would have swapped one
+  dead stage for another. A GUI test now checks every stage id against
+  `build_action_registry()`.
+
 - **A partly-read case states its real number of unreadable sources, not the
   50-item display cap.** `collect_acquisition_failures` stopped walking a report
   payload at 50 and `summarize_acquisition` published that slice length as

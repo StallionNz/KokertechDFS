@@ -257,7 +257,7 @@ class TestTriageWizardDialog:
             assert dlg._progress_bar.value() == 100
             assert "completed" in dlg._status_label.text().lower()
             assert dlg._consolidated_result is not None
-            assert len(dlg._consolidated_result["stages"]) == 5
+            assert len(dlg._consolidated_result["stages"]) == 4
             assert "device_profile" in dlg._consolidated_result["stages"]
             assert dlg._consolidated_result["stages"]["device_profile"]["ok"] is True
         finally:
@@ -422,3 +422,13 @@ class TestJobMonitor:
             assert remaining.text() == "job_2"
         finally:
             monitor.close()
+
+
+def test_every_triage_stage_dispatches_an_action_that_exists() -> None:
+    """A wizard stage that names no handler fails every run it is part of."""
+    from dfs_headless_cli.tui_callback import build_action_registry
+
+    known = {action.id for action in build_action_registry().actions()}
+    missing = [stage.action_id for stage in TRIAGE_STAGES if stage.action_id not in known]
+
+    assert missing == []

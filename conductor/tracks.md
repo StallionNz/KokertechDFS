@@ -128,15 +128,20 @@ events.
 | F-5, F-6, F-14 | [Disclose every cap the analyses apply](./tracks/disclose_every_forensics_cap_20261031/) | bugfix | medium |
 | F-8, F-16 | [Narrow the event-chain claim, then anchor the record outside the case](./tracks/narrow_the_event_chain_claim_and_anchor_it_outside_20261031/) | refactor | medium |
 
-### 2026-10-31 advisory — 1 open of 5
+### 2026-10-31 advisory — 5 open of 5
 
-The five shortlisted items from `conductor/audits/ADVISORY_Dfs_20261031.md` §2.
-Only the top-ranked one is scaffolded so far; the other four remain advice in the
-report, not planned work.
+The five shortlisted items from `conductor/audits/ADVISORY_Dfs_20261031.md` §2,
+in the report's rank order. Each is a bugfix with its own track; the plans name
+the test that pins it. The advisory's remaining 84 findings are still advice in
+the report, not planned work.
 
 | Finding | Track | Type | Severity |
 |---|---|---|---|
 | ENHANCE-1 | [The failure count must not be the display cap](./tracks/the_failure_count_must_not_be_the_display_cap_20261101/) | bugfix | medium |
+| ENHANCE-2 | [Rapid Triage must dispatch actions that exist](./tracks/triage_must_dispatch_actions_that_exist_20261101/) | bugfix | medium |
+| ENHANCE-3 | [A requested signature must change the exit status](./tracks/a_requested_signature_must_change_the_exit_status_20261101/) | bugfix | medium |
+| ENHANCE-4 | [The PowerShell fallback must be tokens](./tracks/the_powershell_fallback_must_be_tokens_20261101/) | bugfix | medium |
+| ENHANCE-5 | [Feed sync must not lock every feed after the first](./tracks/feed_sync_must_not_lock_every_feed_after_the_first_20261101/) | bugfix | medium |
 
 ---
 

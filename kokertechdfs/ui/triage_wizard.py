@@ -3,9 +3,14 @@
 Executes a pre-flight acquisition pipeline sequentially across:
 1. Device Hardware & Build Properties (device.info)
 2. Wi-Fi & Network Credentials (credentials.wifi)
-3. Installed Applications & Attack Surface (security.sweep)
+3. Installed Applications & Attack Surface (security.app_sweep)
 4. Geolocation & Spatial Tracking (extraction.location)
-5. Secrets & Crypto Hunter (apk.secrets / crypto.wallet)
+
+Every stage names an action the registry implements — a stage whose id no handler
+knows fails on every run, which is how this wizard used to report two of its five
+checks as broken. A wallet-secrets stage is not here because the action that does
+that scan (`crypto.wallets`) reads a database path the wizard has no way to
+supply from a serial; adding it back means registering a device-side action.
 
 Runs in a responsive worker thread, updates live progress, and exports a
 consolidated triage manifest directly to the active case.
@@ -80,7 +85,7 @@ TRIAGE_STAGES: tuple[TriageStage, ...] = (
     TriageStage(
         id="app_sweep",
         label="3. App Sweep & Attack Surface",
-        action_id="security.sweep",
+        action_id="security.app_sweep",
         description="Audit installed 3rd-party applications, permissions, and debug flags.",
         params_factory=_default_device_params,
     ),
@@ -89,13 +94,6 @@ TRIAGE_STAGES: tuple[TriageStage, ...] = (
         label="4. Geolocation & Spatial Tracking",
         action_id="extraction.location",
         description="Extract GPS, cell tower, and Wi-Fi triangulated fixes and GeoJSON coordinates.",
-        params_factory=_default_device_params,
-    ),
-    TriageStage(
-        id="crypto_hunter",
-        label="5. Crypto & Secret Hunter",
-        action_id="crypto.wallet",
-        description="Scan pulled files for BIP-39 mnemonic phrases, Web3 keystores, and addresses.",
         params_factory=_default_device_params,
     ),
 )
