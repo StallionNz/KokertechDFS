@@ -12,6 +12,14 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A memory search or heap dump whose input contains a quote runs.** Both
+  generated Frida scripts interpolated operator input inside single quotes, so
+  `--pattern "don't"` produced a JavaScript `SyntaxError` that the runtime
+  reported as `status: "warn"`, `timed_out: true`, `hit_count: 0` — a broken
+  script indistinguishable from a scan that ran out of time — and a backslash
+  silently changed the needle. Pattern, pattern type, protection and the
+  heap-dump output path are now interpolated with `json.dumps`.
+
 - **A parsed HTTP request line no longer claims `https://`.** `_request_url`
   prefixed every request line with `https://`, so the stored URL, endpoint
   pattern and fingerprint all stated TLS for traffic the capture showed in the

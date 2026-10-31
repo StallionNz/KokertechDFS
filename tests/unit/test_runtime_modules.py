@@ -304,3 +304,50 @@ def test_java_bridge_asset_ships() -> None:
     # flips the whole script into deferred module semantics.
     assert "\u2704" not in content, "asset still carries the frida-compile bundle header"
     assert "export default" not in content, "asset is still an ES module (deferred evaluation)"
+
+
+def _captured_scripts(monkeypatch) -> dict[str, str]:
+    from dfs.modules.runtime import memory as mem_mod
+
+    seen: dict[str, str] = {}
+
+    class _Mgr:
+        def __init__(self, device_id=None) -> None:
+            _ = device_id
+
+        def spawn_and_attach(self, _app_id: str):
+            return 0, object(), None
+
+        def load_script(self, _session, script: str, on_message=None):
+            _ = on_message
+            seen["source"] = script
+            return None
+
+    monkeypatch.setattr(mem_mod, "FridaManager", _Mgr)
+    return seen
+
+
+def test_a_pattern_with_a_quote_is_a_valid_js_string(monkeypatch) -> None:
+    """Interpolated raw, 'don`t' produced a SyntaxError and a silent zero-hit scan."""
+    from dfs.modules.runtime import memory as mem_mod
+
+    seen = _captured_scripts(monkeypatch)
+
+    payload = json.loads(mem_mod.memory_search("app", "don't", timeout_s=0.0))
+
+    assert payload["status"] == "warn"
+    assert json.dumps("don't") in seen["source"]
+    assert "var pat = 'don't'" not in seen["source"]
+    assert json.dumps("don't") in seen["source"].split("send(JSON.stringify(")[1]
+
+
+def test_a_heap_dump_path_with_a_quote_is_a_valid_js_string(monkeypatch) -> None:
+    from dfs.modules.runtime import memory as mem_mod
+
+    seen = _captured_scripts(monkeypatch)
+    path = r"C:\tmp\it's.hprof"
+
+    mem_mod.heap_dump("app", path, timeout_s=0.0)
+
+    assert json.dumps(path) in seen["source"]
+    assert "dumpHprofData('C:" not in seen["source"]

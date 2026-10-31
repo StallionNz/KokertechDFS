@@ -32,10 +32,10 @@ Java.perform(function() {{
   send('memory search starting');
 }});
 setImmediate(function() {{
-  var ranges = Process.enumerateRangesSync({{protection: '{protection}', coalesce: true}});
+  var ranges = Process.enumerateRangesSync({{protection: {json.dumps(protection)}, coalesce: true}});
   var needle = null;
-  var patType = '{pat_type}';
-  var pat = '{pat}';
+  var patType = {json.dumps(pat_type)};
+  var pat = {json.dumps(pat)};
   if (patType === 'hex') {{
     needle = pat.trim().replace(/\\s+/g, ' ');
   }} else {{
@@ -50,7 +50,7 @@ setImmediate(function() {{
       }});
     }} catch (e) {{}}
   }});
-  send(JSON.stringify({{pattern: '{pattern}', pattern_type: patType, protection: '{protection}', hits: hits}}));
+  send(JSON.stringify({{pattern: {json.dumps(pattern)}, pattern_type: patType, protection: {json.dumps(protection)}, hits: hits}}));
 }});
 """.strip()
 
@@ -123,10 +123,10 @@ def heap_dump(
 Java.perform(function() {{
   try {{
     var Debug = Java.use('android.os.Debug');
-    Debug.dumpHprofData('{output_path}');
-    send(JSON.stringify({{ok: true, output_path: '{output_path}'}}));
+    Debug.dumpHprofData({json.dumps(output_path)});
+    send(JSON.stringify({{ok: true, output_path: {json.dumps(output_path)}}}));
   }} catch (e) {{
-    send(JSON.stringify({{ok: false, output_path: '{output_path}', error: String(e)}}));
+    send(JSON.stringify({{ok: false, output_path: {json.dumps(output_path)}, error: String(e)}}));
   }}
 }});
 """.strip()
