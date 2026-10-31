@@ -23,6 +23,52 @@ from dfs.modules.reporting.pdf_report import pdf_backend_status
 from dfs.modules.security.owasp import mastg_summary
 
 
+def render_integrity_text(report: dict[str, Any]) -> str:
+    """Render a case-integrity payload as the plain-text report both surfaces print.
+
+    One renderer, because the TUI kept its own copy: it stopped at three verdicts
+    the CLI prints — external artifacts, the audit trail and the case record — so
+    a broken trail read as clean there, and it indexed the summary directly, so a
+    payload without a key raised instead of printing what it had.
+
+    Raises:
+        ValueError: The payload has no summary block to print. An absent summary
+            is a malformed report, not a case with zero artifacts.
+    """
+    summary = report.get("summary")
+    if not isinstance(summary, dict):
+        raise ValueError("Integrity report summary is malformed")
+    chain = report.get("custody_chain")
+    custody_chain = chain if isinstance(chain, dict) else {}
+    verification_obj = custody_chain.get("verification")
+    verification = verification_obj if isinstance(verification_obj, dict) else {}
+    lines = [
+        f"Case integrity report: {report.get('case_id') or 'unknown'}",
+        f"Examiner: {report.get('examiner') or 'unknown'}",
+        f"Verified at: {report.get('verified_at_utc') or 'unknown'}",
+        "",
+        "Summary:",
+        f"- Artifacts: {summary.get('artifact_count', 0)}",
+        f"- Verified: {summary.get('verified_count', 0)}",
+        f"- Modified: {summary.get('modified_count', 0)}",
+        f"- Missing: {summary.get('missing_count', 0)}",
+        f"- Unreadable: {summary.get('unreadable_count', 0)}",
+        f"- Unsupported: {summary.get('unsupported_count', 0)}",
+        f"- External (outside the case): {summary.get('external_count', 0)}",
+        f"- Custody chain: {summary.get('custody_chain_status', 'unknown')}",
+        f"- Audit trail: {summary.get('event_chain_status', 'unknown')}",
+        f"- Case record: {summary.get('case_record_status', 'unknown')}",
+        "",
+        "Custody chain:",
+        f"- Entries: {custody_chain.get('entry_count', 0)}",
+        f"- Chain head: {custody_chain.get('chain_head_sha256') or 'n/a'}",
+        f"- Verification: {verification.get('status', 'unknown')}",
+        "",
+        f"Advisory: {report.get('advisory') or 'none'}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def _top_level_row_count(value: Any) -> int:
     if isinstance(value, list):
         return len(value)

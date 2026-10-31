@@ -418,34 +418,15 @@ def _custody_evidence_items(
 
 
 def _render_integrity_text(report: dict[str, Any]) -> str:
-    summary = report["summary"]
-    custody_chain_obj = report.get("custody_chain")
-    custody_chain: dict[str, Any] = custody_chain_obj if isinstance(custody_chain_obj, dict) else {}
-    verification_obj = custody_chain.get("verification")
-    verification: dict[str, Any] = verification_obj if isinstance(verification_obj, dict) else {}
-    lines = [
-        f"Case integrity report: {report['case_id']}",
-        f"Examiner: {report['examiner']}",
-        f"Verified at: {report['verified_at_utc']}",
-        "",
-        "Summary:",
-        f"- Artifacts: {summary['artifact_count']}",
-        f"- Verified: {summary['verified_count']}",
-        f"- Modified: {summary['modified_count']}",
-        f"- Missing: {summary['missing_count']}",
-        f"- Unreadable: {summary['unreadable_count']}",
-        f"- Unsupported: {summary['unsupported_count']}",
-        f"- Custody chain: {summary.get('custody_chain_status', 'unknown')}",
-        "",
-        "Custody chain:",
-        f"- Entries: {custody_chain.get('entry_count', 0)}",
-        f"- Chain head: {custody_chain.get('chain_head_sha256') or 'n/a'}",
-        f"- Verification: {verification.get('status', 'unknown')}",
-        "",
-        f"Advisory: {report['advisory']}",
-        "",
-    ]
-    return "\n".join(lines)
+    """Render the integrity payload with the renderer the CLI also prints.
+
+    This used to be a second copy that stopped at three verdicts — external
+    artifacts, the audit trail and the case record — so a broken trail exported
+    from the TUI read as a clean case.
+    """
+    from dfs.modules.reporting.context import render_integrity_text
+
+    return render_integrity_text(report)
 
 
 def _json_from_param(value: Any) -> Any:

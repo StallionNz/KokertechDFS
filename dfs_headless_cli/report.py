@@ -31,17 +31,17 @@ from dfs.modules.reporting.chain_of_custody import (
     generate_chain_of_custody,
     sign_report_file,
 )
-from dfs.modules.reporting.context import build_comparison_context, build_report_context
+from dfs.modules.reporting.context import (
+    build_comparison_context,
+    build_report_context,
+    render_integrity_text,
+)
 from dfs.modules.reporting.csv_export import export_csv
 from dfs.modules.reporting.html_report import write_html_report
 from dfs.modules.reporting.json_export import export_json
 from dfs.modules.reporting.pdf_report import write_pdf_report
 
 console = Console()
-
-
-def _object_dict(value: object) -> dict[str, object]:
-    return cast(dict[str, object], value) if isinstance(value, dict) else {}
 
 
 def _case_path(case_dir: str | None) -> pathlib.Path | None:
@@ -165,37 +165,11 @@ def _manual_evidence(
 
 
 def _render_integrity_text(report: dict[str, object]) -> str:
-    summary = report["summary"]
-    if not isinstance(summary, dict):
-        raise click.ClickException("Integrity report summary is malformed")
-    summary_dict = _object_dict(summary)
-    custody_chain = _object_dict(report.get("custody_chain"))
-    verification = _object_dict(custody_chain.get("verification"))
-    lines = [
-        f"Case integrity report: {report['case_id']}",
-        f"Examiner: {report['examiner']}",
-        f"Verified at: {report['verified_at_utc']}",
-        "",
-        "Summary:",
-        f"- Artifacts: {summary_dict.get('artifact_count', 0)}",
-        f"- Verified: {summary_dict.get('verified_count', 0)}",
-        f"- Modified: {summary_dict.get('modified_count', 0)}",
-        f"- Missing: {summary_dict.get('missing_count', 0)}",
-        f"- Unreadable: {summary_dict.get('unreadable_count', 0)}",
-        f"- Unsupported: {summary_dict.get('unsupported_count', 0)}",
-        f"- External (outside the case): {summary_dict.get('external_count', 0)}",
-        f"- Custody chain: {summary_dict.get('custody_chain_status', 'unknown')}",
-        f"- Audit trail: {summary_dict.get('event_chain_status', 'unknown')}",
-        f"- Case record: {summary_dict.get('case_record_status', 'unknown')}",
-        "",
-        "Custody chain:",
-        f"- Entries: {custody_chain.get('entry_count', 0)}",
-        f"- Chain head: {custody_chain.get('chain_head_sha256') or 'n/a'}",
-        f"- Verification: {verification.get('status', 'unknown')}",
-        "",
-        f"Advisory: {report['advisory']}",
-    ]
-    return "\n".join(lines) + "\n"
+    """Render the integrity payload through the one renderer both surfaces share."""
+    try:
+        return render_integrity_text(dict(report))
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 @click.group(help="Generate reports (HTML/PDF/CSV/JSON)")

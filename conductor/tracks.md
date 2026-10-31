@@ -128,12 +128,13 @@ events.
 | F-5, F-6, F-14 | [Disclose every cap the analyses apply](./tracks/disclose_every_forensics_cap_20261031/) | bugfix | medium |
 | F-8, F-16 | [Narrow the event-chain claim, then anchor the record outside the case](./tracks/narrow_the_event_chain_claim_and_anchor_it_outside_20261031/) | refactor | medium |
 
-### 2026-10-31 advisory — 5 open of 5
+### 2026-10-31 advisory — 10 open of 10
 
-The five shortlisted items from `conductor/audits/ADVISORY_Dfs_20261031.md` §2,
-in the report's rank order. Each is a bugfix with its own track; the plans name
-the test that pins it. The advisory's remaining 84 findings are still advice in
-the report, not planned work.
+The five shortlisted items from `conductor/audits/ADVISORY_Dfs_20261031.md` §2 and
+the next five of its Enhance list (ENHANCE-6 to ENHANCE-10), in the report's rank
+order. Each is a bugfix with its own track; the plans name the test that pins it.
+The advisory's remaining 79 findings are still advice in the report, not planned
+work.
 
 | Finding | Track | Type | Severity |
 |---|---|---|---|
@@ -142,6 +143,11 @@ the report, not planned work.
 | ENHANCE-3 | [A requested signature must change the exit status](./tracks/a_requested_signature_must_change_the_exit_status_20261101/) | bugfix | medium |
 | ENHANCE-4 | [The PowerShell fallback must be tokens](./tracks/the_powershell_fallback_must_be_tokens_20261101/) | bugfix | medium |
 | ENHANCE-5 | [Feed sync must not lock every feed after the first](./tracks/feed_sync_must_not_lock_every_feed_after_the_first_20261101/) | bugfix | medium |
+| ENHANCE-6 | [One integrity verdict for both surfaces](./tracks/one_integrity_verdict_for_both_surfaces_20261101/) | bugfix | medium |
+| ENHANCE-7 | [A substituted seal path must not read as verified](./tracks/a_substituted_seal_path_must_not_read_as_verified_20261101/) | bugfix | medium |
+| ENHANCE-8 | [A TCP serial must still name the triage summary](./tracks/a_tcp_serial_must_still_name_the_triage_summary_20261101/) | bugfix | medium |
+| ENHANCE-9 | [A request line must not claim https](./tracks/a_request_line_must_not_claim_https_20261101/) | bugfix | medium |
+| ENHANCE-10 | [The runtime script must escape operator input](./tracks/the_runtime_script_must_escape_operator_input_20261101/) | bugfix | medium |
 
 ---
 

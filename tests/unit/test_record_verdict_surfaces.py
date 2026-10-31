@@ -315,3 +315,46 @@ def test_the_executive_seal_carries_the_record_verdict_without_an_evidence_chain
     assert "No Chain of Custody to Verify" in html
     assert f"Case record: {verdict}" in html
     assert f'class="badge critical">Case record: {verdict}' in html
+
+
+def test_the_tui_integrity_text_carries_every_verdict_the_cli_prints(tmp_path: Path) -> None:
+    """The TUI's copy stopped at three verdicts; a broken trail read as clean there."""
+    from dfs_headless_cli._tui_callback_helpers import _render_integrity_text
+
+    case_dir = _case_with_artifact(tmp_path)
+    _break_the_trail(case_dir)
+
+    text = _render_integrity_text(case_integrity_report(case_dir))
+
+    assert "- External (outside the case):" in text
+    assert "- Audit trail: invalid" in text
+    assert "- Case record: invalid" in text
+
+
+def test_both_surfaces_print_the_same_integrity_text(tmp_path: Path) -> None:
+    """One renderer: two copies of this text is how the TUI fell behind."""
+    from dfs_headless_cli._tui_callback_helpers import _render_integrity_text as tui_text
+    from dfs_headless_cli.report import _render_integrity_text as cli_text
+
+    case_dir = _case_with_artifact(tmp_path)
+    report = case_integrity_report(case_dir)
+
+    assert tui_text(report) == cli_text(report)
+
+
+def test_an_integrity_payload_missing_a_key_still_renders() -> None:
+    """Direct indexing raised KeyError instead of printing what it had."""
+    from dfs_headless_cli._tui_callback_helpers import _render_integrity_text
+
+    text = _render_integrity_text(
+        {
+            "case_id": "CASE-1",
+            "examiner": "Examiner",
+            "verified_at_utc": "2026-01-01T00:00:00Z",
+            "summary": {"artifact_count": 1},
+        }
+    )
+
+    assert "- Verified: 0" in text
+    assert "- Case record: unknown" in text
+    assert "Advisory:" in text

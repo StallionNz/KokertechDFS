@@ -1,0 +1,9 @@
+{
+  "track_id": "one_integrity_verdict_for_both_surfaces_20261101",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-11-01T00:00:00Z",
+  "updated_at": "2026-11-01T00:00:00Z",
+  "description": "The TUI kept its own integrity-text renderer and it stopped at three verdicts the CLI prints, so a broken audit trail read as clean there; both surfaces now call one renderer with .get semantics.",
+  "notes": "Scaffolded from ENHANCE-6 in conductor/audits/ADVISORY_Dfs_20261031.md."
+}

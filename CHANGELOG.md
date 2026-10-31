@@ -12,6 +12,15 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **The TUI's integrity report says everything the CLI's does.**
+  `report.integrity` kept its own copy of the plain-text renderer, and that copy
+  stopped at three verdicts the CLI prints — external artifacts, the audit trail
+  and the case record — so a broken audit trail read as a clean case from the
+  TUI. It also indexed the summary directly, so a payload without a key raised
+  `KeyError` instead of printing. Both surfaces now call one
+  `render_integrity_text` with `.get` on every field, and a payload with no
+  summary block still fails loudly.
+
 - **A multi-feed IOC sync imports every feed, not only the first.**
   `sync_ioc_feeds` wrote each feed's state through one connection without
   committing inside the loop while `add_iocs` opened a second connection per
