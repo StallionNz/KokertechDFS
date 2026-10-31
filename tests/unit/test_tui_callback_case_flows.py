@@ -738,3 +738,21 @@ def test_tui_callback_case_managed_runtime_jobs_persist_job_json(
     assert len(manifest.jobs) == 1
     assert manifest.jobs[0].job_id == job_payload["job_id"]
     assert (case_dir / manifest.jobs[0].logs_path).exists()
+
+
+def test_tui_chain_of_custody_does_not_report_a_signature_it_never_made(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import dfs.modules.reporting.chain_of_custody as custody
+    from dfs.core.case import create_case_workspace
+
+    monkeypatch.setattr(custody.shutil, "which", lambda _name: None)
+    callback = build_tui_callback(types.SimpleNamespace())
+    case_dir = tmp_path / "case"
+    create_case_workspace(case_dir=case_dir, case_id="CASE-778", examiner="Examiner", title="Case")
+
+    result = callback("report.chain_of_custody", {"case_dir": str(case_dir), "sign": True})
+
+    assert result["ok"] is False
+    assert "gpg-not-found" in result["error"]
+    assert (case_dir / "reports" / "chain_of_custody_CASE-778.txt").exists()

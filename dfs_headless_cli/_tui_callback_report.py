@@ -367,6 +367,12 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
                 metadata={"report_case_id": case_id, "signed_output": str(output)},
                 description=f"GPG signature for the chain-of-custody report of case {case_id}.",
             )
+        if sign_requested and signature.get("status") != "signed":
+            reason = signature.get("reason") or signature.get("error") or signature.get("status")
+            return _err(
+                f"Chain of custody saved to {output}{outside_note}, but the requested "
+                f"signature was not produced ({reason})"
+            )
         return _ok(
             {
                 "output": str(output),

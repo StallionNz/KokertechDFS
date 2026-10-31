@@ -129,3 +129,43 @@ def test_report_chain_of_custody_supports_html_output(tmp_path: pathlib.Path) ->
     text = custody_path.read_text(encoding="utf-8")
     assert "Chain head SHA256" in text
     assert "Entry hash" in text
+
+
+def test_a_requested_signature_that_was_not_produced_exits_nonzero(
+    tmp_path: pathlib.Path, monkeypatch
+) -> None:
+    """A ``--sign`` run without GPG must not exit 0 on an unsigned document."""
+    import dfs.modules.reporting.chain_of_custody as custody
+
+    monkeypatch.setattr(custody.shutil, "which", lambda _name: None)
+    runner = CliRunner()
+    case_dir = _seed_case(tmp_path)
+
+    result = runner.invoke(report, ["chain-of-custody", "--case-dir", str(case_dir), "--sign"])
+
+    assert result.exit_code == 1
+    combined = result.output + str(result.stderr or "")
+    assert "gpg-not-found" in combined
+    # The document is still written and its trail says it is unsigned.
+    assert (case_dir / "reports" / "chain_of_custody_CASE-200.txt").exists()
+    artifact = next(
+        item
+        for item in load_case_manifest(case_dir).artifacts
+        if item.category == "chain-of-custody"
+    )
+    assert artifact.metadata["signature_status"] == "unavailable"
+
+
+def test_certify_with_sign_and_no_gpg_exits_one(tmp_path: pathlib.Path, monkeypatch) -> None:
+    import dfs.modules.reporting.chain_of_custody as custody
+
+    monkeypatch.setattr(custody.shutil, "which", lambda _name: None)
+    runner = CliRunner()
+    case_dir = _seed_case(tmp_path)
+
+    result = runner.invoke(report, ["certify", "--case-dir", str(case_dir), "--sign"])
+
+    assert result.exit_code == 1
+    combined = result.output + str(result.stderr or "")
+    assert "gpg-not-found" in combined
+    assert (case_dir / "reports" / "certification_CASE-200.json").exists()

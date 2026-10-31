@@ -351,6 +351,21 @@ def compare(
     click.echo(str(output_path))
 
 
+def _signature_failure_reason(signature: dict[str, Any]) -> str | None:
+    """Name why a requested signature is missing, or ``None`` when it was made.
+
+    ``sign_report_file`` answers ``signed`` / ``unavailable`` / ``error``; only the
+    first is a signature. The document and its recorded ``signature_status`` are
+    written before this is consulted, so refusing here changes the exit status a
+    script reads and nothing about the trail.
+    """
+    if signature.get("status") == "signed":
+        return None
+    return str(
+        signature.get("reason") or signature.get("error") or signature.get("status") or "unknown"
+    )
+
+
 @report.command("chain-of-custody")
 @click.option("--case-id", required=False)
 @click.option("--examiner", required=False)
@@ -444,6 +459,14 @@ def chain_of_custody(
             description=f"GPG signature for the chain-of-custody report of case {resolved_case_id}.",
         )
     click.echo(str(output_path))
+    signature_failure = _signature_failure_reason(signature) if sign else None
+    if signature_failure is not None:
+        click.echo(
+            "report chain-of-custody: requested a signature but none was produced "
+            f"({signature_failure})",
+            err=True,
+        )
+        raise SystemExit(1)
 
 
 @report.command("certify")
@@ -571,7 +594,16 @@ def certify(
             f"{payload['verdict']['advisory']}",
             err=True,
         )
-        raise SystemExit(code)
+    # A missing signature is "not a verification", so it exits 1; a broken case
+    # record keeps its own code (2 for tampering), which outranks it.
+    signature_failure = _signature_failure_reason(signature) if sign else None
+    if signature_failure is not None:
+        click.echo(
+            f"report certify: requested a signature but none was produced ({signature_failure})",
+            err=True,
+        )
+    if code or signature_failure is not None:
+        raise SystemExit(code or 1)
 
 
 @report.command("integrity")

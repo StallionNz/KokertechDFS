@@ -12,6 +12,17 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A `--sign` report that produced no signature no longer exits 0.**
+  `report chain-of-custody --sign` and `report certify --sign` recorded the
+  signer's status in the artifact metadata and did nothing else with it, so a
+  host without GPG wrote an unsigned document, printed its path and exited 0 —
+  the exit code a script reads said "signed". Both commands now name the reason
+  (`gpg-not-found`, `gpg-sign-failed`, `rsa-sign-failed`) on stderr and exit 1,
+  and `certify` keeps exit 2 when the case record is also broken. The TUI's
+  `report.chain_of_custody` returns `ok: False` for the same case. The document
+  is still written and still registered with `signature_status: unavailable`, so
+  the trail shows what happened.
+
 - **Rapid Triage runs four checks, all of which exist.** The wizard staged
   `security.sweep` (no such action anywhere in the tree) and `crypto.wallet`
   (the action is `crypto.wallets`), so two of its five steps failed on every run
