@@ -59,9 +59,21 @@ def init_db(path: pathlib.Path) -> None:
         con.close()
 
 
-def add_iocs(path: pathlib.Path, records: list[IocRecord]) -> int:
-    init_db(path)
-    con = sqlite3.connect(str(path))
+def add_iocs(
+    path: pathlib.Path, records: list[IocRecord], *, con: sqlite3.Connection | None = None
+) -> int:
+    """Insert or update ``records`` in the IOC database; return how many were seen.
+
+    ``con`` is for a caller that already has the database open — the feed sync
+    writes through one connection for the whole run. A second connection inside
+    the same run waited five seconds on the first connection's uncommitted feed
+    state and recorded the feed as ``database is locked``, so the sync owns the
+    transaction and commits once per feed when it passes its connection here.
+    """
+    owns_connection = con is None
+    if con is None:
+        init_db(path)
+        con = sqlite3.connect(str(path))
     try:
         cur = con.cursor()
         n = 0
@@ -85,10 +97,12 @@ def add_iocs(path: pathlib.Path, records: list[IocRecord]) -> int:
                 (r.ioc, r.kind, r.source, float(r.first_seen), r.first_seen_source),
             )
             n += 1
-        con.commit()
+        if owns_connection:
+            con.commit()
         return n
     finally:
-        con.close()
+        if owns_connection:
+            con.close()
 
 
 def _add_first_seen_source_column(con: sqlite3.Connection) -> None:
@@ -189,7 +203,7 @@ def sync_ioc_feeds(
                 continue
             try:
                 records = list(_load_feed_records(feed, deadline_s=deadline_s))
-                added = add_iocs(path, records)
+                added = add_iocs(path, records, con=con)
                 _write_feed_state(
                     con,
                     name=name,
@@ -198,11 +212,18 @@ def sync_ioc_feeds(
                     last_error=None,
                     last_count=added,
                 )
+                # Commit per feed: the state write is part of the same transaction
+                # as that feed's indicators, and leaving it open blocked every
+                # later feed's write on this connection.
+                con.commit()
                 results.append(
                     {"name": name, "feed_type": feed_type, "status": "updated", "added": added}
                 )
                 total_added += added
             except Exception as exc:
+                # Drop this feed's partial writes, then record why it failed: a
+                # half-written feed is not a synced one.
+                con.rollback()
                 _write_feed_state(
                     con,
                     name=name,
@@ -211,6 +232,7 @@ def sync_ioc_feeds(
                     last_error=str(exc),
                     last_count=0,
                 )
+                con.commit()
                 results.append(
                     {
                         "name": name,

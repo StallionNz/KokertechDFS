@@ -12,6 +12,17 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A multi-feed IOC sync imports every feed, not only the first.**
+  `sync_ioc_feeds` wrote each feed's state through one connection without
+  committing inside the loop while `add_iocs` opened a second connection per
+  feed, so the second feed's insert waited five seconds and was recorded as
+  `status: "error"`, `database is locked`. With the usual two-feed config half
+  the indicator set never landed while the run reported success. The sync now
+  writes through one connection and commits per feed, and a feed that fails
+  rolls back its partial rows before its error is recorded.
+  `test_two_feeds_in_one_sync_do_not_lock_each_other_out` is the former
+  reproducer.
+
 - **The PowerShell module's fallback invocation runs at all.** When `dfs` was not
   on PATH, `Get-DfsCommand` answered the string `'python -m dfs'` and every
   cmdlet invoked that one name as an executable, so on the one host the fallback

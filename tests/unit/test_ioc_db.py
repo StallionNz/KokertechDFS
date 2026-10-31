@@ -461,3 +461,34 @@ def test_ioc_db_sync_rejects_unsupported_feed_type(tmp_path: pathlib.Path) -> No
     db = tmp_path / "iocs.db"
     result = sync_ioc_feeds(db, [{"name": "bad", "type": "nope"}], force=True)
     assert result["feeds"][0]["status"] == "error"
+
+
+def test_two_feeds_in_one_sync_do_not_lock_each_other_out(
+    monkeypatch, tmp_path: pathlib.Path
+) -> None:
+    """The second feed used to wait five seconds and be recorded as 'database is locked'."""
+    from dfs.modules.intelligence import ioc_db
+
+    db = tmp_path / "iocs.db"
+
+    def _stix(url, **_kwargs):
+        value = "evil-a.example" if url.endswith("/a.json") else "evil-b.example"
+        return [types.SimpleNamespace(ioc=value, kind="domain", feed_timestamp=None)]
+
+    monkeypatch.setattr(ioc_db, "load_stix_indicators_from_url", _stix)
+
+    result = sync_ioc_feeds(
+        db,
+        [
+            {"name": "feed-a", "type": "stix_url", "url": "https://example.test/a.json"},
+            {"name": "feed-b", "type": "stix_url", "url": "https://example.test/b.json"},
+        ],
+        force=True,
+    )
+
+    assert [feed["status"] for feed in result["feeds"]] == ["updated", "updated"]
+    assert result["total_added"] == 2
+    assert {row.ioc for row in list_iocs(db, limit=10)} == {
+        "evil-a.example",
+        "evil-b.example",
+    }
