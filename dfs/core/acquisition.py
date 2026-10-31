@@ -26,7 +26,9 @@ from __future__ import annotations
 
 import dataclasses
 import enum
-from collections.abc import Mapping, Sequence
+import itertools
+from collections import deque
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
 
 from dfs.core.logging import get_logger
@@ -36,6 +38,7 @@ __all__ = [
     "AcquisitionLog",
     "AcquisitionStatus",
     "collect_acquisition_failures",
+    "iter_acquisition_failures",
     "resolve_status",
     "summarize_acquisition",
 ]
@@ -45,7 +48,9 @@ __all__ = [
 #: the payload rather than something to explore forever.
 _MAX_SCAN_DEPTH = 8
 
-#: Upper bound on failures collected from one payload.
+#: Upper bound on failures *carried* from one payload. It is a display cap, not a
+#: count: the walk visits the whole payload so the report can state how many
+#: failures exist, and only the first :data:`_MAX_FINDINGS` are kept as detail.
 _MAX_FINDINGS = 50
 
 
@@ -156,20 +161,21 @@ def _is_sequence(value: Any) -> bool:
     return isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray))
 
 
-def collect_acquisition_failures(
-    payload: Any, *, limit: int = _MAX_FINDINGS
-) -> list[dict[str, str]]:
-    """Walk a report payload for recorded acquisition failures.
+def iter_acquisition_failures(payload: Any) -> Iterator[dict[str, str]]:
+    """Yield every recorded acquisition failure in a payload, shallowest first.
 
     Finds them wherever the payload nests them: an ``acquisition_errors`` list on
     any mapping, or a ``status`` of ``"failed"``. Both spellings are accepted
     because a module may record a failure without building a full result, and
     because a payload written before this module existed carries only ``status``.
+
+    The walk visits the whole payload — it is the caller that decides how many to
+    keep — and goes breadth first, so a deep branch cannot crowd a top-level
+    failure out of a report that only shows the first few.
     """
-    failures: list[dict[str, str]] = []
-    stack: list[tuple[Any, int]] = [(payload, 0)]
-    while stack and len(failures) < limit:
-        node, depth = stack.pop()
+    queue: deque[tuple[Any, int]] = deque([(payload, 0)])
+    while queue:
+        node, depth = queue.popleft()
         if depth > _MAX_SCAN_DEPTH:
             continue
         if isinstance(node, Mapping):
@@ -181,55 +187,80 @@ def collect_acquisition_failures(
             )
             if items:
                 for item in items:
-                    failures.append(
-                        {
-                            "source": str(item.get("source") or node.get("source") or "unknown"),
-                            "operation": str(item.get("operation") or "acquire"),
-                            "error": str(item.get("error") or "recorded without a message"),
-                        }
-                    )
-                    if len(failures) >= limit:
-                        break
-            elif str(node.get("status") or "").lower() == AcquisitionStatus.FAILED.value:
-                failures.append(
-                    {
-                        "source": str(node.get("source") or node.get("id") or "unknown"),
-                        "operation": "acquire",
-                        "error": "reported as failed without a recorded error",
+                    yield {
+                        "source": str(item.get("source") or node.get("source") or "unknown"),
+                        "operation": str(item.get("operation") or "acquire"),
+                        "error": str(item.get("error") or "recorded without a message"),
                     }
-                )
+            elif str(node.get("status") or "").lower() == AcquisitionStatus.FAILED.value:
+                yield {
+                    "source": str(node.get("source") or node.get("id") or "unknown"),
+                    "operation": "acquire",
+                    "error": "reported as failed without a recorded error",
+                }
             for value in node.values():
-                stack.append((value, depth + 1))
+                queue.append((value, depth + 1))
         elif _is_sequence(node):
             for item in node:
-                stack.append((item, depth + 1))
-    return failures[:limit]
+                queue.append((item, depth + 1))
 
 
-def summarize_acquisition(payload: Any) -> dict[str, Any]:
+def collect_acquisition_failures(
+    payload: Any, *, limit: int = _MAX_FINDINGS
+) -> list[dict[str, str]]:
+    """Collect at most ``limit`` acquisition failures from a report payload.
+
+    The result is a bounded display slice of :func:`iter_acquisition_failures`.
+    Use :func:`summarize_acquisition` when the answer needs the total as well,
+    because a slice length is not a count.
+    """
+    if limit <= 0:
+        return []
+    return list(itertools.islice(iter_acquisition_failures(payload), limit))
+
+
+def summarize_acquisition(payload: Any, *, limit: int = _MAX_FINDINGS) -> dict[str, Any]:
     """Summarize a payload's acquisition failures for the report context.
 
     ``status`` is ``"complete"`` when every source was read and ``"partial"`` when
     at least one was not — the wording a report needs so that a partly-read case
     does not render as a clean result.
+
+    ``failed_total`` is every failure the walk found and ``failures`` carries the
+    first ``limit`` of them; ``failed_count`` is the length of that display slice,
+    not the case's failure count. ``failures_truncated`` says the two differ, and
+    ``summary`` names both numbers so a rendered report cannot present the cap as
+    the total.
     """
-    failures = collect_acquisition_failures(payload)
+    seen: dict[str, None] = {}
+    failures: list[dict[str, str]] = []
+    total = 0
+    for failure in iter_acquisition_failures(payload):
+        total += 1
+        seen.setdefault(failure["source"], None)
+        if len(failures) < limit:
+            failures.append(failure)
     if not failures:
         return {
             "status": "complete",
             "failed_count": 0,
+            "failed_total": 0,
+            "failures_truncated": False,
             "sources": [],
             "failures": [],
             "summary": None,
         }
-    seen: dict[str, None] = {}
-    for failure in failures:
-        seen.setdefault(failure["source"], None)
-    noun = "source" if len(failures) == 1 else "sources"
+    noun = "source" if total == 1 else "sources"
+    truncated = total > len(failures)
+    summary = f"partial: {total} {noun} unreadable"
+    if truncated:
+        summary = f"{summary} (showing {len(failures)} of {total})"
     return {
         "status": "partial",
         "failed_count": len(failures),
+        "failed_total": total,
+        "failures_truncated": truncated,
         "sources": list(seen),
         "failures": failures,
-        "summary": f"partial: {len(failures)} {noun} unreadable",
+        "summary": summary,
     }

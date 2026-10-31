@@ -128,14 +128,20 @@ def build_report_context(
             "apk_analyses": apk_analyses,
         }
     )
+    acquisition_details = [
+        f"{failure['source']}: {failure['operation']} ({failure['error']})"
+        for failure in acquisition["failures"][:10]
+    ]
+    # The section lists ten details out of a bounded slice, so say what it left
+    # out rather than letting the reader take ten for the whole case.
+    omitted = acquisition["failed_total"] - len(acquisition_details)
+    if omitted > 0:
+        acquisition_details.append(f"... and {omitted} more not listed")
     acquisition_section = {
         "title": "Acquisition completeness",
         "summary": acquisition["summary"] or "All examined sources were read.",
         "status": "high" if acquisition["status"] == "partial" else "low",
-        "details": [
-            f"{failure['source']}: {failure['operation']} ({failure['error']})"
-            for failure in acquisition["failures"][:10]
-        ],
+        "details": acquisition_details,
     }
     if acquisition["status"] == "partial":
         highlights.insert(
@@ -150,7 +156,7 @@ def build_report_context(
     ]
     if acquisition["status"] == "partial":
         preview_notes.append(
-            f"Partial acquisition: {acquisition['failed_count']} source(s) unreadable; "
+            f"Partial acquisition: {acquisition['failed_total']} source(s) unreadable; "
             "treat the affected sections as incomplete."
         )
 

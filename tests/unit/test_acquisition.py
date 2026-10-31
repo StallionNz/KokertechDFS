@@ -127,3 +127,61 @@ def test_summarize_reports_partial_versus_complete() -> None:
     assert partial["failed_count"] == 2
     assert set(partial["sources"]) == {"one", "two"}
     assert partial["summary"] == "partial: 2 sources unreadable"
+
+
+def _eighty_failures() -> dict[str, Any]:
+    return {
+        "findings": [
+            {
+                "id": "sources",
+                "status": "failed",
+                "acquisition_errors": [
+                    {"source": f"source-{index:02d}", "operation": "read", "error": "boom"}
+                    for index in range(80)
+                ],
+            }
+        ]
+    }
+
+
+def test_the_reported_failure_count_is_the_whole_payload_not_the_display_cap() -> None:
+    """The count that proves a case was partly read must not be the cap."""
+    summary = summarize_acquisition(_eighty_failures())
+
+    assert summary["failed_total"] == 80
+    assert summary["failures_truncated"] is True
+    # The carried list stays bounded; the count does not.
+    assert len(summary["failures"]) == 50
+    assert summary["failed_count"] == 50
+    assert summary["summary"] == "partial: 80 sources unreadable (showing 50 of 80)"
+    assert len(summary["sources"]) == 80
+
+
+def test_collect_returns_every_failure_when_the_limit_allows_it() -> None:
+    payload = _eighty_failures()
+
+    assert len(collect_acquisition_failures(payload)) == 50
+    assert len(collect_acquisition_failures(payload, limit=100)) == 80
+
+
+def test_a_truncated_summary_names_no_truncation_when_nothing_was_dropped() -> None:
+    summary = summarize_acquisition(
+        {"a": {"status": "failed", "acquisition_errors": [{"source": "one", "error": "boom"}]}}
+    )
+
+    assert summary["failed_total"] == 1
+    assert summary["failures_truncated"] is False
+    assert summary["summary"] == "partial: 1 source unreadable"
+
+
+def test_the_display_slice_keeps_the_shallowest_failures_first() -> None:
+    """A deep branch must not crowd a top-level failure out of the report."""
+    payload: dict[str, Any] = {
+        "first": {"status": "failed", "source": "top-level"},
+        "second": {"branch": [{"status": "failed", "source": f"deep-{i}"} for i in range(60)]},
+    }
+
+    summary = summarize_acquisition(payload)
+
+    assert summary["failures"][0]["source"] == "top-level"
+    assert summary["failed_total"] == 61

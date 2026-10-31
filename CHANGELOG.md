@@ -12,6 +12,20 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A partly-read case states its real number of unreadable sources, not the
+  50-item display cap.** `collect_acquisition_failures` stopped walking a report
+  payload at 50 and `summarize_acquisition` published that slice length as
+  `failed_count`, so a case with 80 unreadable sources reported "partial: 50
+  sources unreadable" — the one sentence that proves a case was partly read said
+  the cap. The walk now visits the whole payload and reports `failed_total`, with
+  `failures_truncated` and "(showing 50 of 80)" when the detail slice is
+  smaller; the report's acquisition section appends "... and N more not listed"
+  after the ten details it renders. The walk is breadth-first, so a deep branch
+  can no longer crowd a top-level failure out of the list. Pinned by
+  `tests/unit/test_acquisition.py::test_the_reported_failure_count_is_the_whole_payload_not_the_display_cap`,
+  `::test_the_display_slice_keeps_the_shallowest_failures_first` and
+  `tests/unit/test_report_partial_acquisition.py::test_a_case_over_the_display_cap_states_the_real_failure_count`.
+
 - **The recovery summary's byte totals count the sidecars, so `scanned_bytes`
   is the evidence actually read.** `size_bytes` and `scanned_bytes` described
   the main database file only, while `-journal` and `-wal` are scanned as

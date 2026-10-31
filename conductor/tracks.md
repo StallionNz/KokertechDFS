@@ -128,6 +128,16 @@ events.
 | F-5, F-6, F-14 | [Disclose every cap the analyses apply](./tracks/disclose_every_forensics_cap_20261031/) | bugfix | medium |
 | F-8, F-16 | [Narrow the event-chain claim, then anchor the record outside the case](./tracks/narrow_the_event_chain_claim_and_anchor_it_outside_20261031/) | refactor | medium |
 
+### 2026-10-31 advisory — 1 open of 5
+
+The five shortlisted items from `conductor/audits/ADVISORY_Dfs_20261031.md` §2.
+Only the top-ranked one is scaffolded so far; the other four remain advice in the
+report, not planned work.
+
+| Finding | Track | Type | Severity |
+|---|---|---|---|
+| ENHANCE-1 | [The failure count must not be the display cap](./tracks/the_failure_count_must_not_be_the_display_cap_20261101/) | bugfix | medium |
+
 ---
 
 ## Archived Tracks
