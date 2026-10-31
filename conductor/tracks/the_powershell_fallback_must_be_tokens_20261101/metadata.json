@@ -1,0 +1,9 @@
+{
+  "track_id": "the_powershell_fallback_must_be_tokens_20261101",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-11-01T00:00:00Z",
+  "updated_at": "2026-11-01T00:00:00Z",
+  "description": "The PowerShell module returned 'python -m dfs' as one executable name and passed 'device list' as one argument, so the fallback could not run at all; the command is now a token array splatted through Invoke-DfsExec.",
+  "notes": "Scaffolded from ENHANCE-4 in conductor/audits/ADVISORY_Dfs_20261031.md. Verified by executing the module under pwsh, not by inspection."
+}

@@ -62,18 +62,48 @@ $script:UseCache = $true
 function Get-DfsCommand {
     <#
     .SYNOPSIS
-        Get the Dfs command to use (handles both installed and python -m dfs)
+        Get the Dfs command to use, as an executable plus its prefix arguments.
+    .DESCRIPTION
+        Returns a token array: @('dfs') for an installed console script, or
+        @('python','-m','dfs') for the fallback. The fallback is three arguments,
+        not one executable name — `& 'python -m dfs'` asks PowerShell to resolve a
+        program by that whole name and throws, which is what every cmdlet did on a
+        host without `dfs` on PATH. Callers splat the array through
+        Invoke-DfsExec; the leading comma keeps a one-element array from being
+        unrolled to a bare string on return.
     #>
     if (Get-Command dfs -ErrorAction SilentlyContinue) {
-        return 'dfs'
+        return , @('dfs')
     }
     if (Get-Command python -ErrorAction SilentlyContinue) {
-        return 'python -m dfs'
+        return , @('python', '-m', 'dfs')
     }
     if (Get-Command python3 -ErrorAction SilentlyContinue) {
-        return 'python3 -m dfs'
+        return , @('python3', '-m', 'dfs')
     }
     return $null
+}
+
+function Invoke-DfsExec {
+    <#
+    .SYNOPSIS
+        Run the resolved Dfs command, passing every token as its own argument.
+    .PARAMETER DfsCommand
+        The token array from Get-DfsCommand; element 0 is the executable.
+    .PARAMETER Arguments
+        Arguments to append after the command's own prefix.
+    #>
+    param(
+        [string[]]$DfsCommand,
+        [string[]]$Arguments = @()
+    )
+
+    $exe = $DfsCommand[0]
+    $prefix = @()
+    if ($DfsCommand.Count -gt 1) {
+        $prefix = $DfsCommand[1..($DfsCommand.Count - 1)]
+    }
+    & $exe @prefix @Arguments
 }
 
 function Invoke-DfsJson {
@@ -96,9 +126,13 @@ function Invoke-DfsJson {
         return $null
     }
 
-    $fullCmd = "$cmd $Command --format json"
+    $fullCmd = "$($cmd -join ' ') $Command --format json"
     try {
-        $output = & $cmd $Command --format json 2>$null
+        # $Command arrives as one string holding several arguments ('device list'),
+        # so it is split as well: passed whole, every listing asked the CLI for a
+        # command literally named 'device list'.
+        $arguments = @($Command -split '\s+') + @('--format', 'json')
+        $output = Invoke-DfsExec -DfsCommand $cmd -Arguments $arguments 2>$null
         if ($LASTEXITCODE -eq 0 -and $output) {
             return $output | ConvertFrom-Json
         }
@@ -179,7 +213,7 @@ function Get-DfsSubcommands {
     $cmd = Get-DfsCommand
     if (-not $cmd) { return @() }
 
-    $help = & $cmd --help 2>$null
+    $help = Invoke-DfsExec -DfsCommand $cmd -Arguments @('--help') 2>$null
     if (-not $help) { return @() }
 
     # Parse subcommands from help output
@@ -434,7 +468,7 @@ function Invoke-Dfs {
         return
     }
 
-    & $cmd $Arguments
+    Invoke-DfsExec -DfsCommand $cmd -Arguments $Arguments
 }
 
 function Get-DfsDevice {

@@ -12,6 +12,17 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **The PowerShell module's fallback invocation runs at all.** When `dfs` was not
+  on PATH, `Get-DfsCommand` answered the string `'python -m dfs'` and every
+  cmdlet invoked that one name as an executable, so on the one host the fallback
+  exists for each cmdlet threw — and `Get-DfsDevices` swallowed the throw into
+  `@()`, making a failed listing look like no device attached. The command is now
+  a token array (`@('python','-m','dfs')`) splatted through a new `Invoke-DfsExec`,
+  and `Invoke-DfsJson` splits a multi-word command (`device list`) into separate
+  arguments instead of passing one. `tests/unit/test_powershell_module.py`
+  executes the real module under `pwsh` with a stand-in `python.cmd` and reads
+  the argv it received.
+
 - **A `--sign` report that produced no signature no longer exits 0.**
   `report chain-of-custody --sign` and `report certify --sign` recorded the
   signer's status in the artifact metadata and did nothing else with it, so a
