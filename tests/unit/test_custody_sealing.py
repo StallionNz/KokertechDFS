@@ -192,3 +192,36 @@ def test_custody_sealing_env_key_roundtrip(
     )
 
     assert verify_artifact_seal(sig_path)["status"] == "verified"
+
+
+def test_a_seal_verified_beside_the_signature_is_not_verified(tmp_path: pathlib.Path) -> None:
+    """Moving a case is not tampering, but the verdict may not name the wrong file.
+
+    When the recorded path was gone, verification silently switched to a file of
+    the same name next to the ``.sig`` and answered ``verified`` — so a copy the
+    examiner placed there passed for the object the seal never named.
+    """
+    import shutil
+
+    evidence_dir = tmp_path / "a"
+    evidence_dir.mkdir()
+    artifact = evidence_dir / "x.bin"
+    artifact.write_bytes(b"original evidence")
+    signing_key = b"very-secure-signing-key-123456789"
+    sig_path = seal_artifact(
+        serial="device123",
+        remote_path="/data/x.bin",
+        local_path=artifact,
+        signing_key=signing_key,
+    )
+
+    moved_dir = tmp_path / "moved"
+    moved_dir.mkdir()
+    shutil.move(str(artifact), str(moved_dir / "x.bin"))
+    shutil.move(str(sig_path), str(moved_dir / sig_path.name))
+
+    res = verify_artifact_seal(moved_dir / sig_path.name, signing_key=signing_key)
+
+    assert res["status"] == "verified-elsewhere"
+    assert res["recorded_path"] == str(artifact)
+    assert res["verified_path"] == str(moved_dir / "x.bin")

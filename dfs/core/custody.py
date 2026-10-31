@@ -219,13 +219,16 @@ def verify_artifact_seal(
     if not local_path_str or not expected_sha256:
         raise CustodyTamperError("Metadata is missing file path or SHA-256 hash")
 
-    # Locate target file
+    # Locate target file. A moved case is not tampering, so a namesake beside the
+    # signature is still read — but it is not the object the seal named, and the
+    # verdict says so instead of reporting ``verified`` for a substituted path.
     target_path = pathlib.Path(local_path_str)
+    substituted = False
     if not target_path.exists():
-        # Try relative to the directory of the signature file
         target_path = sig_path.parent / target_path.name
         if not target_path.exists():
             raise CustodyTamperError(f"Target evidence file not found: {local_path_str}")
+        substituted = True
 
     # 1. Compute current hash and verify file integrity. An unreadable file is a
     # tamper verdict here, not a placeholder digest that could match anything.
@@ -267,6 +270,13 @@ def verify_artifact_seal(
     if decrypted_json != metadata:
         raise CustodyTamperError("Decrypted envelope metadata mismatch with plaintext metadata")
 
+    if substituted:
+        return {
+            "status": "verified-elsewhere",
+            "metadata": metadata,
+            "recorded_path": str(local_path_str),
+            "verified_path": str(target_path),
+        }
     return {
         "status": "verified",
         "metadata": metadata,

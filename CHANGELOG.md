@@ -12,6 +12,14 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A seal verified beside the signature no longer reads as `verified`.** When
+  the path recorded in a custody seal was gone, `verify_artifact_seal` silently
+  switched to a file of the same name next to the `.sig` and answered
+  `verified` — a verdict about a path the seal never named, so a copy the
+  examiner placed there passed for the original. The fallback stays, because a
+  moved case is not tampering; the verdict is now `verified-elsewhere` and names
+  both `recorded_path` and `verified_path`.
+
 - **The TUI's integrity report says everything the CLI's does.**
   `report.integrity` kept its own copy of the plain-text renderer, and that copy
   stopped at three verdicts the CLI prints — external artifacts, the audit trail

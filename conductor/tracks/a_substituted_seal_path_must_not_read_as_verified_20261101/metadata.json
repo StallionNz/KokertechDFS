@@ -1,0 +1,9 @@
+{
+  "track_id": "a_substituted_seal_path_must_not_read_as_verified_20261101",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-11-01T00:00:00Z",
+  "updated_at": "2026-11-01T00:00:00Z",
+  "description": "verify_artifact_seal answered 'verified' after switching to a same-named file beside the .sig; the fallback stays for a moved case but the verdict is now verified-elsewhere and names both paths.",
+  "notes": "Scaffolded from ENHANCE-7 in conductor/audits/ADVISORY_Dfs_20261031.md."
+}
