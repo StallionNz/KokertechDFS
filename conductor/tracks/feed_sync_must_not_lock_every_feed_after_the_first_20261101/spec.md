@@ -2,8 +2,8 @@
 
 ## Overview
 
-`sync_ioc_feeds` opened one connection (`dfs/modules/intelligence/ioc_db.py:169`)
-and wrote each feed's state through it without committing inside the loop, while
+`sync_ioc_feeds` opened one connection and wrote each feed's state through it
+without committing inside the loop, while
 `add_iocs` opened a second connection per feed. After the first feed, the outer
 connection held an uncommitted write transaction, so the next feed's insert
 waited five seconds and was recorded as `status: "error"`,

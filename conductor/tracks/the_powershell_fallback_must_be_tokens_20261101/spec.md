@@ -2,9 +2,9 @@
 
 ## Overview
 
-`scripts/Dfs.psm1:71` returned the string `'python -m dfs'` when `dfs` was not on
-PATH, and `Invoke-DfsJson`, `Get-DfsSubcommands` and `Invoke-Dfs` invoked it as
-one executable name. PowerShell resolves that whole string as a program and
+`Get-DfsCommand` in `scripts/Dfs.psm1` returned the string `'python -m dfs'` when
+`dfs` was not on PATH, and `Invoke-DfsJson`, `Get-DfsSubcommands` and
+`Invoke-Dfs` invoked it as one executable name. PowerShell resolves that whole string as a program and
 throws, so on the one host the fallback exists for every cmdlet failed.
 `Get-DfsDevices` swallowed the throw into `@()`, which made a failed listing
 indistinguishable from no device attached — the "failed read as absent" defect
