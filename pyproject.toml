@@ -140,6 +140,10 @@ target-version = "py312"
 # partial reason there is no CI gate today.
 extend-exclude = [".agents", ".scratch"]
 
+[tool.ruff.format]
+# Historical audit snippets quote original source; formatting would alter evidence.
+exclude = ["conductor/audits/AUDIT_SKILL_project-xray_20261030.md"]
+
 [tool.ruff.lint]
 select = [
   "E",   # pycodestyle errors

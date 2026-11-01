@@ -1,8 +1,35 @@
 import pathlib
+import subprocess
+import sys
 
 import pytest
 
 from dfs.core.config import ConfigError, DfsConfig, _load_from_path, save_config
+
+
+def test_formatter_preserves_historical_audit_without_excluding_source_or_docs() -> None:
+    root = pathlib.Path(__file__).resolve().parents[2]
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "ruff",
+            "format",
+            "--check",
+            "--force-exclude",
+            "--verbose",
+            "conductor/audits/AUDIT_SKILL_project-xray_20261030.md",
+            "dfs/core/case.py",
+            "README.md",
+        ],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "2 files already formatted" in result.stdout
 
 
 def test_load_toml_nested_dfs(tmp_path: pathlib.Path) -> None:
