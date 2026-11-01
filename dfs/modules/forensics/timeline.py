@@ -188,7 +188,9 @@ def build_timeline_report(
         ]
         if path is not None
     ]
-    case_sources = discover_case_timeline_sources(case_dir) if case_dir is not None else []
+    case_sources, manifest_error = (
+        discover_case_timeline_sources(case_dir) if case_dir is not None else ([], None)
+    )
     sources = unique_sources(explicit_sources, case_sources)
 
     events: list[TimelineEvent] = []
@@ -196,21 +198,31 @@ def build_timeline_report(
     undated_items: list[dict[str, Any]] = []
     for source in sources:
         path = pathlib.Path(source.path)
-        if not path.exists():
-            continue
-        payload = load_json_payload(path)
+        if not path.is_absolute() and case_dir is not None:
+            # The manifest stores an artifact inside the case relative to the case
+            # root; read literally, a ``forensics-parse`` artifact registered by
+            # its own command never resolved and the source read as unreadable.
+            path = case_dir / path
         family = (
             source.family
             if source.family != "generic"
             else family_from_category_or_name(source.category, path)
         )
-        family_events, family_undated = _timeline_rows_from_payload(
-            family,
-            payload,
-            source_file=str(path),
-            artifact_id=source.artifact_id,
-            fallback_ts_ms=fallback_file_ts_ms(path),
-        )
+        error = None
+        try:
+            payload = load_json_payload(path)
+            family_events, family_undated = _timeline_rows_from_payload(
+                family,
+                payload,
+                source_file=str(path),
+                artifact_id=source.artifact_id,
+                fallback_ts_ms=fallback_file_ts_ms(path),
+            )
+        except (OSError, UnicodeError, ValueError, TypeError) as exc:
+            family_events, family_undated = [], []
+            error = f"{type(exc).__name__}: {exc}"
+        else:
+            error = _parse_report_shortfall(family, payload)
         events.extend(family_events)
         undated_items.extend(family_undated)
         source_rows.append(
@@ -222,6 +234,12 @@ def build_timeline_report(
                 "category": source.category,
                 "event_count": len(family_events),
                 "undated_count": len(family_undated),
+                "status": "failed"
+                if error
+                else "ok"
+                if family_events or family_undated
+                else "empty",
+                "error": error,
             }
         )
     events.sort(key=lambda item: item.ts_ms)
@@ -250,6 +268,7 @@ def build_timeline_report(
         kind_counts[event.kind] = kind_counts.get(event.kind, 0) + 1
     return {
         "case_dir": str(case_dir) if case_dir is not None else None,
+        "manifest_error": manifest_error,
         "event_count": len(events),
         "total_event_count": total_events,
         "hidden_count": hidden_count,
@@ -272,6 +291,36 @@ def build_timeline_report(
         "events": [dataclasses.asdict(event) for event in events],
         "undated_items": undated_sample,
     }
+
+
+def _parse_report_shortfall(family: str, payload: Any) -> str | None:
+    """Name the inputs a saved ``forensics parse`` report could not read.
+
+    A timeline built from ``parsed_artifacts.json`` used to inherit only its
+    ``artifacts``: the report's own ``failed_files`` and a capped scan were
+    dropped, so a parse that could not read `sms.json` reached the timeline as a
+    source with ``status: "empty"`` beside ``event_count: 0`` — the reading a
+    probe that found nothing also produces. The payload decodes here, so the row
+    already reports a genuine evidence shortfall as ``failed`` with this reason.
+    """
+    if family != "parsed_artifacts" or not isinstance(payload, dict):
+        return None
+    summary = payload.get("summary")
+    if not isinstance(summary, dict):
+        return None
+    failed = ensure_dict_list(summary.get("failed_files"))
+    capped = bool(summary.get("truncated_scan"))
+    if not failed and not capped:
+        return None
+    parts: list[str] = []
+    if failed:
+        names = ", ".join(str(row.get("path") or "<unknown>") for row in failed[:5])
+        omitted = f" and {len(failed) - 5} more" if len(failed) > 5 else ""
+        parts.append(f"parse failed for {len(failed)} file(s): {names}{omitted}")
+    if capped:
+        caps = summary.get("scan_caps")
+        parts.append(f"scan capped ({caps})" if isinstance(caps, dict) and caps else "scan capped")
+    return "; ".join(parts)
 
 
 def _timeline_rows_from_payload(

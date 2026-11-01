@@ -12,6 +12,22 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **Forensics reports distinguish unreadable evidence from absent evidence.**
+  Registered artifact parse failures are named, scan omissions caused by size
+  or item caps are disclosed, and timelines retain valid events when another
+  source or the case manifest cannot be read. CLI and TUI summaries and case
+  metadata expose the resulting failures and limits.
+
+- **A timeline inherits the failures of the parse report it reads.** A
+  `parsed_artifacts.json` whose `summary.failed_files` named unreadable evidence
+  reached the timeline as a source with `status: "empty"` beside
+  `event_count: 0`, and a capped scan was dropped the same way; the source row
+  now reads `failed` with the failed files and the reached cap as its reason. A
+  second file matching an artifact family is still read after the first one
+  parses, so its parse failure is named instead of vanishing, and a case-relative
+  artifact path is resolved against the case root rather than the working
+  directory.
+
 - **A memory search or heap dump whose input contains a quote runs.** Both
   generated Frida scripts interpolated operator input inside single quotes, so
   `--pattern "don't"` produced a JavaScript `SyntaxError` that the runtime

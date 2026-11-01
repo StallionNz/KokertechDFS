@@ -6,6 +6,171 @@ import pytest
 from dfs.modules.forensics.timeline import build_timeline, build_timeline_report
 
 
+def test_timeline_reports_bad_manifest_and_source_without_losing_valid_events(
+    tmp_path: pathlib.Path,
+) -> None:
+    case = tmp_path / "case"
+    case.mkdir()
+    (case / "case_manifest.json").write_text('{"artifacts":', encoding="utf-8")
+    bad = tmp_path / "sms.json"
+    bad.write_text('[{"body":', encoding="utf-8")
+    good = tmp_path / "calls.json"
+    good.write_text('[{"date_ms": 1700000000000, "number": "+1"}]', encoding="utf-8")
+
+    report = build_timeline_report(case_dir=case, sms_path=bad, call_logs_path=good)
+
+    assert report["manifest_error"]
+    assert report["event_count"] == 1
+    rows = {row["family"]: row for row in report["sources"]}
+    assert rows["sms"]["status"] == "failed"
+    assert rows["sms"]["error"]
+    assert rows["call_logs"]["status"] == "ok"
+    assert rows["call_logs"]["error"] is None
+
+
+def test_timeline_names_missing_registered_artifact(tmp_path: pathlib.Path) -> None:
+    from dfs.core.case import create_case_workspace, register_case_artifact
+
+    case = tmp_path / "case"
+    create_case_workspace(case_dir=case, case_id="CASE", examiner="Examiner", title="Case")
+    sms = case / "evidence" / "sms.json"
+    sms.write_text("[]", encoding="utf-8")
+    register_case_artifact(case_dir=case, path=sms, category="extract-sms", source_command="test")
+    sms.unlink()
+
+    report = build_timeline_report(case_dir=case)
+
+    assert len(report["sources"]) == 1
+    assert report["sources"][0]["status"] == "failed"
+    assert "FileNotFoundError" in report["sources"][0]["error"]
+
+
+def _parse_report_payload(
+    *, artifacts: list[dict[str, object]], failed_files: list[dict[str, str]]
+) -> dict[str, object]:
+    return {
+        "input_dir": "evidence",
+        "artifacts": artifacts,
+        "summary": {
+            "artifact_count": len(artifacts),
+            "failed_files": failed_files,
+            "truncated_scan": False,
+        },
+    }
+
+
+def test_a_parse_report_with_failed_files_is_not_an_empty_timeline_source(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A saved parse report's own failures used to be dropped by the timeline.
+
+    ``build_timeline_report`` read only ``artifacts`` from
+    ``parsed_artifacts.json``, so a report whose ``summary.failed_files`` named
+    unreadable evidence became a source row with ``status: "empty"`` beside
+    ``event_count: 0`` — the same reading as a probe that found nothing.
+    """
+    parsed = tmp_path / "parsed_artifacts.json"
+    parsed.write_text(
+        json.dumps(
+            _parse_report_payload(
+                artifacts=[],
+                failed_files=[
+                    {"path": "evidence/sms.json", "parser_id": "android-sms", "error": "E: x"}
+                ],
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    report = build_timeline_report(parsed_artifacts_path=parsed)
+
+    assert report["event_count"] == 0
+    row = report["sources"][0]
+    assert row["status"] == "failed"
+    assert "sms.json" in row["error"]
+
+
+def test_a_capped_parse_report_is_named_in_the_timeline(tmp_path: pathlib.Path) -> None:
+    """A cap reached during the parse belongs to the timeline source too."""
+    parsed = tmp_path / "parsed_artifacts.json"
+    payload = _parse_report_payload(artifacts=[], failed_files=[])
+    payload["summary"].update(  # type: ignore[union-attr]
+        {"truncated_scan": True, "scan_caps": {"app_data": 40, "file_bytes": 1_000_000}}
+    )
+    parsed.write_text(json.dumps(payload), encoding="utf-8")
+
+    report = build_timeline_report(parsed_artifacts_path=parsed)
+
+    row = report["sources"][0]
+    assert row["status"] == "failed"
+    assert "scan capped" in row["error"]
+
+
+def test_a_complete_parse_report_keeps_its_events_and_ok_status(tmp_path: pathlib.Path) -> None:
+    """The marker has to mean something: a clean report is neither failed nor empty."""
+    parsed = tmp_path / "parsed_artifacts.json"
+    parsed.write_text(
+        json.dumps(
+            _parse_report_payload(
+                artifacts=[
+                    {
+                        "artifact_family": "sms",
+                        "records": [{"date_ms": 1_700_000_000_000, "body": "kept"}],
+                    }
+                ],
+                failed_files=[],
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    report = build_timeline_report(parsed_artifacts_path=parsed)
+
+    assert report["event_count"] == 1
+    assert report["sources"][0]["status"] == "ok"
+    assert report["sources"][0]["error"] is None
+
+
+def test_a_case_timeline_reports_an_incomplete_parse_artifact(tmp_path: pathlib.Path) -> None:
+    """The case-registered ``forensics-parse`` artifact carries the shortfall."""
+    from dfs.core.case import create_case_workspace, register_case_artifact
+
+    case = tmp_path / "case"
+    create_case_workspace(case_dir=case, case_id="CASE", examiner="Examiner", title="Case")
+    parsed = case / "derived" / "parsed_artifacts.json"
+    parsed.parent.mkdir(parents=True, exist_ok=True)
+    parsed.write_text(
+        json.dumps(
+            _parse_report_payload(
+                artifacts=[
+                    {
+                        "artifact_family": "sms",
+                        "records": [{"date_ms": 1_700_000_000_000, "body": "kept"}],
+                    }
+                ],
+                failed_files=[
+                    {
+                        "path": "evidence/call_logs.json",
+                        "parser_id": "android-call-logs",
+                        "error": "JSONDecodeError: Expecting value",
+                    }
+                ],
+            )
+        ),
+        encoding="utf-8",
+    )
+    register_case_artifact(
+        case_dir=case, path=parsed, category="forensics-parse", source_command="test"
+    )
+
+    report = build_timeline_report(case_dir=case)
+
+    assert report["event_count"] == 1
+    row = report["sources"][0]
+    assert row["status"] == "failed"
+    assert "call_logs.json" in row["error"]
+
+
 def test_build_timeline_sorts() -> None:
     events = build_timeline(
         sms=[{"date_ms": 20, "body": "b"}],

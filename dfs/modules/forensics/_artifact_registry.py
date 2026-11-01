@@ -19,6 +19,8 @@ from dfs.modules.forensics.parsers import (
 )
 
 ArtifactLoader = Callable[[pathlib.Path], list[dict[str, Any]]]
+_APP_DATA_LIMIT = 40
+_FILE_SIZE_LIMIT = 1_000_000
 
 
 @dataclasses.dataclass(frozen=True)
@@ -94,12 +96,31 @@ REGISTRY: tuple[ArtifactParserSpec, ...] = (
 )
 
 
-def iter_registered_artifacts(input_dir: pathlib.Path) -> list[dict[str, Any]]:
+def iter_registered_artifacts(
+    input_dir: pathlib.Path, *, failed_files: list[dict[str, str]] | None = None
+) -> list[dict[str, Any]]:
+    """Return one artifact per registry spec, naming every candidate it could not read.
+
+    The spec's filenames are alternatives for the same evidence, so only the first
+    candidate that yields records becomes the artifact — emitting a second copy
+    would double-count records that a device or an export wrote twice. The scan
+    keeps going after that point for one reason: a later candidate that matches
+    the same spec and cannot be decoded is evidence the registry tried to read,
+    and stopping at the first success left it unreported.
+    """
     out: list[dict[str, Any]] = []
     for spec in REGISTRY:
+        emitted = False
         for path in _candidate_paths(input_dir, spec.filenames):
-            records = _records_for_spec(spec, path)
-            if not records:
+            outcome = _records_for_spec(spec, path)
+            if outcome.error is not None:
+                if failed_files is not None:
+                    failed_files.append(
+                        {"path": str(path), "parser_id": spec.parser_id, "error": outcome.error}
+                    )
+                continue
+            records = outcome.records
+            if emitted or not records:
                 continue
             out.append(
                 {
@@ -111,12 +132,12 @@ def iter_registered_artifacts(input_dir: pathlib.Path) -> list[dict[str, Any]]:
                     "summary": {"record_count": len(records), "filename": path.name},
                 }
             )
-            break
+            emitted = True
     return out
 
 
 def parse_app_data_artifacts(
-    input_dir: pathlib.Path,
+    input_dir: pathlib.Path, *, scan_info: dict[str, Any] | None = None
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     app_data: list[dict[str, Any]] = []
     protobufs: list[dict[str, Any]] = []
@@ -130,16 +151,29 @@ def parse_app_data_artifacts(
             continue
         if path.name in registered_names:
             continue
-        if path.suffix.lower() in {".xml", ".json"}:
+        size = path.stat().st_size
+        is_app_data = path.suffix.lower() in {".xml", ".json"}
+        is_protobuf = (
+            path.suffix.lower() in {".pb", ".pbf", ".protobuf", ".proto", ".bin", ".dat"}
+            or "proto" in path.name.lower()
+        )
+        if size > _FILE_SIZE_LIMIT and (is_app_data or is_protobuf):
+            if scan_info is not None:
+                scan_info["oversized_files"].append(str(path))
+            continue
+        if is_app_data:
             parsed = _parse_app_data_file(path)
             if parsed is not None:
                 app_data.append(parsed)
             continue
-        if _looks_like_protobuf_candidate(path, size=path.stat().st_size):
+        if _looks_like_protobuf_candidate(path, size=size):
             parsed = _parse_protobuf_file(path)
             if parsed is not None:
                 protobufs.append(parsed)
-    return app_data[:40], protobufs[:40]
+    if scan_info is not None:
+        scan_info["app_data_truncated"] = len(app_data) > _APP_DATA_LIMIT
+        scan_info["protobuf_truncated"] = len(protobufs) > _APP_DATA_LIMIT
+    return app_data[:_APP_DATA_LIMIT], protobufs[:_APP_DATA_LIMIT]
 
 
 def _load_json(path: pathlib.Path) -> Any | None:
@@ -169,16 +203,22 @@ def _candidate_paths(input_dir: pathlib.Path, patterns: tuple[str, ...]) -> list
     return out
 
 
-def _records_for_spec(spec: ArtifactParserSpec, path: pathlib.Path) -> list[dict[str, Any]]:
-    if spec.loader is not None:
-        try:
-            return [item for item in spec.loader(path) if isinstance(item, dict)]
-        except (OSError, UnicodeError, ValueError, TypeError, ParseError, json.JSONDecodeError):
-            return []
-    payload = _load_json(path)
-    if payload is None:
-        return []
-    return _records_from_payload(payload)
+@dataclasses.dataclass(frozen=True)
+class _RecordOutcome:
+    records: list[dict[str, Any]]
+    status: str
+    error: str | None = None
+
+
+def _records_for_spec(spec: ArtifactParserSpec, path: pathlib.Path) -> _RecordOutcome:
+    try:
+        if spec.loader is not None:
+            records = [item for item in spec.loader(path) if isinstance(item, dict)]
+        else:
+            records = _records_from_payload(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, UnicodeError, ValueError, TypeError, ParseError) as exc:
+        return _RecordOutcome([], "failed", f"{type(exc).__name__}: {exc}")
+    return _RecordOutcome(records, "ok" if records else "empty")
 
 
 def _records_from_payload(payload: Any) -> list[dict[str, Any]]:
@@ -198,7 +238,7 @@ def _records_from_payload(payload: Any) -> list[dict[str, Any]]:
 
 
 def _parse_app_data_file(path: pathlib.Path) -> dict[str, Any] | None:
-    if path.stat().st_size > 1_000_000:
+    if path.stat().st_size > _FILE_SIZE_LIMIT:
         return None
     if path.suffix.lower() == ".json":
         data = _load_json(path)
@@ -239,8 +279,8 @@ def _looks_like_protobuf_candidate(path: pathlib.Path, *, size: int | None = Non
     suffix = path.suffix.lower()
     file_size = path.stat().st_size if size is None else size
     if suffix in {".pb", ".pbf", ".protobuf", ".proto", ".bin", ".dat"}:
-        return file_size <= 1_000_000
-    return "proto" in path.name.lower() and file_size <= 1_000_000
+        return file_size <= _FILE_SIZE_LIMIT
+    return "proto" in path.name.lower() and file_size <= _FILE_SIZE_LIMIT
 
 
 def _parse_protobuf_file(path: pathlib.Path) -> dict[str, Any] | None:

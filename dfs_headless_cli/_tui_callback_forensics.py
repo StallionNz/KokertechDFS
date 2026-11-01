@@ -293,6 +293,9 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
             case_dir=case_dir,
             **cap_kwargs,
         )
+        failed_sources = sum(
+            1 for row in payload.get("sources", []) if row.get("status") == "failed"
+        )
         # The engine caps the list at the newest events; a capped run must say so
         # on this surface too, or the event count reads as the whole timeline.
         if payload.get("truncated"):
@@ -303,6 +306,10 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
             )
         else:
             described = f"{payload.get('event_count', 0)} events"
+        if failed_sources:
+            described += f"; {failed_sources} failed source(s)"
+        if payload.get("manifest_error"):
+            described += f"; manifest error: {payload['manifest_error']}"
         # The undated list is a sample too: naming only its count reads as the list.
         if payload.get("undated_truncated"):
             described += (
@@ -328,6 +335,8 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
                 metadata={
                     "event_count": payload.get("event_count", 0),
                     "source_count": len(payload.get("sources", [])),
+                    "failed_source_count": failed_sources,
+                    "manifest_error": payload.get("manifest_error"),
                     "truncated": payload.get("truncated", False),
                     "hidden_count": payload.get("hidden_count", 0),
                     "max_events": payload.get("max_events"),
@@ -355,6 +364,13 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
         )
         report = parse_forensics_directory(source_dir)
         payload = dataclasses.asdict(report)
+        summary = payload.get("summary", {})
+        described = (
+            f"{summary.get('artifact_count', 0)} artifact groups; "
+            f"{len(summary.get('failed_files') or [])} failed file(s)"
+        )
+        if summary.get("truncated_scan"):
+            described += f"; scan capped (limits: {summary.get('scan_caps')})"
         if output is not None:
             write_json(output, payload)
             input_paths = [str(source_dir)] + [
@@ -370,14 +386,15 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
                 input_paths=input_paths,
                 parent_artifact_ids=_parent_artifact_ids(case_dir, input_paths),
                 metadata={
-                    "artifact_count": payload.get("summary", {}).get("artifact_count", 0),
-                    "protobuf_count": payload.get("summary", {}).get("protobuf_count", 0),
+                    "artifact_count": summary.get("artifact_count", 0),
+                    "protobuf_count": summary.get("protobuf_count", 0),
+                    "failed_files": summary.get("failed_files", []),
+                    "truncated_scan": summary.get("truncated_scan", False),
+                    "scan_caps": summary.get("scan_caps", {}),
                 },
             )
-            return _ok(payload, f"Parsed forensic artifacts saved to {output}")
-        return _ok(
-            payload, f"Parsed {payload.get('summary', {}).get('artifact_count', 0)} artifact groups"
-        )
+            return _ok(payload, f"Parsed {described}; saved to {output}")
+        return _ok(payload, f"Parsed {described}")
 
     if action == "forensics.import_aleapp":
         source_dir = _path_param(params.get("input_dir")) or _path_param(params.get("path"))

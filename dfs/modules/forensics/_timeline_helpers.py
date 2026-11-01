@@ -133,15 +133,15 @@ def family_from_category_or_name(category: str | None, path: pathlib.Path) -> st
     return "generic"
 
 
-def discover_case_timeline_sources(case_dir: pathlib.Path) -> list[TimelineSource]:
+def discover_case_timeline_sources(
+    case_dir: pathlib.Path,
+) -> tuple[list[TimelineSource], str | None]:
     try:
         from dfs.core.case import load_case_manifest
-    except ImportError:
-        return []
-    try:
+
         manifest = load_case_manifest(case_dir)
-    except (FileNotFoundError, OSError, TypeError, ValueError, KeyError, json.JSONDecodeError):
-        return []
+    except (ImportError, OSError, TypeError, ValueError, KeyError) as exc:
+        return [], f"{type(exc).__name__}: {exc}"
     allowed_categories = {
         "extract-sms",
         "extract-call-logs",
@@ -161,7 +161,7 @@ def discover_case_timeline_sources(case_dir: pathlib.Path) -> list[TimelineSourc
     for artifact in getattr(manifest, "artifacts", []):
         path = pathlib.Path(getattr(artifact, "path", ""))
         category = getattr(artifact, "category", None)
-        if category not in allowed_categories or not path.exists():
+        if category not in allowed_categories:
             continue
         key = str(path)
         if key in seen:
@@ -176,7 +176,7 @@ def discover_case_timeline_sources(case_dir: pathlib.Path) -> list[TimelineSourc
                 category=category,
             )
         )
-    return out
+    return out, None
 
 
 def unique_sources(*groups: list[TimelineSource]) -> list[TimelineSource]:

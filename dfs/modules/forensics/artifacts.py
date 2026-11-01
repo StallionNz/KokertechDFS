@@ -5,6 +5,8 @@ import pathlib
 from typing import Any
 
 from dfs.modules.forensics._artifact_registry import (
+    _APP_DATA_LIMIT,
+    _FILE_SIZE_LIMIT,
     iter_registered_artifacts,
     parse_app_data_artifacts,
 )
@@ -58,13 +60,17 @@ class ForensicsParseReport:
     aleapp_import: dict[str, Any] = dataclasses.field(default_factory=dict)
 
 
-def parse_directory_as_aleapp(input_dir: pathlib.Path) -> list[AleappArtifact]:
+def parse_directory_as_aleapp(
+    input_dir: pathlib.Path, *, failed_files: list[dict[str, str]] | None = None
+) -> list[AleappArtifact]:
     imported = (
         import_aleapp_artifacts(input_dir)
         if looks_like_aleapp_output(input_dir)
         else {"artifacts": []}
     )
-    rows = imported.get("artifacts") or iter_registered_artifacts(input_dir)
+    rows = imported.get("artifacts") or iter_registered_artifacts(
+        input_dir, failed_files=failed_files
+    )
     return [
         AleappArtifact(
             artifact_name=item["artifact_name"],
@@ -83,8 +89,14 @@ def parse_forensics_directory(input_dir: pathlib.Path) -> ForensicsParseReport:
     aleapp_import = (
         import_aleapp_artifacts(input_dir) if looks_like_aleapp_output(input_dir) else {}
     )
-    artifacts = parse_directory_as_aleapp(input_dir)
-    app_data_raw, protobuf_raw = parse_app_data_artifacts(input_dir)
+    failed_files: list[dict[str, str]] = []
+    artifacts = parse_directory_as_aleapp(input_dir, failed_files=failed_files)
+    scan_info: dict[str, Any] = {
+        "oversized_files": [],
+        "app_data_truncated": False,
+        "protobuf_truncated": False,
+    }
+    app_data_raw, protobuf_raw = parse_app_data_artifacts(input_dir, scan_info=scan_info)
     app_data = [AppDataArtifact(**item) for item in app_data_raw]
     protobuf_files = [ProtobufArtifact(**item) for item in protobuf_raw]
     family_counts: dict[str, int] = {}
@@ -92,6 +104,18 @@ def parse_forensics_directory(input_dir: pathlib.Path) -> ForensicsParseReport:
         family_counts[artifact.artifact_family] = family_counts.get(artifact.artifact_family, 0) + 1
     summary = {
         "artifact_count": len(artifacts),
+        "failed_files": failed_files,
+        "truncated_scan": bool(
+            scan_info["oversized_files"]
+            or scan_info["app_data_truncated"]
+            or scan_info["protobuf_truncated"]
+        ),
+        "scan_caps": {
+            "app_data": _APP_DATA_LIMIT,
+            "protobuf": _APP_DATA_LIMIT,
+            "file_bytes": _FILE_SIZE_LIMIT,
+        },
+        **scan_info,
         "artifact_family_counts": family_counts,
         "app_data_count": len(app_data),
         "protobuf_count": len(protobuf_files),

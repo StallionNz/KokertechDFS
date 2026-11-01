@@ -70,6 +70,72 @@ class _ParsedReport:
     summary: dict[str, int]
 
 
+def test_parse_surfaces_report_failed_files_and_caps(monkeypatch, tmp_path: pathlib.Path) -> None:
+    from dfs_headless_cli import forensics as forensics_cli
+    from tests.unit.test_tui_callback import DummyApp, build_tui_callback
+
+    (tmp_path / "sms.json").write_text('[{"body":', encoding="utf-8")
+    (tmp_path / "contacts.json").write_text('[{"name":"Alice"}]', encoding="utf-8")
+    (tmp_path / "large.pb").write_bytes(b"x" * 1_000_001)
+    printed: list[str] = []
+    monkeypatch.setattr(forensics_cli, "console", _capturing_console(printed))
+    result = CliRunner().invoke(forensics_cli.forensics, ["parse", "--input-dir", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert any("1 artifact" in line and "1 failed" in line and "capped" in line for line in printed)
+
+    callback_result = build_tui_callback(DummyApp())("forensics.parse", {"path": str(tmp_path)})
+    assert callback_result is not None and callback_result["ok"] is True
+    assert "1 failed" in callback_result["message"]
+    assert "capped" in callback_result["message"]
+
+
+def test_timeline_surfaces_report_unreadable_sources(monkeypatch, tmp_path: pathlib.Path) -> None:
+    from dfs_headless_cli import forensics as forensics_cli
+    from tests.unit.test_tui_callback import DummyApp, build_tui_callback
+
+    sms = tmp_path / "sms.json"
+    sms.write_text('[{"body":', encoding="utf-8")
+    printed: list[str] = []
+    monkeypatch.setattr(forensics_cli, "console", _capturing_console(printed))
+    result = CliRunner().invoke(forensics_cli.forensics, ["timeline", "--sms", str(sms)])
+    assert result.exit_code == 0, result.output
+    assert any("1 failed source" in line for line in printed)
+    callback_result = build_tui_callback(DummyApp())("forensics.timeline", {"sms": str(sms)})
+    assert callback_result is not None and callback_result["ok"] is True
+    assert "1 failed source" in callback_result["message"]
+
+
+def test_timeline_surfaces_an_incomplete_parse_report(monkeypatch, tmp_path: pathlib.Path) -> None:
+    """A report that names failed inputs must not print as a clean timeline."""
+    from dfs_headless_cli import forensics as forensics_cli
+
+    parsed = tmp_path / "parsed_artifacts.json"
+    parsed.write_text(
+        json.dumps(
+            {
+                "artifacts": [],
+                "summary": {
+                    "artifact_count": 0,
+                    "failed_files": [
+                        {"path": "sms.json", "parser_id": "android-sms", "error": "E: x"}
+                    ],
+                    "truncated_scan": False,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    printed: list[str] = []
+    monkeypatch.setattr(forensics_cli, "console", _capturing_console(printed))
+
+    result = CliRunner().invoke(
+        forensics_cli.forensics, ["timeline", "--parsed-artifacts", str(parsed)]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert any("1 failed source" in line for line in printed)
+
+
 def test_recover_reports_a_truncated_scan_instead_of_refusing(
     monkeypatch, tmp_path: pathlib.Path
 ) -> None:

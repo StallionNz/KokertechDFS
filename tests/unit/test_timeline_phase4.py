@@ -28,7 +28,8 @@ def test_timeline_helpers_cover_timestamp_coercion_and_case_source_discovery(
     )
     monkeypatch.setattr(case_mod, "load_case_manifest", lambda _case_dir: manifest)
 
-    discovered = discover_case_timeline_sources(tmp_path)
+    discovered, error = discover_case_timeline_sources(tmp_path)
+    assert error is None
 
     assert coerce_ts_ms("1700000000", field_name="date_s") == 1700000000000
     assert coerce_ts_ms("2024-01-02T03:04:05Z") is not None

@@ -351,6 +351,16 @@ def timeline_cmd(
         since_ms=since_ms,
         until_ms=until_ms,
     )
+    failed_sources = sum(1 for row in payload.get("sources", []) if row.get("status") == "failed")
+    if failed_sources or payload.get("manifest_error"):
+        console.print(
+            f"Timeline incomplete: {failed_sources} failed source(s)"
+            + (
+                f"; manifest error: {payload['manifest_error']}"
+                if payload.get("manifest_error")
+                else ""
+            )
+        )
     if since_ms is not None or until_ms is not None:
         console.print(_timeline_window_line(payload))
     if payload.get("truncated"):
@@ -385,6 +395,8 @@ def timeline_cmd(
             metadata={
                 "event_count": payload.get("event_count", 0),
                 "source_count": len(payload.get("sources", [])),
+                "failed_source_count": failed_sources,
+                "manifest_error": payload.get("manifest_error"),
                 "truncated": payload.get("truncated", False),
                 "hidden_count": payload.get("hidden_count", 0),
                 "since_ms": payload.get("since_ms"),
@@ -422,6 +434,16 @@ def parse_cmd(
     if source_dir is None:
         raise click.ClickException("Either --aleapp or --input-dir is required")
     payload = dataclasses.asdict(parse_forensics_directory(source_dir))
+    summary = payload.get("summary", {})
+    console.print(
+        f"Parsed {summary.get('artifact_count', 0)} artifact groups; "
+        f"{len(summary.get('failed_files') or [])} failed file(s)"
+        + (
+            f"; scan capped (limits: {summary.get('scan_caps')})"
+            if summary.get("truncated_scan")
+            else ""
+        )
+    )
     output, derived = _resolve_forensics_output(
         output, case_dir, area="derived", filename="parsed_artifacts.json"
     )
@@ -438,8 +460,11 @@ def parse_cmd(
             input_paths=inputs,
             parent_artifact_ids=_parent_artifact_ids(case_dir, inputs),
             metadata={
-                "artifact_count": payload.get("summary", {}).get("artifact_count", 0),
-                "protobuf_count": payload.get("summary", {}).get("protobuf_count", 0),
+                "artifact_count": summary.get("artifact_count", 0),
+                "protobuf_count": summary.get("protobuf_count", 0),
+                "failed_files": summary.get("failed_files", []),
+                "truncated_scan": summary.get("truncated_scan", False),
+                "scan_caps": summary.get("scan_caps", {}),
             },
         )
         if derived:

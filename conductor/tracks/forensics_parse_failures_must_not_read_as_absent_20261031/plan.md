@@ -5,32 +5,39 @@
 
 ## Phase 1: Reproduce the absence
 
-- [ ] Task: Write a new artifact-registry test module under `tests/unit/` (the file does not exist yet) with a fixture directory holding a truncated `sms.json` beside a valid `contacts.json`; assert `summary["failed_files"]` names the truncated file. It must fail today because the registry returns `[]` at `dfs/modules/forensics/_artifact_registry.py:177` and skips the file at `:100`.
-- [ ] Task: Add a timeline test over a case with a truncated `case_manifest.json` and one artifact whose payload does not decode; assert the report carries `manifest_error` and the valid sources still produce events. It must fail today because `_timeline_helpers.py:143` returns `[]` and `timeline.py:201` raises.
-- [ ] Task: Record both red states in the phase log, with the failing assertion quoted.
+- [x] Task: Add an artifact-registry regression in `tests/unit/test_forensics_registry_and_parsers_phase4.py` with a truncated `sms.json` beside valid `contacts.json`; assert `summary["failed_files"]` names the truncated file. Before the change it failed with `KeyError: 'failed_files'` (exit 1); the focused test then passed (exit 0).
+- [x] Task: Add a timeline test over a case with a truncated `case_manifest.json` and one artifact whose payload does not decode; assert the report carries `manifest_error` and the valid sources still produce events. Before the change it failed with `JSONDecodeError` (exit 1); the focused test then passed (exit 0).
+- [x] Task: Record both red states above: `KeyError: 'failed_files'` and `JSONDecodeError: Expecting value`, both exit 1.
 
 ## Phase 2: Give the registry an outcome per file
 
-- [ ] Task: Return a per-file result from `_records_for_spec` (`ok` / `empty` / `failed` plus `error`) instead of a bare list, and stop `iter_registered_artifacts` treating a failure as nothing to report.
-- [ ] Task: Carry `failed_files`, `truncated_scan` and the reached cap into `summary`, including the 40-item caps at `dfs/modules/forensics/_artifact_registry.py:144` and the 1 MB skip at `:216`.
-- [ ] Task: Keep the passing-artifact path unchanged for a file that is not the registry's format at all — only a candidate path the registry chose to read becomes a failure.
+- [x] Task: Return a per-file result from `_records_for_spec` (`ok` / `empty` / `failed` plus `error`) instead of a bare list, and stop `iter_registered_artifacts` treating a failure as nothing to report.
+- [x] Task: Carry `failed_files`, `truncated_scan` and the reached cap into `summary`, including the 40-item caps and the 1 MB skip. The cap regression first failed with `KeyError: 'truncated_scan'` (exit 1), then passed (exit 0).
+- [x] Task: Keep the passing-artifact path unchanged for a file that is not the registry's format at all — only a candidate path the registry chose to read becomes a failure.
 
 ## Phase 3: Name a failed timeline source
 
-- [ ] Task: Change `discover_case_timeline_sources` to return `(sources, error)` and put `manifest_error` into the report.
-- [ ] Task: Give each source row a `status` (`ok` / `empty` / `failed`) and an `error`, and catch the payload decode per source at `dfs/modules/forensics/timeline.py:201` so one bad artifact cannot abort the report.
-- [ ] Task: Update the case-registration metadata and any pinned payload shape that lists the timeline source fields.
+- [x] Task: Change `discover_case_timeline_sources` to return `(sources, error)` and put `manifest_error` into the report.
+- [x] Task: Give each source row a `status` (`ok` / `empty` / `failed`) and an `error`, and catch the payload decode per source at `dfs/modules/forensics/timeline.py:201` so one bad artifact cannot abort the report.
+- [x] Task: Update the case-registration metadata and any pinned payload shape that lists the timeline source fields.
 
 ## Phase 4: Show it on the surfaces
 
-- [ ] Task: Print the failed count beside the artifact count in `dfs_headless_cli/forensics.py` and in the Python TUI callback, and say when the scan was capped.
-- [ ] Task: State the same in the command's one-line summary, in the wording the recovery command already uses for `fragment_cap_reached`.
+- [x] Task: Print the failed count beside the artifact count in `dfs_headless_cli/forensics.py` and in the Python TUI callback, and say when the scan was capped; surface tests failed before the change and passed afterwards.
+- [x] Task: State the same in the command's one-line summary, in the wording the recovery command already uses for `fragment_cap_reached`.
 
 ## Phase 5: Verify
 
-- [ ] Task: Run `./.venv/Scripts/python.exe -m pytest tests/unit -k "artifact_registry or timeline" -q` and record the pass count.
-- [ ] Task: Run `ruff check`, `ruff format --check` and `ty check`, and fix what they report rather than suppressing it.
-- [ ] Task: Conductor - User Manual Verification 'Forensics parse failure is not absent evidence' (Protocol in workflow.md)
+- [x] Task: Run `./.venv/Scripts/python.exe -m pytest tests/unit -k "artifact_registry or timeline" -q`: 35 passed, exit 0. Also ran five affected forensics test files: 41 passed, exit 0.
+- [x] Task: Run `ruff check`, `ruff format --check` and `ty check`. `ruff check .` and `ty check` passed, exit 0; repository-wide `ruff format --check .` also passed, exit 0, after excluding the historical audit's quoted evidence from formatting.
+- [ ] Task: Conductor - User Manual Verification 'Forensics parse failure is not absent evidence' (Protocol in workflow.md). Full suite `./.venv/Scripts/python.exe -m pytest -v --tb=no -p no:cacheprovider --timeout=120` passed, exit 0: 2364 passed, 11 skipped. CLI smoke test with malformed `sms.json` and valid `contacts.json` reported `Parsed 1 artifact groups; 1 failed file(s)`, exit 0. Awaiting user verification.
+
+## Phase 6: Review follow-ups
+
+- [x] Task: Report a later unreadable candidate in the same artifact family. `iter_registered_artifacts` stopped at the first readable candidate, so a truncated `broken_accounts.json` beside a valid `accounts.json` was never read. Red: `test_a_broken_sibling_file_is_reported_after_a_readable_one` failed with `failed_files == []`; green after the change, exit 0.
+- [x] Task: Carry a saved parse report's own shortfall into the timeline. A `parsed_artifacts.json` whose `summary.failed_files` named unreadable evidence reached `build_timeline_report` as `status: "empty"` beside `event_count: 0`. The source row now reads `failed` with a reason naming the files and any capped scan; four regressions in `tests/unit/test_forensics_timeline.py` and `tests/unit/test_forensics_cli_commands.py`, red before the change (`status == "empty"`, CLI printed no failure line).
+- [x] Task: Resolve a case-relative artifact path against the case root before reading it — a `forensics-parse` artifact registered by its own command is stored relative to the case and previously resolved against the process working directory, so the case-dir timeline test found `FileNotFoundError` with one valid record present.
+- [x] Task: Run `./.venv/Scripts/python.exe -m pytest tests/unit -q -k "forensics or timeline or tui_callback"`: 171 passed, exit 0.
 
 ## Risks
 
