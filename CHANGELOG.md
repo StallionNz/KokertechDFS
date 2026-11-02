@@ -10,7 +10,20 @@ completes (see `conductor/workflow.md`).
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-11-03
+
 ### Fixed
+
+- **Every version statement agrees again.** The 1.4.0 bump moved the four
+  manifests, `dfs/__init__.py` and `kokertechdfs/__init__.py`, but left the
+  PowerShell module's `ModuleVersion`, the README badge, the user manual's own
+  version line and its illustrative console header at 1.3.0, and left the `dfs`
+  entry in `uv.lock` and both `dfs-core`/`dfs-tui` entries in the fuzz lock
+  behind too — so on the 1.4.0 tree `uv sync --locked` refused a stale lock, and
+  without the flag it installed a record that said 1.3.0. All of them now state
+  1.4.1, and `uv lock --offline` and
+  `cargo metadata --offline` were what produced the lock diff rather than a
+  hand edit.
 
 - **Forensics reports distinguish unreadable evidence from absent evidence.**
   Registered artifact parse failures are named, scan omissions caused by size

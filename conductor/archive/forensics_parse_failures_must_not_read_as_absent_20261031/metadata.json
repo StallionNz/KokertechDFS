@@ -1,7 +1,7 @@
 {
   "track_id": "forensics_parse_failures_must_not_read_as_absent_20261031",
   "type": "bugfix",
-  "status": "active",
+  "status": "completed",
   "created_at": "2026-10-31T00:00:00Z",
   "updated_at": "2026-11-03T00:00:00Z",
   "description": "A forensics artifact that fails to parse is skipped as if it were absent, and a corrupt case manifest yields a zero-event timeline; both report a failed read as an empty result.",

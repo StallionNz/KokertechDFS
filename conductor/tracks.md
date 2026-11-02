@@ -100,16 +100,15 @@ that remain are the ones whose proof needs a tag or a runner, not a diff.
 | REL-4 | [Produce a checksummed release artifact from a tag](./tracks/a_release_must_ship_a_verifiable_artifact_20261025/) | feature | medium |
 | REL-5 | [Install the built wheel and run its entry point](./tracks/the_built_wheel_must_be_installed_and_run_20261025/) | feature | medium |
 
-### 2026-10-31 scan — 8 open of 8
+### 2026-10-31 scan — 7 open of 8
 
 These eight come from `SCAN_REPORT_Dfs_20261031.md` §9, a tri-scale scan of
 `98efb7b` that profiled all 1,159 tracked files and read about 110 of them in six
 delegated module passes. They are a separate set from the sixty-nine above: the
 2026-10-25 audit's modes are its own axes, and reranking one against the other
-would compare different claims. Seven are **open**; F-1/F-4's plan has every
-implementation box ticked and sits on its manual verification checkpoint. Each
-plan's first phase is the red test for its finding. The order is the report's
-§8.4 ratio, not a severity order.
+would compare different claims. Seven are **open**; F-1/F-4 closed on 2026-11-03
+and is listed under Archived Tracks below. Each plan's first phase is the red
+test for its finding. The order is the report's §8.4 ratio, not a severity order.
 
 Three of them carry a resolution the persona pass changed, and the plan says so:
 F-10's refusal is written to the authorisation trail, not into the case's event
@@ -120,7 +119,6 @@ events.
 
 | Finding | Track | Type | Severity |
 |---|---|---|---|
-| F-1, F-4 | [A forensics parse failure must not read as absent evidence](./tracks/forensics_parse_failures_must_not_read_as_absent_20261031/) | bugfix | high |
 | F-9, F-10 | [An exploit's output and its refusal must both reach the case record](./tracks/exploit_effects_must_reach_the_case_record_20261031/) | bugfix | high |
 | F-12, F-13 | [An action that did not run must not report success](./tracks/an_action_that_did_not_run_must_not_report_success_20261031/) | bugfix | high |
 | F-17 | [Wire the device quick actions to actions that exist](./tracks/wire_the_device_quick_actions_20261031/) | bugfix | high |
@@ -156,6 +154,19 @@ work.
 
 The spec, phase log, and `metadata.json` (including any limitation the track
 recorded) travel with the directory.
+
+### Archived 2026-11-03 (2026-10-31 scan, F-1/F-4)
+
+The first of the eight 2026-10-31 findings. A registered artifact whose parser
+raised was caught, logged as nothing and skipped, so `artifact_count` read as
+"this device held no SMS" — and the timeline one level up repeated it, for a
+corrupt `case_manifest.json` (a zero-event report) and for one undecodable
+payload beside sources that parsed (the whole report was lost). The two item
+caps and the 1 MB skip were silent in the same way.
+
+| Finding | Track | Type | Phases | Verification record |
+|---|---|---|---|---|
+| F-1, F-4 | [A forensics parse failure must not read as absent evidence](./archive/forensics_parse_failures_must_not_read_as_absent_20261031/) | bugfix | 6 | `summary` carries `failed_files`, `truncated_scan` and the reached `scan_caps`, and a later unreadable sibling in the same family is read and named after a readable one. Timeline sources carry `status` and `error`, a corrupt manifest puts `manifest_error` in the report, and valid events survive both. A saved `parsed_artifacts.json`'s own failures and cap reach the timeline as a `failed` source instead of an empty one, whose reason reads `scan capped (app_data=40, file_bytes=1000000)` rather than a dict repr, and a case-relative artifact path resolves against the case root. `pytest tests/unit -k "forensics or timeline or tui_callback"` — 171 passed, exit 0; `pytest tests/unit/test_forensics_timeline.py tests/unit/test_forensics_cli_commands.py` — 38 passed after the wording change; `ruff check`, `ruff format --check`, `ty check` and `scripts/check_doc_paths.py` clean. Manual checkpoint confirmed by the user: `dfs forensics parse --input-dir .scratch/manual-verify` printed `Parsed 1 artifact groups; 1 failed file(s)`, `dfs forensics timeline --sms …` printed `Timeline incomplete: 1 failed source(s)`, and `--case-dir` kept `event_count: 1` with a `failed` `parsed_artifacts` row. Limitations recorded in the plan: a reason names at most five failed paths (the count is always complete), and a second *readable* file in one family is still skipped by design. |
 
 ### Archived 2026-10-30 (CFTT SQLite self-run)
 
