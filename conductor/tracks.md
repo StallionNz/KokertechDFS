@@ -6,7 +6,8 @@ Four scan sets are recorded here. The eight tracks from the first Project X-Ray
 scan (`SCAN_REPORT_Dfs_20261016.md`, §8.4) were archived on 2026-10-17, the seven
 from the second scan (`SCAN_REPORT_Dfs_20261020.md`, §8.4) on 2026-10-21, the
 six from the third scan (`SCAN_REPORT_Dfs_20261021.md`, §9) on 2026-10-24, and
-the eight from the 2026-10-31 scan are open below. The rank order was the
+seven of the eight from the 2026-10-31 scan are open below — the eighth,
+F-1/F-4, closed on 2026-11-03. The rank order was the
 execution order — the ranking is impact ÷ (effort × risk), and the ordering
 rationale is in report §8.4.
 
