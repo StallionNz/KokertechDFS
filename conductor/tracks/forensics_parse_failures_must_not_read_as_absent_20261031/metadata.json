@@ -3,7 +3,7 @@
   "type": "bugfix",
   "status": "active",
   "created_at": "2026-10-31T00:00:00Z",
-  "updated_at": "2026-10-31T00:00:00Z",
+  "updated_at": "2026-11-03T00:00:00Z",
   "description": "A forensics artifact that fails to parse is skipped as if it were absent, and a corrupt case manifest yields a zero-event timeline; both report a failed read as an empty result.",
   "notes": "Scaffolded from F-1 and F-4 in SCAN_REPORT_Dfs_20261031.md. The citations are the lines the scan read; the plan opens with a red test so the track closes only on an observable change."
 }

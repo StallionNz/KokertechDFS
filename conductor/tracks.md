@@ -106,9 +106,10 @@ These eight come from `SCAN_REPORT_Dfs_20261031.md` §9, a tri-scale scan of
 `98efb7b` that profiled all 1,159 tracked files and read about 110 of them in six
 delegated module passes. They are a separate set from the sixty-nine above: the
 2026-10-25 audit's modes are its own axes, and reranking one against the other
-would compare different claims. All eight are **open** — every box in every plan
-is unticked — and each plan's first phase is the red test for its finding. The
-order is the report's §8.4 ratio, not a severity order.
+would compare different claims. Seven are **open**; F-1/F-4's plan has every
+implementation box ticked and sits on its manual verification checkpoint. Each
+plan's first phase is the red test for its finding. The order is the report's
+§8.4 ratio, not a severity order.
 
 Three of them carry a resolution the persona pass changed, and the plan says so:
 F-10's refusal is written to the authorisation trail, not into the case's event

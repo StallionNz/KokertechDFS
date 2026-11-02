@@ -37,15 +37,23 @@ case store and manifest format, and the report templates.
 
 ## Acceptance criteria
 
-- [ ] A truncated artifact beside a valid one produces `summary["failed_files"]`
+- [x] A truncated artifact beside a valid one produces `summary["failed_files"]`
       naming the truncated file, and the artifact count no longer reads as a
-      complete scan.
-- [ ] `summary` carries `truncated_scan` when a cap or size skip dropped a file,
-      and names the cap that was reached.
-- [ ] `discover_case_timeline_sources` returns `(sources, error)`; a corrupt
+      complete scan. Pinned by
+      `test_parse_report_names_a_broken_registered_file` and
+      `test_a_broken_sibling_file_is_reported_after_a_readable_one`.
+- [x] `summary` carries `truncated_scan` when a cap or size skip dropped a file,
+      and names the cap that was reached. Pinned by
+      `test_parse_report_discloses_dropped_app_data_and_oversize_files`, with
+      `test_parse_report_does_not_call_an_exact_cap_truncated` as the control.
+- [x] `discover_case_timeline_sources` returns `(sources, error)`; a corrupt
       manifest puts `manifest_error` in the report rather than yielding
-      `event_count: 0`.
-- [ ] Each timeline source row carries a `status` (`ok` / `empty` / `failed`) and
+      `event_count: 0`. Pinned in `tests/unit/test_forensics_timeline.py`.
+- [x] Each timeline source row carries a `status` (`ok` / `empty` / `failed`) and
       an `error`, and one unparsable payload does not zero the other sources.
-- [ ] The CLI and the TUI callback print the failed count beside the artifact
-      count, so a reader sees the shortfall without opening the JSON.
+      Pinned by the timeline source-status regressions in
+      `tests/unit/test_forensics_timeline.py`.
+- [x] The CLI and the TUI callback print the failed count beside the artifact
+      count, so a reader sees the shortfall without opening the JSON. Pinned by
+      `test_parse_surfaces_report_failed_files_and_caps` and
+      `test_timeline_surfaces_an_incomplete_parse_report`.
