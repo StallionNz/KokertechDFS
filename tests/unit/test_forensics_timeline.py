@@ -104,6 +104,10 @@ def test_a_capped_parse_report_is_named_in_the_timeline(tmp_path: pathlib.Path) 
     row = report["sources"][0]
     assert row["status"] == "failed"
     assert "scan capped" in row["error"]
+    # The reason is read by an examiner, so the caps are written as pairs, not
+    # as the Python dict repr the summary happens to hold them in.
+    assert "app_data=40" in row["error"]
+    assert "{" not in row["error"]
 
 
 def test_a_complete_parse_report_keeps_its_events_and_ok_status(tmp_path: pathlib.Path) -> None:

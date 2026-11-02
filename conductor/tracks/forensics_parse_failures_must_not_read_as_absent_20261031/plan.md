@@ -30,7 +30,7 @@
 
 - [x] Task: Run `./.venv/Scripts/python.exe -m pytest tests/unit -k "artifact_registry or timeline" -q`: 35 passed, exit 0. Also ran five affected forensics test files: 41 passed, exit 0.
 - [x] Task: Run `ruff check`, `ruff format --check` and `ty check`. `ruff check .` and `ty check` passed, exit 0; repository-wide `ruff format --check .` also passed, exit 0, after excluding the historical audit's quoted evidence from formatting.
-- [ ] Task: Conductor - User Manual Verification 'Forensics parse failure is not absent evidence' (Protocol in workflow.md). Full suite `./.venv/Scripts/python.exe -m pytest -v --tb=no -p no:cacheprovider --timeout=120` passed, exit 0: 2364 passed, 11 skipped. CLI smoke test with malformed `sms.json` and valid `contacts.json` reported `Parsed 1 artifact groups; 1 failed file(s)`, exit 0. Awaiting user verification.
+- [ ] Task: Conductor - User Manual Verification 'Forensics parse failure is not absent evidence' (Protocol in workflow.md). Full suite `./.venv/Scripts/python.exe -m pytest -v --tb=no -p no:cacheprovider --timeout=120` passed, exit 0: 2364 passed, 11 skipped. Three CLI checks reproduce outside pytest against the gitignored fixture `.scratch/manual-verify/`, all exit 0: `dfs forensics parse --input-dir .scratch/manual-verify` prints `Parsed 1 artifact groups; 1 failed file(s)` and a `summary.failed_files` entry; `dfs forensics timeline --sms .scratch/manual-verify/sms.json` prints `Timeline incomplete: 1 failed source(s)` with `status: "failed"`; `dfs forensics timeline --case-dir .scratch/manual-verify/case` keeps `event_count: 1` while its `parsed_artifacts` row reads `failed` with the failed file and the reached cap. Awaiting user verification.
 
 ## Phase 6: Review follow-ups
 
@@ -38,6 +38,7 @@
 - [x] Task: Carry a saved parse report's own shortfall into the timeline. A `parsed_artifacts.json` whose `summary.failed_files` named unreadable evidence reached `build_timeline_report` as `status: "empty"` beside `event_count: 0`. The source row now reads `failed` with a reason naming the files and any capped scan; four regressions in `tests/unit/test_forensics_timeline.py` and `tests/unit/test_forensics_cli_commands.py`, red before the change (`status == "empty"`, CLI printed no failure line).
 - [x] Task: Resolve a case-relative artifact path against the case root before reading it — a `forensics-parse` artifact registered by its own command is stored relative to the case and previously resolved against the process working directory, so the case-dir timeline test found `FileNotFoundError` with one valid record present.
 - [x] Task: Run `./.venv/Scripts/python.exe -m pytest tests/unit -q -k "forensics or timeline or tui_callback"`: 171 passed, exit 0.
+- [x] Task: Write the reached caps as pairs rather than the summary's dict repr. The case-dir CLI printed `scan capped ({'app_data': 40, 'file_bytes': 1000000})` — a Python repr in a sentence an examiner reads. The reason now reads `scan capped (app_data=40, file_bytes=1000000)`; `test_a_capped_parse_report_is_named_in_the_timeline` now asserts the pairs and that no `{` reaches the text.
 
 ## Risks
 

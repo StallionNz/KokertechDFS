@@ -319,7 +319,11 @@ def _parse_report_shortfall(family: str, payload: Any) -> str | None:
         parts.append(f"parse failed for {len(failed)} file(s): {names}{omitted}")
     if capped:
         caps = summary.get("scan_caps")
-        parts.append(f"scan capped ({caps})" if isinstance(caps, dict) and caps else "scan capped")
+        if isinstance(caps, dict) and caps:
+            reached = ", ".join(f"{name}={value}" for name, value in caps.items())
+            parts.append(f"scan capped ({reached})")
+        else:
+            parts.append("scan capped")
     return "; ".join(parts)
 
 
