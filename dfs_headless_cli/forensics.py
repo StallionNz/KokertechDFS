@@ -747,6 +747,28 @@ def carve_cmd(
                 "truncated": payload.get("truncated", False),
             },
         )
+        # The carved bytes are the evidence an examiner opens; registering only
+        # the summary left them out of the manifest, and so out of every bundle.
+        summary_artifact = (
+            find_case_artifact(case_dir, path=summary_path) if case_dir is not None else None
+        )
+        for carved_entry in payload.get("carved") or []:
+            carved_path = carved_entry.get("path")
+            if not isinstance(carved_path, str) or not carved_path:
+                continue
+            _register_forensics_output(
+                case_dir=case_dir,
+                output=pathlib.Path(carved_path),
+                category="forensics-carve-output",
+                source_command="forensics carve",
+                input_paths=input_paths,
+                parent_artifact_ids=[summary_artifact.artifact_id] if summary_artifact else None,
+                metadata={
+                    "kind": carved_entry.get("kind"),
+                    "size_bytes": carved_entry.get("size_bytes"),
+                    "offset": carved_entry.get("offset"),
+                },
+            )
         if derived:
             console.print(str(summary_path))
         return

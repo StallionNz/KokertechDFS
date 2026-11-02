@@ -10,6 +10,7 @@ from typing import Any, Literal, Protocol, cast
 
 import click
 
+from dfs.core.logging import get_logger
 from dfs_headless_cli.action_capability_catalog import ACTION_CAPABILITIES
 from dfs_headless_cli.action_field_specs import (
     ACTION_CONFIRM_FLAGS,
@@ -284,10 +285,21 @@ class ActionRegistry:
         from dfs.modules.exploitation.action_policy import (
             authorize_exploit_action,
             record_exploit_outcome,
+            record_exploit_refusal,
         )
 
         refusal = authorize_exploit_action(action_id, params)
         if refusal is not None:
+            # "Was refused" is the event the trail exists for, and it used to be
+            # recorded nowhere: the return below ran before any record. The refusal
+            # stands even if the trail cannot be written, so a failure is logged
+            # rather than turned into a crash on every surface's dispatch path.
+            try:
+                record_exploit_refusal(action_id, params, refusal)
+            except Exception:
+                get_logger().warning(
+                    "exploit_refusal_not_recorded", action_id=action_id, exc_info=True
+                )
             return ActionResult(ok=False, error=refusal).to_bridge_dict()
 
         handler = definition.handler

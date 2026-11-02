@@ -10,6 +10,22 @@ completes (see `conductor/workflow.md`).
 
 ## [Unreleased]
 
+### Fixed
+
+- **An exploit's output and its refusal both reach the case record.** Every
+  `dfs exploit` command wrote its JSON into a case and registered none of it, so
+  `dfs case export` — which walks the manifest — shipped a bundle without the
+  only written record of a high-risk action; all 29 write sites now hash and
+  register their file, with the command as its source, and a source walk fails
+  the build if a future site forgets. A refused attempt used to survive only in
+  stderr: it is now one record in the authorization trail, written to
+  `<case>/logs/exploit_refusals.jsonl` with the scope, the action id and the
+  reason, and deliberately not to the case's hash-chained event store — a
+  refusal touched no evidence. "Authorization denied" from `dfs exploit auto`
+  now names that file. `dfs forensics carve` registers each carved file beside
+  its summary, with the summary as its parent, so carved bytes travel in the
+  bundle.
+
 ## [1.4.1] - 2026-11-03
 
 ### Fixed
