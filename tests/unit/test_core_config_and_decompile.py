@@ -35,9 +35,22 @@ def test_load_config_toml_and_legacy(monkeypatch, tmp_path) -> None:
 
 
 def test_apk_require_androguard_error(monkeypatch, tmp_path) -> None:
+    """A missing androguard is an ApkError, whatever this process imported first.
+
+    Setting ``sys.modules["androguard"]`` to None only hides the package: a
+    submodule another test's fixture already imported (``androguard.core.apk``)
+    stays in ``sys.modules`` and ``_require_androguard`` would return it, so the
+    test passed or failed depending on collection order. Both probe paths are
+    removed here, so the fixture means "not installed" either way.
+    """
+    import sys
+
+    from dfs.modules.apk._decompile_shared import ANDROGUARD_APK_MODULES
     from dfs.modules.apk.decompile import ApkError, parse_apk_manifest
 
-    monkeypatch.setitem(__import__("sys").modules, "androguard", None)
+    monkeypatch.setitem(sys.modules, "androguard", None)
+    for module_name in ANDROGUARD_APK_MODULES:
+        monkeypatch.delitem(sys.modules, module_name, raising=False)
     with pytest.raises(ApkError):
         parse_apk_manifest(tmp_path / "a.apk")
 
