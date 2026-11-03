@@ -15,15 +15,55 @@ SERIAL = "device-123"
 URI = "content://settings/system"
 
 
-def test_create_backup_command_options_and_failures(tmp_path: Path) -> None:
+def test_create_backup_that_writes_nothing_is_not_a_backup(tmp_path: Path) -> None:
+    """``adb backup`` exits 0 when the user declines the on-device prompt.
+
+    This path answered ``success=True, backup_file=<path>`` whenever adb exited
+    0 and never looked at the path, so a file that does not exist was recorded
+    as a backup created at a named location.
+    """
     extractor = BackupExtractor("adb-custom")
     output = str(tmp_path / "backup.ab")
+
     with patch(
         "dfs.modules.exploitation.usb.backup.subprocess.run",
         return_value=MagicMock(returncode=0, stderr=""),
+    ):
+        missing = extractor.create_backup(SERIAL, output)
+
+    assert missing.success is False
+    assert missing.backup_file == "", "a backup that was not written has no file"
+    assert "exited 0" in (missing.error or "")
+    assert "wrote nothing" in (missing.error or "")
+
+    # An empty file is the same answer: the run wrote no data.
+    Path(output).write_bytes(b"")
+    with patch(
+        "dfs.modules.exploitation.usb.backup.subprocess.run",
+        return_value=MagicMock(returncode=0, stderr=""),
+    ):
+        empty = extractor.create_backup(SERIAL, output)
+
+    assert empty.success is False
+    assert empty.backup_file == ""
+
+
+def test_create_backup_command_options_and_failures(tmp_path: Path) -> None:
+    extractor = BackupExtractor("adb-custom")
+    output = str(tmp_path / "backup.ab")
+
+    def _adb_writes(*_args: object, **_kwargs: object) -> MagicMock:
+        # adb writes the backup file it was asked for.
+        Path(output).write_bytes(b"ANDROID BACKUP\n1\n0\nnone\n")
+        return MagicMock(returncode=0, stderr="")
+
+    with patch(
+        "dfs.modules.exploitation.usb.backup.subprocess.run",
+        side_effect=_adb_writes,
     ) as run:
         result = extractor.create_backup(SERIAL, output, include_apk=False, include_shared=False)
     assert result.success is True
+    assert result.backup_file == output
     assert run.call_args.args[0] == ["adb-custom", "-s", SERIAL, "backup", "-all", "-f", output]
 
     with patch(

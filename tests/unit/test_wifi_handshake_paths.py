@@ -204,6 +204,7 @@ def test_deauth_capture_success_and_no_handshake(tmp_path: pathlib.Path) -> None
         )
     assert success.success is True
     assert success.state == HandshakeState.HANDSHAKE_CAPTURED
+    assert success.metadata.get("deauth_sent") is True
 
     with (
         patch.object(capture, "_start_capture", return_value=HandshakeResult(success=True)),
@@ -219,7 +220,11 @@ def test_deauth_capture_success_and_no_handshake(tmp_path: pathlib.Path) -> None
         missing = capture.deauth_capture("aa:bb:cc:dd:ee:ff", output_dir=str(tmp_path))
     assert missing.success is False
     assert missing.state == HandshakeState.FAILED
-    assert missing.error == "Handshake not captured after deauth"
+    # The sender answered False, so no deauthentication was sent. Describing the
+    # result as a capture timeout sent the operator to debug the wrong half.
+    assert missing.metadata.get("deauth_sent") is False
+    assert "deauthentication was not sent" in (missing.error or "").lower()
+    assert "not captured after deauth" not in (missing.error or "")
 
 
 def test_deauth_capture_records_the_essid_it_was_given(tmp_path: pathlib.Path) -> None:

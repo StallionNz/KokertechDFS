@@ -48,14 +48,26 @@ simulation), and any change to the authorisation gate.
 
 ## Acceptance criteria
 
-- [ ] A GATT connect/discover with `bleak` unimportable reports `success=False` and a
-  named missing-dependency error, and returns no simulated service table.
-- [ ] A MITM start whose `iptables` invocation exits non-zero reports `success=False`
-  with the command's error rather than `RUNNING`.
-- [ ] A deauthentication whose sender returns false is not described as sent, and the
-  result names the deauth failure rather than a capture timeout.
-- [ ] An `adb backup` that exits 0 without writing the destination reports `success=False`
-  and says adb exited 0 but wrote nothing.
-- [ ] An APK manifest with no `allowBackup`/usesCleartextTraffic attribute on a vulnerable
-  `targetSdk` produces the finding with `"defaulted": true` in its details.
-- [ ] Each acceptance test fails against the tree as it stands today.
+- [x] A GATT connect/discover with `bleak` unimportable reports `success=False` and a
+  named missing-dependency error, and returns no simulated service table. —
+  `test_missing_bleak_is_a_named_failure_not_a_connection` (2026-11-04);
+  `_get_simulated_services` was removed rather than left reachable.
+- [x] A MITM start whose `iptables` invocation exits non-zero reports `success=False`
+  with the command's error rather than `RUNNING`. —
+  `test_start_fails_when_iptables_cannot_redirect`,
+  `test_configure_iptables_reports_a_non_zero_exit` (2026-11-04).
+- [x] A deauthentication whose sender returns false is not described as sent, and the
+  result names the deauth failure rather than a capture timeout. —
+  `test_deauth_capture_success_and_no_handshake` asserts
+  `metadata["deauth_sent"] is False` and the named deauth failure (2026-11-04).
+- [x] An `adb backup` that exits 0 without writing the destination reports `success=False`
+  and says adb exited 0 but wrote nothing. —
+  `test_create_backup_that_writes_nothing_is_not_a_backup`, covering a missing file and an
+  empty one (2026-11-04).
+- [x] An APK manifest with no `allowBackup`/usesCleartextTraffic attribute on a vulnerable
+  `targetSdk` produces the finding with `"defaulted": true` in its details. —
+  `tests/unit/test_apk_manifest_defaults.py`, five cases including the two negative ones
+  (2026-11-04).
+- [x] Each acceptance test fails against the tree as it stands today. — Recorded in the
+  plan: every new case was run against the unmodified tree first and failed for the
+  stated reason (2026-11-04).

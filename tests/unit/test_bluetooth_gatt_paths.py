@@ -8,16 +8,34 @@ ADDRESS = "00:11:22:33:44:55"
 UUID = "00002a00-0000-1000-8000-00805f9b34fb"
 
 
-async def test_simulated_gatt_lifecycle_and_operations() -> None:
+async def test_missing_bleak_is_a_named_failure_not_a_connection() -> None:
+    """A host without ``bleak`` has no BLE connection and no service table.
+
+    This path used to answer ``success=True`` with ``metadata={"simulated": True}``
+    and then fill ``services`` from ``_get_simulated_services()``, so a report
+    showed a connected device with a service table belonging to no device.
+    """
     client = GATTClient()
     with patch.dict("sys.modules", {"bleak": None}):
-        assert (await client.connect(ADDRESS)).metadata["simulated"] is True
+        connected = await client.connect(ADDRESS)
 
-    services = await client.discover_services()
-    assert len(services) == 2
-    assert services[0].characteristics[0].properties == [GATTProperty.READ]
-    # With no BLE backend the read and the write never happened, so they must not
-    # report invented bytes: simulated is a label, not a result.
+    assert connected.success is False
+    assert "bleak" in (connected.error or "")
+    assert "simulated" not in connected.metadata
+    assert client.is_connected is False
+    assert await client.discover_services() == []
+
+
+async def test_no_client_refuses_the_operations_it_cannot_perform() -> None:
+    """With no BLE backend the read and the write never happened.
+
+    They must not report invented bytes or a write: simulated is a label, not a
+    result.
+    """
+    client = GATTClient()
+    client._connected = True
+    client._current_device = ADDRESS
+
     read = await client.read_characteristic(UUID)
     assert read.success is False
     assert "nothing was read" in str(read.error)

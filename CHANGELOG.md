@@ -12,6 +12,30 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **An action that did not run no longer reports success.** Five sites answered
+  from their own hope rather than the observed outcome. A host without `bleak`
+  reported a connected BLE device and filled the service table from a built-in
+  simulation that belongs to no device; the connection now fails naming the
+  missing dependency and the table is empty (the simulation is gone, not merely
+  flagged). `dfs exploit hotspot mitm` reported `RUNNING` with `success=True`
+  after discarding both `_enable_ip_forwarding` and `_configure_iptables`, whose
+  body returned True unless an exception escaped — a permission-denied
+  `iptables` read as configured while nothing was redirected; both steps now
+  return what they observed, check the command's exit status, and fail the run
+  with that command's error. A failed `aireplay-ng` was recorded as "handshake
+  not captured after deauth" because `_send_deauth`'s answer was discarded and
+  `deauth_sent` set unconditionally; the result now records
+  `metadata["deauth_sent"]` and names the deauthentication that was never sent.
+  `adb backup` reported `success=True` with a named file whenever adb exited 0 —
+  which it does when the on-device confirmation is declined — and now fails with
+  "adb exited 0 but wrote nothing" when the destination is missing or empty.
+- **APK analysis reports Android's vulnerable defaults.** A manifest that
+  declared neither `android:allowBackup` nor `android:usesCleartextTraffic`
+  produced no finding, so the default, vulnerable configuration was the one that
+  read as clean. `allowBackup` now defaults to true and cleartext to true below
+  `targetSdk 28`, each finding carrying `"defaulted": true`; an unparsed
+  manifest and an unknown `targetSdk` still produce neither, because "could not
+  read" is not "declared nothing".
 - **An exploit's output and its refusal both reach the case record.** Every
   `dfs exploit` command wrote its JSON into a case and registered none of it, so
   `dfs case export` — which walks the manifest — shipped a bundle without the

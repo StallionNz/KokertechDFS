@@ -46,34 +46,68 @@ def scan_apk(apk_path: pathlib.Path) -> list[Finding]:
 def findings_from_manifest(info: dict[str, Any]) -> list[Finding]:
     findings: list[Finding] = []
 
+    sdk = info.get("sdk") or {}
+    min_sdk = _int_value(sdk.get("min"))
+    target_sdk = _int_value(sdk.get("target"))
+    # Only a parsed manifest has defaults: when the manifest could not be read
+    # the same fields are None, and treating "could not read" as "declared
+    # nothing" would invent a finding from a parse failure.
+    manifest_parsed = isinstance(info.get("manifest_flags"), dict)
+
     if info.get("debuggable") is True:
         findings.append(
             Finding(id="debuggable", severity="high", title="App is debuggable", details={})
         )
 
-    if info.get("uses_cleartext_traffic") in {"true", True}:
+    cleartext = info.get("uses_cleartext_traffic")
+    if cleartext in {"true", True}:
         findings.append(
             Finding(
                 id="cleartext",
                 severity="medium",
                 title="Uses cleartext traffic",
-                details={"usesCleartextTraffic": info.get("uses_cleartext_traffic")},
+                details={"usesCleartextTraffic": cleartext},
+            )
+        )
+    elif cleartext is None and manifest_parsed and target_sdk is not None and target_sdk < 28:
+        # Android permits cleartext by default below targetSdk 28, so the
+        # vulnerable configuration is the one that declares nothing. An unknown
+        # targetSdk is not assumed to be the vulnerable one.
+        findings.append(
+            Finding(
+                id="cleartext",
+                severity="medium",
+                title="Uses cleartext traffic (platform default)",
+                details={
+                    "usesCleartextTraffic": None,
+                    "target_sdk": target_sdk,
+                    "defaulted": True,
+                },
             )
         )
 
-    if info.get("allow_backup") in {"true", True}:
+    allow_backup = info.get("allow_backup")
+    if allow_backup in {"true", True}:
         findings.append(
             Finding(
                 id="allow_backup",
                 severity="medium",
                 title="AllowBackup enabled",
-                details={"allowBackup": info.get("allow_backup")},
+                details={"allowBackup": allow_backup},
+            )
+        )
+    elif allow_backup is None and manifest_parsed:
+        # android:allowBackup defaults to true, so a manifest that declares
+        # nothing leaves adb backup available.
+        findings.append(
+            Finding(
+                id="allow_backup",
+                severity="medium",
+                title="AllowBackup enabled (platform default)",
+                details={"allowBackup": None, "defaulted": True},
             )
         )
 
-    sdk = info.get("sdk") or {}
-    min_sdk = _int_value(sdk.get("min"))
-    target_sdk = _int_value(sdk.get("target"))
     if target_sdk is not None and target_sdk < 30:
         findings.append(
             Finding(
