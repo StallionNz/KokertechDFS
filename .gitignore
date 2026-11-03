@@ -189,6 +189,9 @@ case_manifest.json
 
 # APK and Android artifacts
 *.apk
+# ... except the committed manifest-default fixture, which a test rebuilds and
+# compares byte for byte (see tests/fixtures/apk/README.md)
+!tests/fixtures/apk/*.apk
 *.dex
 *.odex
 *.vdex
