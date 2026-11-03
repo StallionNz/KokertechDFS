@@ -1759,6 +1759,42 @@ ACTION_FIELD_SPECS: dict[str, tuple[dict[str, Any], ...]] = {
         },
     ),
     "device.list": (),
+    "device.logcat": (
+        {
+            "key": "serial",
+            "label": "Serial",
+            "kind": "text",
+            "required": False,
+            "default": "",
+            "choices": [],
+            "description": None,
+            "sensitive": None,
+        },
+    ),
+    "device.reboot": (
+        {
+            "key": "serial",
+            "label": "Serial",
+            "kind": "text",
+            "required": False,
+            "default": "",
+            "choices": [],
+            "description": None,
+            "sensitive": None,
+        },
+    ),
+    "device.screenshot": (
+        {
+            "key": "serial",
+            "label": "Serial",
+            "kind": "text",
+            "required": False,
+            "default": "",
+            "choices": [],
+            "description": None,
+            "sensitive": None,
+        },
+    ),
     "device.shell": (
         {
             "key": "serial",

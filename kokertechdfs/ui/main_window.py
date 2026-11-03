@@ -607,6 +607,12 @@ class MainWindow(QMainWindow):
         #: Distinguishes two runs of the same action id, which used to share one
         #: job row (`_active_job_map[action_id]`) and mark each other complete.
         self._job_seq = 0
+        #: Quick-action runs still in flight, per action id, in dispatch order.
+        #: The lane serialises one device, but two devices can run the same
+        #: action, so one key per action would repeat the collision the job map
+        #: was fixed for.
+        self._quick_runs: dict[str, list[str]] = {}
+        self._quick_seq = 0
 
         # Device-panel quick actions run on the same worker lane module actions
         # use: the slot used to call the engine callback directly, freezing the
@@ -925,7 +931,9 @@ class MainWindow(QMainWindow):
         )
         dlg.exec()
 
-    #: Status text for the quick actions the device panel can trigger.
+    #: Status text for the quick actions the device panel can trigger. The
+    #: engine's own message wins when it has one, because it names the file it
+    #: wrote; these are the fallbacks.
     _QUICK_ACTION_TEXT = {
         "device.screenshot": ("Screenshot saved", "Screenshot failed"),
         "device.logcat": ("Logcat snapshot dumped", "Logcat failed"),
@@ -942,18 +950,35 @@ class MainWindow(QMainWindow):
         """
         import time
 
+        case_dir = (
+            str(self._active_case.case_dir)
+            if self._active_case is not None and self._active_case.case_dir
+            else None
+        )
         if action_name == "screenshot":
-            timestamp = int(time.time())
-            filename = f"screenshot_{serial}_{timestamp}.png"
-            if self._active_case and self._active_case.case_dir:
-                out_path = str(self._active_case.case_dir / filename)
+            params: dict[str, Any] = {"serial": serial}
+            if case_dir:
+                # Inside the case the engine chooses the evidence area and
+                # registers the PNG in the manifest.
+                params["case_dir"] = case_dir
             else:
-                out_path = filename
-            self._start_quick_action(
-                "device.screenshot", {"serial": serial, "output_path": out_path}, serial
-            )
+                # No case to file it in: an absolute path the operator can find,
+                # not a bare filename relative to the frozen executable.
+                timestamp = int(time.time())
+                params["output_path"] = str(
+                    Path.home() / "DfsScreenshots" / f"screenshot_{serial}_{timestamp}.png"
+                )
+            self._start_quick_action("device.screenshot", params, serial)
         elif action_name == "logcat":
-            self._start_quick_action("device.logcat", {"serial": serial, "lines": 500}, serial)
+            params = {"serial": serial, "lines": 500}
+            if case_dir:
+                params["case_dir"] = case_dir
+            else:
+                timestamp = int(time.time())
+                params["output_path"] = str(
+                    Path.home() / "DfsLogs" / f"logcat_{serial}_{timestamp}.txt"
+                )
+            self._start_quick_action("device.logcat", params, serial)
         elif action_name.startswith("reboot_"):
             target = action_name.replace("reboot_", "")
             from PySide6.QtWidgets import QMessageBox
@@ -971,24 +996,43 @@ class MainWindow(QMainWindow):
                 )
 
     def _start_quick_action(self, action_id: str, params: dict[str, Any], serial: str) -> None:
-        """Enqueue one quick action and show that it is running."""
+        """Enqueue one quick action and show that it is running.
+
+        The run gets a job row and a busy indicator here. It used to get
+        neither: the job monitor never saw a quick action, and the outcome was a
+        three-second banner that erased itself whether the action worked or not.
+        """
         label = action_id.split(".")[-1]
+        self._quick_seq += 1
+        run_key = f"quick:{serial}:{self._quick_seq}"
+        self._quick_runs.setdefault(action_id, []).append(run_key)
+        self._on_job_started(action_id, run_key)
         self._device_panel._quick_actions_widget.setEnabled(False)
-        self._status_bar.set_message(f"{label.capitalize()} running…", duration_ms=3000)
+        self._status_bar.set_busy(True)
+        self._status_bar.set_message(f"{label.capitalize()} running…", duration_ms=0)
         if not self._quick_poll_timer.isActive():
             self._quick_poll_timer.start()
         self._quick_scheduler.enqueue(action_id, params, target_key=serial)
 
     def _on_quick_action_result(self, action_id: str, result: dict[str, Any]) -> None:
-        """Report a quick action's outcome on the status bar."""
+        """Report a quick action's outcome on the status bar and in the job row."""
         ok_text, fail_text = self._QUICK_ACTION_TEXT.get(
             action_id, ("Quick action finished", "Quick action failed")
         )
+        runs = self._quick_runs.get(action_id) or []
+        run_key = runs.pop(0) if runs else None
+        self._on_job_finished(action_id, result, run_key)
         if result.get("ok"):
-            self._status_bar.set_message(ok_text, duration_ms=3000)
+            # The engine's message names the absolute path it wrote; the label
+            # alone left the operator to guess where the screenshot went.
+            message = str(result.get("message") or ok_text)
+            self._status_bar.set_message(message, duration_ms=6000)
         else:
+            # duration_ms=0: a failure stays until something replaces it. A 3 s
+            # banner meant the only record of a broken action was gone before
+            # the examiner could read it.
             self._status_bar.set_error(
-                f"{fail_text}: {result.get('error', 'unknown error')}", duration_ms=3000
+                f"{fail_text}: {result.get('error', 'unknown error')}", duration_ms=0
             )
 
     def _on_quick_busy(self, busy: bool) -> None:
@@ -996,6 +1040,7 @@ class MainWindow(QMainWindow):
         if busy:
             return
         self._quick_poll_timer.stop()
+        self._status_bar.set_busy(False)
         self._device_panel._quick_actions_widget.setEnabled(True)
 
     @staticmethod

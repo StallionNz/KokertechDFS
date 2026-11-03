@@ -12,6 +12,17 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **The device panel's Shot, Logcat and Reboot buttons work.** They dispatched
+  `device.screenshot`, `device.logcat` and `device.reboot` to a registry that
+  implemented only `device.connect` / `.info` / `.list` / `.shell`, so every
+  press answered `Unsupported action` — and the three-second banner erased the
+  only sign of it. The three actions are now registered and real: the screenshot
+  is captured on the device with `screencap` and pulled to `<case>/evidence`,
+  where it is registered in the manifest, or to an absolute `~/DfsScreenshots`
+  path when no case is open; logcat is dumped to the same two destinations; and
+  a reboot is dispatched only after the panel's confirmation. A quick action now
+  registers a job row, holds the busy indicator for its run, and keeps a failure
+  on screen naming the error until something replaces it.
 - **An action that did not run no longer reports success.** Five sites answered
   from their own hope rather than the observed outcome. A host without `bleak`
   reported a connected BLE device and filled the service table from a built-in

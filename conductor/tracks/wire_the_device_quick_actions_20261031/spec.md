@@ -40,13 +40,17 @@ lane's scheduler behaviour.
 
 ## Acceptance criteria
 
-- [ ] Each of the three buttons dispatches an action id the registry implements —
+- [x] Each of the three buttons dispatches an action id the registry implements —
       `device.shell` with `screencap`, `logcat` or `reboot`, or a newly registered
       action — and a test dispatches through the real registry rather than a fake
-      callback.
-- [ ] A quick action registers a job row that the job monitor displays for the run.
-- [ ] A visible busy state holds for the lane's lifetime and clears when it drains.
-- [ ] A failure persists until dismissed and names the error; a success names the
+      callback. Done by registering the three as real actions
+      (`dfs_headless_cli/_tui_callback_core.py`), because a screenshot needs a pull
+      and a case registration that `device.shell` cannot express; every test in
+      `tests/gui/test_quick_actions_reach_the_registry.py` goes through
+      `build_tui_callback` and all eight failed before the change.
+- [x] A quick action registers a job row that the job monitor displays for the run.
+- [x] A visible busy state holds for the lane's lifetime and clears when it drains.
+- [x] A failure persists until dismissed and names the error; a success names the
       absolute path it wrote.
-- [ ] When a case is active, the screenshot is written inside the case and registered
+- [x] When a case is active, the screenshot is written inside the case and registered
       in its manifest; when none is active, the path chosen is absolute and stated.

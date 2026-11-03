@@ -199,6 +199,104 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
             f"Shell command executed on {serial}",
         )
 
+    if action == "device.screenshot":
+        # The device panel's Shot button used to dispatch this id against a
+        # registry that had no such action, so every press answered
+        # "Unsupported action: device.screenshot".
+        serial = _require(params, "serial")
+        output = _path_param(params.get("output_path"))
+        case_dir = _path_param(params.get("case_dir"))
+        if output is None:
+            if case_dir is None:
+                return _err("A screenshot needs an output_path or an active case directory")
+            output = case_output_path(
+                case_dir,
+                area="evidence",
+                filename=f"screenshot_{_safe_name(serial)}_{int(time.time())}.png",
+            )
+        # `screencap -p` over `adb shell` is not byte-safe on every transport, so
+        # the PNG is written on the device and pulled through adb's file channel.
+        remote = f"/sdcard/dfs_screenshot_{int(time.time() * 1000)}.png"
+        try:
+            app.devices.shell(serial, f"screencap -p {remote}", timeout_s=30.0)
+            output.parent.mkdir(parents=True, exist_ok=True)
+            app.devices.pull(serial, remote, output)
+        except Exception as exc:
+            return _err(f"Screenshot failed on {serial}: {exc}")
+        finally:
+            try:
+                app.devices.shell(serial, f"rm -f {remote}", timeout_s=10.0)
+            except Exception:
+                # A leftover PNG on the device does not change what was captured,
+                # and failing here would report a finished capture as a failure.
+                pass
+        if not output.exists() or output.stat().st_size == 0:
+            return _err(f"adb exited 0 but wrote no screenshot to {output}")
+        _register_case_output(
+            case_dir,
+            path=output,
+            category="device-screenshot",
+            source_command="device.screenshot",
+            device_serial=serial,
+            metadata={"bytes": output.stat().st_size},
+        )
+        return _ok(
+            {"serial": serial, "path": str(output.resolve()), "bytes": output.stat().st_size},
+            f"Screenshot saved to {output.resolve()}",
+        )
+
+    if action == "device.logcat":
+        serial = _require(params, "serial")
+        lines = _int_param(params.get("lines")) or 500
+        if lines < 1 or lines > 20000:
+            return _err("lines must be between 1 and 20000")
+        output = _path_param(params.get("output_path"))
+        case_dir = _path_param(params.get("case_dir"))
+        if output is None:
+            if case_dir is None:
+                return _err("A logcat snapshot needs an output_path or an active case directory")
+            output = case_output_path(
+                case_dir,
+                area="logs",
+                filename=f"logcat_{_safe_name(serial)}_{int(time.time())}.txt",
+            )
+        try:
+            text = app.devices.shell(serial, f"logcat -d -t {lines}", timeout_s=60.0)
+        except Exception as exc:
+            return _err(f"Logcat failed on {serial}: {exc}")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(text or "", encoding="utf-8", errors="replace")
+        written = len((text or "").splitlines())
+        _register_case_output(
+            case_dir,
+            path=output,
+            category="device-logcat",
+            source_command="device.logcat",
+            device_serial=serial,
+            metadata={"lines": written},
+        )
+        return _ok(
+            {"serial": serial, "path": str(output.resolve()), "lines": written},
+            f"Logcat snapshot written to {output.resolve()} ({written} lines)",
+        )
+
+    if action == "device.reboot":
+        serial = _require(params, "serial")
+        target = (_opt(params.get("target")) or "system").lower()
+        if target not in {"system", "bootloader", "recovery", "sideload", "download"}:
+            return _err("target must be one of system, bootloader, recovery, sideload, download")
+        command = "reboot" if target == "system" else f"reboot {target}"
+        try:
+            app.devices.shell(serial, command, timeout_s=15.0)
+        except Exception as exc:
+            # The device may well be rebooting while adb reports the dropped
+            # connection; say what was observed rather than claiming success.
+            return _err(f"Reboot into {target} was not confirmed on {serial}: {exc}")
+        return _ok(
+            {"serial": serial, "target": target},
+            f"Reboot into {target} accepted by {serial}",
+        )
+
     if action == "core.health":
         return _ok(health_status(), "Core health checks ready")
 

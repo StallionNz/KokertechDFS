@@ -124,6 +124,36 @@ APPENDED_FIELD_OVERRIDES: dict[tuple[str, str], dict[str, object]] = {
         "description": "Target identifier to fingerprint (serial, IP, or device path).",
         "sensitive": True,
     },
+    # Device quick actions. The Rust catalogue predates them: the device panel
+    # dispatched `device.screenshot` / `device.logcat` / `device.reboot` against
+    # a registry that implemented none of them, so they had no rows to write.
+    ("device.screenshot", "output_path"): {
+        "label": "Save PNG to",
+        "kind": "path",
+        "description": "Absolute path for the captured PNG; an active case files it under evidence instead.",
+        "sensitive": False,
+    },
+    ("device.logcat", "output_path"): {
+        "label": "Save logcat to",
+        "kind": "path",
+        "description": "Absolute path for the logcat dump; an active case files it under logs instead.",
+        "sensitive": False,
+    },
+    ("device.logcat", "lines"): {
+        "label": "Lines",
+        "kind": "number",
+        "default": "500",
+        "description": "How many of the most recent lines to dump (1-20000).",
+        "sensitive": False,
+    },
+    ("device.reboot", "target"): {
+        "label": "Reboot target",
+        "kind": "choice",
+        "choices": ["system", "bootloader", "recovery", "sideload", "download"],
+        "default": "system",
+        "description": "Mode to reboot into; the GUI panel asks before this is dispatched.",
+        "sensitive": False,
+    },
     # Security/forensics/network handlers default to the selected device;
     # the GUI auto-injects serial, so the form lists it as optional context.
     ("forensics.snapshot", "serial"): {
