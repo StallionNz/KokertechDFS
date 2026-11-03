@@ -21,10 +21,12 @@ completes (see `conductor/workflow.md`).
   stderr: it is now one record in the authorization trail, written to
   `<case>/logs/exploit_refusals.jsonl` with the scope, the action id and the
   reason, and deliberately not to the case's hash-chained event store — a
-  refusal touched no evidence. "Authorization denied" from `dfs exploit auto`
-  now names that file. `dfs forensics carve` registers each carved file beside
-  its summary, with the summary as its parent, so carved bytes travel in the
-  bundle.
+  refusal touched no evidence. Every denial — `dfs exploit auto` and all 21
+  vector commands, which previously printed one line and returned — now records
+  the attempt and names that file on its own unwrapped line, so an operator told
+  "no" can say where the "no" is written down. `dfs forensics carve` registers
+  each carved file beside its summary, with the summary as its parent, so carved
+  bytes travel in the bundle.
 
 ## [1.4.1] - 2026-11-03
 
