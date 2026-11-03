@@ -39,12 +39,23 @@ def _findings_by_id(apk_path: pathlib.Path) -> dict[str, object]:
     return {finding.id: finding for finding in report.findings}
 
 
+def _members(apk_path: pathlib.Path) -> dict[str, bytes]:
+    with zipfile.ZipFile(apk_path) as archive:
+        return {name: archive.read(name) for name in archive.namelist()}
+
+
 def test_the_committed_fixture_is_what_the_builder_produces(tmp_path: pathlib.Path) -> None:
-    """A fixture nobody can rebuild is an opaque binary, not evidence."""
+    """A fixture nobody can rebuild is an opaque binary, not evidence.
+
+    The comparison is per member, not of the archive bytes: deflate output
+    depends on the zlib the interpreter links, so a whole-file comparison
+    measured the compressor and failed on the 3.12 gate while the manifest — the
+    part that matters — was identical.
+    """
     assert FIXTURE_PATH.is_file(), "the committed fixture is missing; run the builder"
     rebuilt = write_fixture(tmp_path / "rebuilt.apk")
 
-    assert rebuilt.read_bytes() == FIXTURE_PATH.read_bytes(), (
+    assert _members(rebuilt) == _members(FIXTURE_PATH), (
         "the committed APK drifted from build_manifest_defaults_apk.py"
     )
 

@@ -34,7 +34,9 @@ downloaded packages and scan output out of the tree) and marked binary in
 `.gitattributes` so Git never rewrites its bytes.
 
 `tests/unit/test_apk_manifest_defaults_through_androguard.py` rebuilds the APK
-into a temporary directory and fails if the committed bytes differ, opens the
+into a temporary directory and fails if any member differs (per member, not per
+archive: deflate output follows the zlib the interpreter links, so the 3.12 gate
+and the 3.14 venv produce different bytes for identical contents), opens the
 committed one through `analyze_apk`, and checks the same findings reach the JSON
 `dfs apk analyze --output` writes. It skips when the `apk` extra (androguard) is
 not installed, which is why the defaulting rule itself is also pinned on a plain
