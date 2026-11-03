@@ -37,20 +37,23 @@ def test_load_config_toml_and_legacy(monkeypatch, tmp_path) -> None:
 def test_apk_require_androguard_error(monkeypatch, tmp_path) -> None:
     """A missing androguard is an ApkError, whatever this process imported first.
 
-    Setting ``sys.modules["androguard"]`` to None only hides the package: a
-    submodule another test's fixture already imported (``androguard.core.apk``)
-    stays in ``sys.modules`` and ``_require_androguard`` would return it, so the
-    test passed or failed depending on collection order. Both probe paths are
-    removed here, so the fixture means "not installed" either way.
+    Simulating absence through ``sys.modules`` is order-dependent: a stub another
+    test's fixture installed, or a submodule it imported for real (``androguard
+    .core.apk``), stays reachable and ``_require_androguard`` returns it — this
+    test passed alone and failed in the whole-tree run. Blocking the import in
+    the module that performs it is what "not installed" actually means.
     """
-    import sys
+    import types
 
-    from dfs.modules.apk._decompile_shared import ANDROGUARD_APK_MODULES
+    from dfs.modules.apk import _decompile_shared
     from dfs.modules.apk.decompile import ApkError, parse_apk_manifest
 
-    monkeypatch.setitem(sys.modules, "androguard", None)
-    for module_name in ANDROGUARD_APK_MODULES:
-        monkeypatch.delitem(sys.modules, module_name, raising=False)
+    def _blocked(name: str, *args: object, **kwargs: object) -> object:
+        raise ImportError(f"androguard is not installed: {name}")
+
+    monkeypatch.setattr(
+        _decompile_shared, "importlib", types.SimpleNamespace(import_module=_blocked)
+    )
     with pytest.raises(ApkError):
         parse_apk_manifest(tmp_path / "a.apk")
 
