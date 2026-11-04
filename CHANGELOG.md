@@ -10,6 +10,24 @@ completes (see `conductor/workflow.md`).
 
 ## [Unreleased]
 
+### Added
+
+- **A gate for the track registry's counts.** `conductor/tracks.md` states, per
+  set, how many tracks are not started, awaiting manual verification,
+  implemented or archived, and those numbers were maintained by hand: on
+  2026-11-05 the 2026-10-31 set read "7 open of 8" while five of its seven
+  plans had landed, and the advisory set was listed as open work with every box
+  ticked. `scripts/check_track_registry.py` recomputes each heading's counts
+  from the plans' checkboxes and fails on a heading that disagrees, on a heading
+  carrying no counts to check, on a `conductor/tracks/` directory with no row
+  and on a row with no directory. `open of N` no longer absorbs a plan whose
+  only unticked box is a manual checkpoint — the count that read as correct
+  while five of seven had landed — and the archived count is attributed through
+  the `## Archived Tracks` section that names the set, so an untagged archive
+  entry fails rather than being trusted. It runs in CI beside the document and
+  generated-artifact guards, and `scripts/agent_doctor.py` reports it at session
+  start.
+
 ### Fixed
 
 - **The desktop shell no longer freezes while a window closes or a case

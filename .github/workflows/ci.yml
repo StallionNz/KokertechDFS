@@ -241,6 +241,14 @@ jobs:
       - name: Document citations resolve
         run: uv run python scripts/check_doc_paths.py
 
+      # The registry's counts (how many tracks of a set are not started, awaiting
+      # manual verification, implemented or archived) are derived from the plans'
+      # checkboxes, and nothing recomputed them: two headings in tracks.md read as
+      # open work while their plans had landed. The plans are the record of what
+      # landed, so a heading that disagrees with them fails here.
+      - name: Track registry counts match the plans
+        run: uv run python scripts/check_track_registry.py
+
       - name: Generated module reference is current
         run: uv run python scripts/gen_modules_reference.py --check
 

@@ -50,7 +50,7 @@ final answer states three things, in this order:
 
 Start a session with `./.venv/Scripts/python.exe scripts/agent_doctor.py`. It
 prints the interpreter, git state, Rust toolchain, whether the shipped bundle
-predates the native extension, and both guards below — the facts a session
+predates the native extension, and all three guards below — the facts a session
 otherwise spends its first rounds rediscovering. Add `--full` for the two
 expensive ones (the extension imports, and the `gui` marker is a real boundary).
 
@@ -67,12 +67,13 @@ It is a lookup, not proof of coverage: dynamic imports, patch-by-string and
 indirect suites stay invisible, which is why an empty result says "check by
 hand" rather than "no test covers this".
 
-Two cheap guards keep the written record honest. Run them after editing docs,
-skills or scripts:
+Three cheap guards keep the written record honest. Run them after editing docs,
+skills, scripts or tracks:
 
 ```bash
-./.venv/Scripts/python.exe scripts/check_doc_paths.py     # cited paths exist, lines in range
-./.venv/Scripts/python.exe scripts/check_agent_assets.py  # skill frontmatter and references resolve
+./.venv/Scripts/python.exe scripts/check_doc_paths.py      # cited paths exist, lines in range
+./.venv/Scripts/python.exe scripts/check_agent_assets.py   # skill frontmatter and references resolve
+./.venv/Scripts/python.exe scripts/check_track_registry.py # registry counts match the plans
 ```
 
 `check_doc_paths.py` covers living documentation — `README.md`, this file,
@@ -85,6 +86,13 @@ that the cited line says what the sentence claims — see rule 5 of
 
 `.agents/` is gitignored, so `check_agent_assets.py` has nothing to check in a
 clean checkout; it is a local guard for machine-local skills, not a CI gate.
+
+`check_track_registry.py` recomputes each set's counts in
+[`conductor/tracks.md`](conductor/tracks.md) from its plans' checkboxes and
+fails on a heading that disagrees, on a heading with no counts to check, on a
+track directory with no row, and on a row with no directory. `open of N` may not
+absorb a plan whose only unticked box is a manual checkpoint: that count read
+"7 open of 8" as correct while five of the seven had landed.
 
 ## Checking the declared Python floor (`requires-python = ">=3.12"`)
 

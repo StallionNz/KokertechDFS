@@ -138,12 +138,20 @@ holding `metadata.json`, `spec.md` and `plan.md`. After creating any, check ever
 directory has its row — do not trust the edit you just made:
 
 ```bash
-for d in conductor/tracks/*/; do n=$(basename "$d"); grep -q "tracks/$n/" conductor/tracks.md || echo "missing: $n"; done
+./.venv/Scripts/python.exe scripts/check_track_registry.py
 ```
 
-The match is on the row's link — `tracks/<slug>/` — not on the bare slug, so a
-track named in a paragraph does not count as registered. An empty output is the pass. Read the section you edited as well: a count check
-cannot tell a row filed under the wrong mode from a correct one.
+It reads the row's link — `tracks/<slug>/` — not the bare slug, so a track named
+in a paragraph does not count as registered, and it reports both halves: a
+directory with no row, and a row with no directory. It also recomputes each
+heading's counts from the plans' checkboxes, so a set whose work has landed
+cannot keep reading as open — "7 open of 8" was arithmetically true on
+2026-11-05 while five of those seven carried only their manual checkpoint.
+`open of N` therefore refuses a row that awaits a human; say
+`5 awaiting manual verification` instead. Read the section you edited as well:
+a registry read cannot tell a row filed under the wrong mode from a correct one,
+and `open of N`'s total is the source audit's set size, which the guard only
+range-checks.
 
 ---
 

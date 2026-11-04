@@ -136,6 +136,7 @@ def check_guards(repo: pathlib.Path, runner: Runner | None = None) -> list[Findi
     for label, script in (
         ("docs", SCRIPTS / "check_doc_paths.py"),
         ("skills", SCRIPTS / "check_agent_assets.py"),
+        ("tracks", SCRIPTS / "check_track_registry.py"),
     ):
         code, output = run([sys.executable, str(script), "--root", str(repo)])
         first = output.splitlines()[0] if output else "no output"

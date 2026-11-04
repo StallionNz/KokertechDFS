@@ -157,10 +157,16 @@ class TestGuards:
                     "--root",
                     str(tmp_path),
                 ): (0, "skill assets: ok"),
+                (
+                    doctor.sys.executable,
+                    str(doctor.SCRIPTS / "check_track_registry.py"),
+                    "--root",
+                    str(tmp_path),
+                ): (0, "track registry: 3 active, 1 archived, counts agree"),
             }
         )
         findings = doctor.check_guards(tmp_path, runner=run)
-        assert [finding.status for finding in findings] == ["ok", "ok"]
+        assert [finding.status for finding in findings] == ["ok", "ok", "ok"]
 
     def test_broken_citation_fails(self, tmp_path: pathlib.Path) -> None:
         doctor = _load_doctor()
@@ -178,10 +184,16 @@ class TestGuards:
                     "--root",
                     str(tmp_path),
                 ): (1, "no skill directories with a SKILL.md under x"),
+                (
+                    doctor.sys.executable,
+                    str(doctor.SCRIPTS / "check_track_registry.py"),
+                    "--root",
+                    str(tmp_path),
+                ): (1, "conductor/tracks.md: section 'alpha says 2 not started, the plans say 1"),
             }
         )
         findings = doctor.check_guards(tmp_path, runner=run)
-        assert [finding.status for finding in findings] == ["fail", "warn"]
+        assert [finding.status for finding in findings] == ["fail", "warn", "fail"]
 
 
 class TestWheel:
