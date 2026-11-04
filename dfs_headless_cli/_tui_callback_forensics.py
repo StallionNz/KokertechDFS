@@ -510,6 +510,22 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
                 f"Recovery: {len(payload.get('fragments', []))} fragments, stopped at the "
                 f"{summary.get('max_fragments')}-fragment cap; the result is a sample"
             )
+        elif summary.get("wal_status") in {"failed", "partial"}:
+            # "Recovery complete" was printed while the WAL beside the database
+            # was refused or stopped at a torn frame, so the one-line answer
+            # claimed a full read of a log that was never read.
+            described = (
+                f"Recovery: {len(payload.get('fragments', []))} fragments; the WAL was not "
+                f"fully read — {summary.get('wal_error')}"
+            )
+        elif summary.get("header_unreadable"):
+            # The headerless path used to be a flat "Not a SQLite database"; it
+            # recovers through the sidecars now, and the answer must say which
+            # part of the evidence was unreadable.
+            described = (
+                f"Recovery: {len(payload.get('fragments', []))} fragments through the "
+                "sidecars; the database header could not be read"
+            )
         else:
             described = "Recovery complete"
         if output is not None:

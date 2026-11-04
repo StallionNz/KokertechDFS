@@ -605,10 +605,26 @@ def _describe_wal_sequence(payload: dict[str, Any]) -> str | None:
     the next without the commit marker. The ranges below are that marker grouped;
     a trailing range marked "never committed" is frames past the last commit,
     which is work the log never finished writing.
+
+    A WAL that failed validation and a WAL with no transactions used to read as
+    the same silence. They are different answers, so the unread case is printed
+    with its reason and no transaction count is invented.
     """
+    summary = payload.get("summary") or {}
+    status = str(summary.get("wal_status") or "absent")
     transactions = payload.get("wal_transactions") or []
-    if not transactions:
+    if status == "absent":
         return None
+    if status in {"failed", "partial"}:
+        text = f"WAL: not fully read — {summary.get('wal_error') or 'the log failed validation'}"
+        if transactions:
+            text += (
+                f"; {len(transactions)} transaction(s) before frame "
+                f"{summary.get('wal_parse_stopped_at_frame')} kept"
+            )
+        return text
+    if not transactions:
+        return "WAL: read, no transactions"
     committed = [transaction for transaction in transactions if transaction.get("committed")]
     uncommitted = [transaction for transaction in transactions if not transaction.get("committed")]
     spans = [_frame_span(transaction) for transaction in committed[:5]]

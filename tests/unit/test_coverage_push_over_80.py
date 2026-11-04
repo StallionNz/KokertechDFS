@@ -68,6 +68,7 @@ def test_core_security_temp_and_delete(tmp_path) -> None:
 
 def test_recovery_deleted_records_db_and_wal(tmp_path) -> None:
     from dfs.modules.forensics.recovery import recover_deleted_records
+    from tests.fixtures import sqlite_wal as wal_fixture
 
     db = bytearray(b"SQLite format 3\x00")
     while len(db) < 100:
@@ -78,14 +79,11 @@ def test_recovery_deleted_records_db_and_wal(tmp_path) -> None:
     p = tmp_path / "x.db"
     p.write_bytes(bytes(db))
 
-    wal = bytearray(b"WAL\x00")
-    while len(wal) < 32:
-        wal.append(0)
-    wal.extend(b"\x00" * 24)
-    wal.extend(b"https://wal.example/b")
-    while len(wal) < 32 + 24 + 4096:
-        wal.append(0)
-    p.with_suffix(p.suffix + "-wal").write_bytes(bytes(wal))
+    # A real WAL, magic and checksums included: `b"WAL\x00"` plus zero padding is
+    # not one, and the reader now refuses it instead of inventing frames from it.
+    p.with_suffix(p.suffix + "-wal").write_bytes(
+        wal_fixture.build([(1, 1)], page_text=b"https://wal.example/b")
+    )
 
     out = recover_deleted_records(p, max_fragments=10)
     texts = {f["text"] for f in out["fragments"]}

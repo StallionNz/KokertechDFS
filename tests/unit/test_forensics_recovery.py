@@ -3,6 +3,7 @@ import pathlib
 import pytest
 
 from dfs.modules.forensics.recovery import recover_deleted_records
+from tests.fixtures import sqlite_wal as wal_fixture
 
 
 def test_recover_deleted_records_scans_db_bytes(tmp_path: pathlib.Path) -> None:
@@ -172,18 +173,12 @@ def _wal_bytes(
 ) -> bytes:
     """A WAL whose frames are ``(page_number, db_pages_after_commit)`` pairs.
 
-    A frame whose second value is non-zero is a commit: bytes 4-8 of a frame
-    header carry the database size in pages after that commit, and SQLite writes
-    zero there for a frame that does not end a transaction.
+    Built by ``tests.fixtures.sqlite_wal``, which writes the magic, version, page
+    size, salts and both checksums a real WAL carries. The previous fixture was 32
+    zero bytes and frame-shaped noise, so it could not tell a validating reader
+    from one that parses anything named ``-wal``.
     """
-    out = bytearray(b"\x00" * 32)
-    for index, (page_number, db_pages) in enumerate(frames):
-        page = bytearray(page_size)
-        if index == 0 and page_text:
-            page[300 : 300 + len(page_text)] = page_text
-        out += page_number.to_bytes(4, "big") + db_pages.to_bytes(4, "big") + b"\x00" * 16
-        out += bytes(page)
-    return bytes(out)
+    return wal_fixture.build(frames, page_size=page_size, page_text=page_text)
 
 
 def _wal_with_one_frame(page_body: bytes, page_size: int = 4096) -> bytes:
@@ -319,3 +314,144 @@ def test_recovery_marks_a_journal_it_only_partly_read(tmp_path: pathlib.Path) ->
     journals = [s for s in out["sources"] if s["source_kind"] == "rollback-journal"]
     assert journals and journals[0]["truncated"] is True
     assert "https://example.com/journal" not in [f["text"] for f in out["fragments"]]
+
+
+def test_a_file_named_wal_without_the_magic_reports_no_transactions(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A ``-wal`` that never says it is a WAL is not a source of transactions.
+
+    The reader took any 32-byte prefix as a header, so a stale WAL from another
+    database, a text file or a torn write was walked as frames and reported as
+    `wal_transaction_count` — transactions the tool never observed.
+    """
+    db = tmp_path / "x.db"
+    db.write_bytes(_sqlite_header())
+    raw = bytearray(wal_fixture.build([(1, 0), (2, 2), (3, 3)]))
+    raw[0:4] = b"\x00\x00\x00\x00"
+    (tmp_path / "x.db-wal").write_bytes(bytes(raw))
+
+    payload = recover_deleted_records(db, max_fragments=10)
+
+    assert payload["wal_transactions"] == []
+    assert payload["summary"]["wal_transaction_count"] == 0
+    assert payload["summary"]["wal_committed_transaction_count"] == 0
+    assert payload["summary"]["wal_status"] == "failed"
+    assert "magic" in payload["summary"]["wal_error"]
+    assert _wal_frames(payload) == []
+
+
+def test_a_wal_with_the_wrong_format_version_is_refused(tmp_path: pathlib.Path) -> None:
+    db = tmp_path / "x.db"
+    db.write_bytes(_sqlite_header())
+    (tmp_path / "x.db-wal").write_bytes(
+        wal_fixture.build([(1, 1)], version=wal_fixture.WAL_VERSION - 1)
+    )
+
+    summary = recover_deleted_records(db, max_fragments=10)["summary"]
+
+    assert summary["wal_status"] == "failed"
+    assert summary["wal_transaction_count"] == 0
+    assert "version" in summary["wal_error"]
+
+
+def test_a_wal_page_size_that_is_not_a_power_of_two_is_refused(tmp_path: pathlib.Path) -> None:
+    """Page arithmetic on a nonsense size is an invented layout, not a reading."""
+    db = tmp_path / "x.db"
+    db.write_bytes(_sqlite_header())
+    (tmp_path / "x.db-wal").write_bytes(wal_fixture.build([(1, 1)], page_size=1000))
+
+    summary = recover_deleted_records(db, max_fragments=10)["summary"]
+
+    assert summary["wal_status"] == "failed"
+    assert "page size" in summary["wal_error"]
+    assert summary["wal_transaction_count"] == 0
+
+
+def test_a_wal_whose_checksums_use_the_big_endian_magic_is_read(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Both magic values are real: the low bit selects the checksum word order.
+
+    Accepting only the little-endian variant would reject valid evidence written
+    on a big-endian platform, so each has a fixture.
+    """
+    db = tmp_path / "x.db"
+    db.write_bytes(_sqlite_header())
+    (tmp_path / "x.db-wal").write_bytes(
+        wal_fixture.build(
+            [(1, 0), (2, 2)], magic=wal_fixture.WAL_MAGIC_BIG_ENDIAN, page_text=b"https://e/x"
+        )
+    )
+
+    payload = recover_deleted_records(db, max_fragments=10)
+
+    assert payload["summary"]["wal_status"] == "ok"
+    assert payload["summary"]["wal_committed_transaction_count"] == 1
+    assert len(_wal_frames(payload)) == 2
+
+
+def test_a_torn_frame_stops_the_walk_and_keeps_the_transactions_before_it(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A checksum failure is the end of the log, not the end of the evidence.
+
+    SQLite stops reading at the first frame whose checksum does not match. The
+    committed transactions before it are still evidence, so they are kept and the
+    walk says where it stopped and how many frames it did not read.
+    """
+    db = tmp_path / "x.db"
+    db.write_bytes(_sqlite_header())
+    (tmp_path / "x.db-wal").write_bytes(
+        wal_fixture.build([(1, 0), (2, 2), (3, 0), (4, 4)], corrupt_frame=2)
+    )
+
+    payload = recover_deleted_records(db, max_fragments=10)
+    summary = payload["summary"]
+
+    assert [txn["committed"] for txn in payload["wal_transactions"]] == [True]
+    assert summary["wal_status"] == "partial"
+    assert summary["wal_parse_stopped_at_frame"] == 2
+    assert summary["wal_rejected_frames"] == 2, "both unread frames are reported"
+    assert summary["wal_transaction_count"] == 1
+    assert "checksum" in summary["wal_error"]
+
+
+def test_a_headerless_database_is_recovered_through_its_wal(tmp_path: pathlib.Path) -> None:
+    """The sidecars are exactly what survives a hard stop or an overwritten page 1.
+
+    The reader returned "Not a SQLite database" before it asked for the ``-wal``,
+    so the one case the sidecars exist for was refused — and that return had no
+    ``summary`` at all, so a caller reading it crashed on the path that most
+    needed a clear answer.
+    """
+    db = tmp_path / "headless.db"
+    db.write_bytes(b"\x00" * 4096)
+    (tmp_path / "headless.db-wal").write_bytes(
+        wal_fixture.build([(1, 1)], page_size=512, page_text=b"https://example.com/wal-recovered")
+    )
+    reference = tmp_path / "reference.db"
+    reference.write_bytes(_sqlite_header())
+
+    payload = recover_deleted_records(db, max_fragments=10)
+
+    assert payload.get("error") is None
+    assert payload["summary"]["header_unreadable"] is True
+    assert payload["summary"]["page_size"] == 512, "the WAL's own page size was used"
+    assert "https://example.com/wal-recovered" in [f["text"] for f in payload["fragments"]]
+    assert set(payload["summary"]) == set(recover_deleted_records(reference)["summary"])
+
+
+def test_a_readable_database_does_not_claim_an_unreadable_header(
+    tmp_path: pathlib.Path,
+) -> None:
+    db = tmp_path / "plain.db"
+    db.write_bytes(_sqlite_header())
+
+    summary = recover_deleted_records(db, max_fragments=10)["summary"]
+
+    assert summary["header_unreadable"] is False
+    assert summary["wal_status"] == "absent"
+    assert summary["wal_error"] is None
+    assert summary["wal_parse_stopped_at_frame"] is None
+    assert summary["wal_rejected_frames"] == 0

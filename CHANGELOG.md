@@ -12,6 +12,20 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A `-wal` is read only after it says it is a WAL.** The recovery reader took
+  any 32-byte prefix as a header and used only the page size in it, so a stale
+  WAL from another database, a text file or a torn write was walked as frames and
+  reported as `wal_transaction_count` — transactions the tool never observed.
+  The magic (`0x377f0682` / `0x377f0683`), format version, page size and header
+  checksum are validated before a frame is read, each frame's checksum is checked
+  against the running pair, and the walk stops at the first mismatch while
+  keeping the committed frames before it. The summary now names what happened —
+  `wal_status`, `wal_error`, `wal_rejected_frames`,
+  `wal_parse_stopped_at_frame` — and the console prints `WAL: not fully read —
+  …` where it used to print nothing. A database whose page-1 header is
+  unreadable is recovered through its sidecars with `header_unreadable: true`
+  instead of being refused before the `-wal` was ever opened, and every return
+  path now carries a `summary`.
 - **The device panel's Shot, Logcat and Reboot buttons work.** They dispatched
   `device.screenshot`, `device.logcat` and `device.reboot` to a registry that
   implemented only `device.connect` / `.info` / `.list` / `.shell`, so every

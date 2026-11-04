@@ -22,6 +22,13 @@ SCAN_CHUNK_BYTES = 8 * 1024 * 1024
 #: it is still read whole. Each run is attributed to the segment it starts in.
 SEGMENT_CARRY_BYTES = 64 * 1024
 
+#: The WAL header's magic, less its low bit: that bit selects the checksum word
+#: order, so 0x377f0682 and 0x377f0683 are both real files.
+_WAL_MAGIC = 0x377F0682
+_WAL_VERSION = 3007000
+_WAL_MIN_PAGE_SIZE = 512
+_WAL_MAX_PAGE_SIZE = 65536
+
 
 class _InputReader:
     """A bounded, random-access view over a file.
@@ -115,9 +122,17 @@ def recover_deleted_records(
 ) -> dict[str, Any]:
     with _InputReader(db_path, budget=max_bytes) as reader:
         page_size = _sqlite_page_size(reader.read_at(0, 100))
-        if page_size <= 0:
-            return {"path": str(db_path), "error": "Not a SQLite database", "fragments": []}
-        sources = _recovery_sources(reader, db_path, page_size=page_size, budget=max_bytes)
+        header_unreadable = page_size <= 0
+        sources, wal_report = _recovery_sources(
+            reader, db_path, page_size=page_size, budget=max_bytes
+        )
+        # A headerless database is the case the sidecars exist for: page 1 was
+        # overwritten or never flushed, while the `-wal` beside it still holds
+        # every page. The scan continues and the summary says the header could
+        # not be read, rather than the file being refused before the WAL was
+        # ever asked for.
+        wal_page_size = int(wal_report.get("page_size") or 0)
+        page_size = page_size or wal_page_size
         fragments: list[dict[str, Any]] = []
         for source in sources:
             # One fragment past the cap is the probe that makes "more remain" an
@@ -151,15 +166,22 @@ def recover_deleted_records(
             "rollback_journal_present": any(
                 entry.get("source_kind") == "rollback-journal" for entry in sources
             ),
-            "wal_present": any(entry.get("source_kind") == "wal-frame" for entry in sources),
+            # A WAL that was refused is still there: the question is whether a
+            # `-wal` exists, not whether any of its frames survived validation.
+            "wal_present": wal_report.get("status") != "absent",
         }
         size_bytes, scanned_bytes, truncated = _evidence_totals(db_path, budget=max_bytes)
         wal_transactions = _wal_transactions(
             [source for source in sources if source.get("source_kind") == "wal-frame"],
-            page_size=page_size,
+            page_size=wal_page_size or page_size,
         )
         summary = {
             "fragment_count": len(unique),
+            "header_unreadable": header_unreadable,
+            "wal_status": wal_report.get("status"),
+            "wal_error": wal_report.get("error"),
+            "wal_rejected_frames": wal_report.get("rejected_frames", 0),
+            "wal_parse_stopped_at_frame": wal_report.get("stopped_at_frame"),
             "max_fragments": max_fragments,
             "fragment_cap_reached": cap_reached,
             "page_size": page_size,
@@ -196,12 +218,13 @@ def _recovery_sources(
     *,
     page_size: int,
     budget: int | None = None,
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Describe what to scan, including the journal and WAL beside the database.
 
     *budget* is the same scan budget the main file got, so a side file is read
     whole when the scan is unbudgeted and is cut at the same number when it is
-    not.
+    not. Returns the sources and the WAL's report, because a WAL that was refused
+    produced no sources and its reason must still reach the caller's summary.
     """
     sources: list[dict[str, Any]] = [
         {
@@ -250,10 +273,12 @@ def _recovery_sources(
                     "truncated": journal.truncated,
                 }
             )
+    wal_report = _wal_report(status="absent")
     if wal_path.exists():
         with _InputReader(wal_path, budget=budget) as wal:
-            sources.extend(_wal_frames(wal, page_size=page_size, origin=str(wal_path)))
-    return sources
+            frames, wal_report = _wal_frames(wal, origin=str(wal_path))
+            sources.extend(frames)
+    return sources, wal_report
 
 
 def _fragments_from_source(source: dict[str, Any], *, limit: int) -> list[dict[str, Any]]:
@@ -449,19 +474,119 @@ def _wal_transactions(frames: list[dict[str, Any]], *, page_size: int) -> list[d
     return transactions
 
 
-def _wal_frames(reader: _InputReader, *, page_size: int, origin: str) -> list[dict[str, Any]]:
+def _wal_report(
+    *,
+    status: str,
+    error: str | None = None,
+    page_size: int = 0,
+    rejected_frames: int = 0,
+    stopped_at_frame: int | None = None,
+) -> dict[str, Any]:
+    """What the WAL walk observed: ``absent``, ``ok``, ``partial`` or ``failed``."""
+    return {
+        "status": status,
+        "error": error,
+        "page_size": page_size,
+        "rejected_frames": rejected_frames,
+        "stopped_at_frame": stopped_at_frame,
+    }
+
+
+def _wal_checksum(data: bytes, s1: int, s2: int, *, big_endian_words: bool) -> tuple[int, int]:
+    """SQLite's running WAL checksum pair over *data*, continued from ``(s1, s2)``.
+
+    SQLite adds two words per round — the first into ``s1`` beside ``s2``, the
+    second into ``s2`` beside the new ``s1`` — so the pair moves together and a
+    per-word transcription is a different checksum. The header's magic low bit
+    selects the word order, which is why both magic values have to be accepted;
+    every input is a multiple of eight bytes, so the pairs line up.
+    """
+    order = "big" if big_endian_words else "little"
+    for index in range(0, len(data), 8):
+        first = int.from_bytes(data[index : index + 4], order)
+        second = int.from_bytes(data[index + 4 : index + 8], order)
+        s1 = (s1 + first + s2) & 0xFFFFFFFF
+        s2 = (s2 + second + s1) & 0xFFFFFFFF
+    return s1, s2
+
+
+def _wal_frames(
+    reader: _InputReader, *, origin: str
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Walk a WAL's frames, after checking that the file says it is a WAL.
+
+    The header is validated before a frame is read: the magic, the format
+    version, the page size and the header checksum. A file that fails any of them
+    yields no frames and a named reason, because a stale WAL from another
+    database or a torn write is not evidence of a transaction. Frames are then
+    checksummed against the running pair and the walk stops at the first
+    mismatch — the committed frames before it are still evidence, so they are
+    returned with the frame index where the log stopped.
+    """
     if reader.limit < 32:
-        return []
+        return [], _wal_report(status="failed", error="WAL is shorter than its 32-byte header")
     header = reader.read_at(0, 32)
-    frame_page_size = page_size or int.from_bytes(header[8:12], "big")
-    if frame_page_size <= 0:
-        return []
+    magic = int.from_bytes(header[0:4], "big")
+    if magic & 0xFFFFFFFE != _WAL_MAGIC:
+        return [], _wal_report(
+            status="failed",
+            error=(f"WAL magic 0x{magic:08x} is neither 0x377f0682 nor 0x377f0683"),
+        )
+    version = int.from_bytes(header[4:8], "big")
+    if version != _WAL_VERSION:
+        return [], _wal_report(
+            status="failed",
+            error=f"WAL format version {version} is not the supported {_WAL_VERSION}",
+        )
+    frame_page_size = int.from_bytes(header[8:12], "big")
+    if (
+        frame_page_size < _WAL_MIN_PAGE_SIZE
+        or frame_page_size > _WAL_MAX_PAGE_SIZE
+        or frame_page_size & (frame_page_size - 1)
+    ):
+        return [], _wal_report(
+            status="failed",
+            error=(
+                f"WAL page size {frame_page_size} is not a power of two between "
+                f"{_WAL_MIN_PAGE_SIZE} and {_WAL_MAX_PAGE_SIZE}"
+            ),
+        )
+    big_endian_words = bool(magic & 1)
+    s1, s2 = _wal_checksum(header[0:24], 0, 0, big_endian_words=big_endian_words)
+    if (s1, s2) != (
+        int.from_bytes(header[24:28], "big"),
+        int.from_bytes(header[28:32], "big"),
+    ):
+        return [], _wal_report(
+            status="failed",
+            page_size=frame_page_size,
+            error="WAL header checksum does not match its contents",
+        )
+    frame_bytes = 24 + frame_page_size
+    slots = (reader.limit - 32) // frame_bytes
     out: list[dict[str, Any]] = []
     offset = 32
     frame_index = 0
-    while offset + 24 + frame_page_size <= reader.limit:
+    while frame_index < slots:
         frame_header = reader.read_at(offset, 24)
         data_start = offset + 24
+        page = reader.read_at(data_start, frame_page_size)
+        c1, c2 = _wal_checksum(frame_header[0:8] + page, s1, s2, big_endian_words=big_endian_words)
+        if (c1, c2) != (
+            int.from_bytes(frame_header[16:20], "big"),
+            int.from_bytes(frame_header[20:24], "big"),
+        ):
+            return out, _wal_report(
+                status="partial" if out else "failed",
+                page_size=frame_page_size,
+                error=(
+                    f"WAL frame {frame_index} checksum does not match; the log stops "
+                    "there and later frames were not read"
+                ),
+                rejected_frames=slots - len(out),
+                stopped_at_frame=frame_index,
+            )
+        s1, s2 = c1, c2
         # Bytes 4-8 of the frame header are the database size in pages *after* the
         # commit this frame completes, and are zero for a frame in the middle of a
         # transaction. That byte is the only commit marker a WAL carries: the
@@ -476,9 +601,9 @@ def _wal_frames(reader: _InputReader, *, page_size: int, origin: str) -> list[di
                 "offset": data_start,
                 "db_pages_after_commit": db_pages_after_commit,
                 "commit": db_pages_after_commit > 0,
-                "blob": reader.read_at(data_start, frame_page_size),
+                "blob": page,
             }
         )
         offset = data_start + frame_page_size
         frame_index += 1
-    return out
+    return out, _wal_report(status="ok", page_size=frame_page_size)

@@ -114,7 +114,12 @@ def _scan_sources(
     if source != "image":
         page_size = _sqlite_page_size(reader.read_at(0, 100))
         if source == "sqlite" or page_size > 0:
-            return _recovery_sources(reader, input_path, page_size=page_size, budget=budget)
+            # The WAL's own report belongs to recovery's summary; a carve only
+            # needs the sources it validated into.
+            sources, _wal_report = _recovery_sources(
+                reader, input_path, page_size=page_size, budget=budget
+            )
+            return sources
     return [
         {
             "source_kind": "raw-image",

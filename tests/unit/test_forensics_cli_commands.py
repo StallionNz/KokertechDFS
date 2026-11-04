@@ -5,6 +5,8 @@ from types import SimpleNamespace
 
 from click.testing import CliRunner
 
+from tests.fixtures import sqlite_wal as wal_fixture
+
 
 def _console() -> SimpleNamespace:
     return SimpleNamespace(print_json=lambda *_a, **_k: None, print=lambda *_a, **_k: None)
@@ -165,12 +167,14 @@ def test_recover_reports_a_truncated_scan_instead_of_refusing(
 
 
 def _wal_frames(frames: list[tuple[int, int]], page_size: int = 4096) -> bytes:
-    """WAL bytes whose frames are ``(page_number, db_pages_after_commit)``."""
-    out = bytearray(b"\x00" * 32)
-    for page_number, db_pages in frames:
-        out += page_number.to_bytes(4, "big") + db_pages.to_bytes(4, "big") + b"\x00" * 16
-        out += b"\x00" * page_size
-    return bytes(out)
+    """A real WAL whose frames are ``(page_number, db_pages_after_commit)``.
+
+    Delegates to ``tests.fixtures.sqlite_wal`` so the fixture carries the magic,
+    version, page size, salts and checksums a WAL written by SQLite carries — a
+    32-byte zero prefix is not a WAL and a reader that accepts one accepts any
+    file named ``-wal``.
+    """
+    return wal_fixture.build(frames, page_size=page_size)
 
 
 def test_recover_reports_the_wal_transaction_sequence(monkeypatch, tmp_path: pathlib.Path) -> None:
@@ -823,3 +827,86 @@ def test_forensics_cli_error_branches(monkeypatch, tmp_path: pathlib.Path) -> No
     proto = runner.invoke(forensics_cli.forensics, ["decode-protobuf", str(proto_path)])
     assert proto.exit_code != 0
     assert "does not appear to contain a decodable protobuf" in proto.output.lower()
+
+
+def test_recover_names_a_wal_it_could_not_read(monkeypatch, tmp_path: pathlib.Path) -> None:
+    """An unreadable WAL and an empty one are different answers, not one silence.
+
+    The console printed nothing for both, so a WAL that failed validation read as
+    "this database had no transactions" — the failure-as-empty defect the engine
+    side of this change fixes.
+    """
+    from dfs_headless_cli import forensics as forensics_cli
+
+    db = _database_with_url_pages(tmp_path / "bogus.db", 2)
+    raw = bytearray(_wal_frames([(1, 1)]))
+    raw[0:4] = b"\xde\xad\xbe\xef"
+    (tmp_path / "bogus.db-wal").write_bytes(bytes(raw))
+    printed: list[str] = []
+    monkeypatch.setattr(forensics_cli, "console", _capturing_console(printed))
+
+    result = CliRunner().invoke(forensics_cli.forensics, ["recover", str(db)])
+
+    assert result.exit_code == 0, result.output
+    line = next(line for line in printed if line.startswith("WAL:"))
+    assert "not fully read" in line
+    assert "magic" in line
+    assert "transaction" not in line, "no transaction count may be invented"
+
+
+def test_recover_keeps_the_transactions_before_a_torn_frame(
+    monkeypatch, tmp_path: pathlib.Path
+) -> None:
+    from dfs_headless_cli import forensics as forensics_cli
+
+    db = _database_with_url_pages(tmp_path / "torn.db", 2)
+    (tmp_path / "torn.db-wal").write_bytes(
+        wal_fixture.build([(1, 0), (2, 2), (3, 0), (4, 4)], corrupt_frame=2)
+    )
+    printed: list[str] = []
+    monkeypatch.setattr(forensics_cli, "console", _capturing_console(printed))
+
+    result = CliRunner().invoke(forensics_cli.forensics, ["recover", str(db)])
+
+    assert result.exit_code == 0, result.output
+    line = next(line for line in printed if line.startswith("WAL:"))
+    assert "checksum" in line
+    assert "1 transaction(s) before frame 2 kept" in line
+
+
+def test_the_tui_names_a_wal_it_could_not_read(tmp_path: pathlib.Path) -> None:
+    """The panel's answer claimed a complete recovery over a WAL it never read."""
+    from tests.unit.test_tui_callback import DummyApp, build_tui_callback
+
+    db = _database_with_url_pages(tmp_path / "tui-badwal.db", 2)
+    raw = bytearray(_wal_frames([(1, 1)]))
+    raw[0:4] = b"\xde\xad\xbe\xef"
+    (tmp_path / "tui-badwal.db-wal").write_bytes(bytes(raw))
+    callback = build_tui_callback(DummyApp())
+
+    result = callback("forensics.recover", {"path": str(db)})
+
+    assert result is not None
+    assert result["ok"] is True, result
+    assert "WAL was not fully read" in result["message"], result["message"]
+    assert "complete" not in result["message"]
+
+
+def test_the_tui_does_not_call_a_headerless_recovery_complete(
+    tmp_path: pathlib.Path,
+) -> None:
+    from tests.unit.test_tui_callback import DummyApp, build_tui_callback
+
+    db = tmp_path / "tui-headless.db"
+    db.write_bytes(b"\x00" * 4096)
+    (tmp_path / "tui-headless.db-wal").write_bytes(
+        wal_fixture.build([(1, 1)], page_size=512, page_text=b"https://example.com/headless")
+    )
+    callback = build_tui_callback(DummyApp())
+
+    result = callback("forensics.recover", {"path": str(db)})
+
+    assert result is not None
+    assert result["ok"] is True, result
+    assert "header could not be read" in result["message"], result["message"]
+    assert "complete" not in result["message"]
