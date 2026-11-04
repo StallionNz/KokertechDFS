@@ -5,13 +5,13 @@ This file tracks all major development tracks for the project. Each track has it
 Five scan sets are recorded here. The eight tracks from the first Project X-Ray
 scan (`SCAN_REPORT_Dfs_20261016.md`, §8.4) were archived on 2026-10-17, the seven
 from the second scan (`SCAN_REPORT_Dfs_20261020.md`, §8.4) on 2026-10-21, the
-six from the third scan (`SCAN_REPORT_Dfs_20261021.md`, §9) on 2026-10-24, and
-seven of the eight from the 2026-10-31 scan are open below — the eighth,
-F-1/F-4, closed on 2026-11-03. The fifth set is the 2026-11-05 scan, whose top
-three options were scaffolded on request; its rank 1 was fixed before that and
-is not a track. The rank order was the
-execution order — the ranking is impact ÷ (effort × risk), and the ordering
-rationale is in report §8.4.
+six from the third scan (`SCAN_REPORT_Dfs_20261021.md`, §9) on 2026-10-24. Of the
+eight from the 2026-10-31 scan, five have landed and await only their manual
+verification, two have no task ticked, and the eighth, F-1/F-4, closed on
+2026-11-03. The fifth set is the 2026-11-05 scan, whose top three options were
+scaffolded on request; its rank 1 was fixed before that and is not a track. The
+rank order was the execution order — the ranking is impact ÷ (effort × risk), and
+the ordering rationale is in report §8.4.
 
 **Sixty-nine tracks were scaffolded from the 2026-10-25 all-modes audit**
 (`conductor/audits/AUDIT_Dfs_ALLMODES_20261025.md`). They carry no rank order,
@@ -103,15 +103,22 @@ that remain are the ones whose proof needs a tag or a runner, not a diff.
 | REL-4 | [Produce a checksummed release artifact from a tag](./tracks/a_release_must_ship_a_verifiable_artifact_20261025/) | feature | medium |
 | REL-5 | [Install the built wheel and run its entry point](./tracks/the_built_wheel_must_be_installed_and_run_20261025/) | feature | medium |
 
-### 2026-10-31 scan — 7 open of 8
+### 2026-10-31 scan — 2 not started, 5 awaiting manual verification, 1 archived
 
 These eight come from `SCAN_REPORT_Dfs_20261031.md` §9, a tri-scale scan of
 `98efb7b` that profiled all 1,159 tracked files and read about 110 of them in six
 delegated module passes. They are a separate set from the sixty-nine above: the
 2026-10-25 audit's modes are its own axes, and reranking one against the other
-would compare different claims. Seven are **open**; F-1/F-4 closed on 2026-11-03
-and is listed under Archived Tracks below. Each plan's first phase is the red
-test for its finding. The order is the report's §8.4 ratio, not a severity order.
+would compare different claims. Each plan's first phase is the red test for its
+finding. The order is the report's §8.4 ratio, not a severity order.
+
+Five of the seven below carry every implementation task ticked and only their
+manual-verification checkpoint unticked — one per phase for
+`stop_blocking_the_event_loop_on_close_and_export`, hence its three. The code
+has landed; the open boxes record what a human has not yet done, not unstarted
+work. The other two, `disclose_every_forensics_cap` and
+`narrow_the_event_chain_claim_and_anchor_it_outside_the_case`, have no task
+ticked. F-1/F-4 closed on 2026-11-03 and is listed under Archived Tracks below.
 
 Three of them carry a resolution the persona pass changed, and the plan says so:
 F-10's refusal is written to the authorisation trail, not into the case's event
@@ -130,13 +137,15 @@ events.
 | F-5, F-6, F-14 | [Disclose every cap the analyses apply](./tracks/disclose_every_forensics_cap_20261031/) | bugfix | medium |
 | F-8, F-16 | [Narrow the event-chain claim, then anchor the record outside the case](./tracks/narrow_the_event_chain_claim_and_anchor_it_outside_20261031/) | refactor | medium |
 
-### 2026-10-31 advisory — 10 open of 10
+### 2026-10-31 advisory — 10 implemented, none archived
 
 The five shortlisted items from `conductor/audits/ADVISORY_Dfs_20261031.md` §2 and
 the next five of its Enhance list (ENHANCE-6 to ENHANCE-10), in the report's rank
 order. Each is a bugfix with its own track; the plans name the test that pins it.
-The advisory's remaining 79 findings are still advice in the report, not planned
-work.
+All ten plans are fully ticked as of 2026-11-05 — these plans carry no
+manual-verification checkpoint — and the directories have not been moved to
+`conductor/archive/`, so they are listed here rather than below. The advisory's
+remaining 79 findings are still advice in the report, not planned work.
 
 | Finding | Track | Type | Severity |
 |---|---|---|---|
@@ -151,7 +160,7 @@ work.
 | ENHANCE-9 | [A request line must not claim https](./tracks/a_request_line_must_not_claim_https_20261101/) | bugfix | medium |
 | ENHANCE-10 | [The runtime script must escape operator input](./tracks/the_runtime_script_must_escape_operator_input_20261101/) | bugfix | medium |
 
-### 2026-11-05 scan — 3 open of 3
+### 2026-11-05 scan — 2 not started, 1 awaiting manual verification
 
 These three are the top of `SCAN_REPORT_Dfs_20261105.md` §8.4, scaffolded on
 request on 2026-11-05. That scan profiled all 1,230 tracked files and read about
@@ -159,6 +168,10 @@ request on 2026-11-05. That scan profiled all 1,230 tracked files and read about
 The set is separate from every set above for the same reason the 2026-10-31 one
 is: a different tree at a different commit (`60d9fc1`), and reranking one scan's
 claims against another's would compare different evidence.
+
+`the_signing_key_is_not_for_everyone` landed on the day it was scaffolded and
+carries only its manual-verification checkpoint unticked; the other two have no
+task ticked.
 
 The report's rank 1 — `dfs analyze evidence` dropping the `failed_files` list,
 F-5 — was fixed on 2026-11-05 (`09f97d0`) before this scaffold, so it is not a
