@@ -12,6 +12,15 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A mistyped `--case-dir` no longer turns a completed exploit run into a
+  traceback.** `--case-dir` only checks that the path exists, so a typo pointed
+  registration at a directory with no manifest and the whole command aborted
+  *after* the action had run — a finished dry run exited non-zero and its output
+  file on disk was never explained. Registration now reports `… is not a case
+  workspace (no case manifest was found there); … was written but not registered
+  as an artifact. Point --case-dir at an existing case, or create one with `dfs
+  case init`.` and leaves the result where it was written, the way the
+  authorization trail already answers the same typo.
 - **A `-wal` is read only after it says it is a WAL.** The recovery reader took
   any 32-byte prefix as a header and used only the page size in it, so a stale
   WAL from another database, a text file or a torn write was walked as frames and
