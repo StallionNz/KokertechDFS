@@ -61,7 +61,7 @@ class _CbNamespace:
         self.log = SimpleNamespace(debug=lambda *a, **kw: None)
         self.case_output_path = lambda *a, **kw: pathlib.Path("/tmp/out.json")
         self.write_json = lambda *a, **kw: None
-        self.parse_directory_as_aleapp = lambda d: [_Artifact()]
+        self.parse_directory_as_aleapp = lambda d, **_kw: [_Artifact()]
         self.detect_iocs = lambda records: [_IOC()]
         self.plugin_inventory = lambda reload=False: {
             "api_version": "1.0",

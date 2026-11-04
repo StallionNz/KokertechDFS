@@ -32,7 +32,8 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
             area="derived",
             filename=f"analyze_evidence_{_safe_name(input_dir.name)}.json",
         )
-        artifacts = parse_directory_as_aleapp(input_dir)
+        failed_files: list[dict[str, str]] = []
+        artifacts = parse_directory_as_aleapp(input_dir, failed_files=failed_files)
         all_records = []
         for a in artifacts:
             all_records.extend(a.records)
@@ -50,7 +51,11 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
             "artifacts": [dataclasses.asdict(a) for a in artifacts],
             "iocs": iocs,
             "pattern_hits": pat_hits,
+            "failed_files": failed_files,
         }
+        described = f"Analyzed evidence directory: {len(artifacts)} artifacts, {len(iocs)} IOCs"
+        if failed_files:
+            described += f"; {len(failed_files)} failed file(s)"
         if output is not None:
             write_json(output, payload)
             _register_case_output(
@@ -63,14 +68,10 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
                     "patterns": list(patterns),
                     "artifact_count": len(artifacts),
                     "ioc_count": len(iocs),
+                    "failed_files": failed_files,
                 },
             )
-            return _ok(
-                payload,
-                f"Analyzed evidence directory: {len(artifacts)} artifacts, {len(iocs)} IOCs saved to {output}",
-            )
-        return _ok(
-            payload, f"Analyzed evidence directory: {len(artifacts)} artifacts, {len(iocs)} IOCs"
-        )
+            return _ok(payload, f"{described} saved to {output}")
+        return _ok(payload, described)
 
     return None

@@ -112,6 +112,16 @@ completes (see `conductor/workflow.md`).
   "no" can say where the "no" is written down. `dfs forensics carve` registers
   each carved file beside its summary, with the summary as its parent, so carved
   bytes travel in the bundle.
+- **`dfs analyze evidence` names an artifact it could not decode.** The command
+  called `parse_directory_as_aleapp` without the `failed_files` list 1.4.1 added,
+  so a dump holding a truncated `sms.json` beside a valid `contacts.json`
+  produced a clean artifact list and exit 0 while `dfs forensics parse` on the
+  same directory said `1 failed file(s)`. The list is now passed through, the
+  payload carries `failed_files` with the path, parser id and error for each one,
+  and stderr names them — `1 failed file(s): sms.json [android-sms]
+  JSONDecodeError: …` — leaving the JSON payload on stdout untouched for a
+  script that reads it. The TUI's `analyze.evidence` action reports the same
+  count in its message and records the entries in the case artifact's metadata.
 
 ## [1.4.1] - 2026-11-03
 

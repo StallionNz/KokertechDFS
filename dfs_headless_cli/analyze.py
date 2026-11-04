@@ -23,6 +23,23 @@ def analyze() -> None:
 log = get_logger()
 
 
+def _report_failed_files(failed_files: list[dict[str, str]]) -> None:
+    """Name every candidate the registry could not decode, on stderr.
+
+    ``dfs forensics parse`` prints its count on stdout ahead of a payload it
+    also writes to a file. This command writes the payload itself to stdout, so
+    the notice goes to stderr instead of interleaving with it.
+    """
+    if not failed_files:
+        return
+    named = "; ".join(
+        f"{pathlib.Path(item.get('path') or '').name} "
+        f"[{item.get('parser_id') or 'unknown'}] {item.get('error') or ''}".strip()
+        for item in failed_files
+    )
+    click.echo(f"{len(failed_files)} failed file(s): {named}", err=True)
+
+
 @analyze.command("evidence")
 @click.option(
     "--dir", "input_dir", type=click.Path(file_okay=False, path_type=pathlib.Path), required=True
@@ -32,7 +49,9 @@ log = get_logger()
 def evidence_cmd(
     input_dir: pathlib.Path, patterns: tuple[str, ...], output: pathlib.Path | None
 ) -> None:
-    artifacts = parse_directory_as_aleapp(input_dir)
+    failed_files: list[dict[str, str]] = []
+    artifacts = parse_directory_as_aleapp(input_dir, failed_files=failed_files)
+    _report_failed_files(failed_files)
     all_records = []
     for a in artifacts:
         all_records.extend(a.records)
@@ -48,6 +67,7 @@ def evidence_cmd(
         "artifacts": [dataclasses.asdict(a) for a in artifacts],
         "iocs": iocs,
         "pattern_hits": pat_hits,
+        "failed_files": failed_files,
     }
     if output:
         write_json(output, payload)
