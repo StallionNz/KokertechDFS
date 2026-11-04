@@ -59,25 +59,30 @@ authorisation gate.
 
 ## Acceptance criteria
 
-- [ ] For all three CVEs, `get_exploit(cve).execute(TARGET, dry_run=True)` returns
+- [x] For all three CVEs, `get_exploit(cve).execute(TARGET, dry_run=True)` returns
   `access_level is AccessLevel.NONE`, `shell_access is False`, `root_access is False`,
-  `success is True` and `metadata["dry_run"] is True`. It fails today for BlueBorne
-  (`SHELL`) and both others (`NETWORK`).
-- [ ] A live BlueBorne wrapper whose implementation reports `vulnerable=True` returns
+  `success is True` and `metadata["dry_run"] is True`. Pinned by
+  `test_registered_wrappers_support_safe_dry_run`, which failed for BlueBorne (`SHELL`)
+  and both others (`NETWORK`) before the fix.
+- [x] A live BlueBorne wrapper whose implementation reports `vulnerable=True` returns
   `access_level is AccessLevel.NONE`, `shell_access is False` and `success is False`,
-  with `metadata["vulnerable"] is True`. It fails today with `shell_access=True` at
-  `tests/unit/test_bluetooth_exploit_registry_paths.py:55`.
-- [ ] The same two assertions hold for KNOB and Blurtooth through a stubbed
-  `check_vulnerable`.
-- [ ] A wrapper whose implementation reports `vulnerable=False` still reports
+  with `metadata["vulnerable"] is True`. Pinned by
+  `test_blueborne_wrapper_maps_vulnerability_result`, which failed on
+  `shell_access is True` before the fix.
+- [x] The same assertions hold for KNOB and Blurtooth through a stubbed
+  `check_vulnerable` (`test_knob_and_blurtooth_wrappers_map_results`).
+- [x] A wrapper whose implementation reports `vulnerable=False` still reports
   `success is False`, `access_level is AccessLevel.NONE` and `metadata["vulnerable"] is
-  False`, so the two outcomes stay distinguishable.
-- [ ] `./.venv/Scripts/python.exe -m pytest tests/unit/test_bluetooth_exploit_registry_paths.py
-  tests/modules/exploitation/test_bluetooth.py -q` is green, with
-  `test_blueborne_wrapper_maps_vulnerability_result`'s `shell_access` assertion changed
-  in the same commit and the reason stated in its docstring: a detection is not a shell.
-- [ ] `CHANGELOG.md` `## [Unreleased]` records that a dry run and a detection no longer
-  report access, because every consumer of `success` sees a different value.
+  False`, so the two outcomes stay distinguishable
+  (`test_blueborne_wrapper_reports_a_target_that_was_not_vulnerable`).
+- [x] `./.venv/Scripts/python.exe -m pytest tests/unit/test_bluetooth_exploit_registry_paths.py
+  tests/modules/exploitation/test_bluetooth.py -q` is green — 126 passed across the
+  four files the plan names — with `test_blueborne_wrapper_maps_vulnerability_result`'s
+  `shell_access` assertion changed in the same commit and the reason stated in its
+  docstring: a detection is not a shell.
+- [x] `CHANGELOG.md` `## [Unreleased]` records that a dry run and a detection no longer
+  report access, because every consumer of `success` sees a different value, and names
+  the zero-click dry run fixed by the same sweep.
 
 ## Decision recorded
 
@@ -87,3 +92,11 @@ and exit statuses as "the exploit worked". Reporting `success=True` beside
 `access_level=NONE` would recreate the contradiction F-10 is about, so R2 sets
 `success=False` and keeps the finding in `metadata["vulnerable"]`, with R3 requiring the
 CLI to say so in words.
+
+The sweep required by the plan (a detection assigned to an `access_level`) found one
+more site in another vector: the zero-click dry run
+(`dfs/modules/exploitation/zeroclick/exploits/cve_2025_48593.py:338`) reported
+`access_level="shell"`, and the outer `ExploitResult` copied it. That is the same
+simulation-establishing-access claim, so it was fixed here rather than deferred — the
+`Out` clause above excludes other vectors' *live* paths, not a dry run making the claim
+this track exists to remove.

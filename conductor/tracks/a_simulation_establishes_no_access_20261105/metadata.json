@@ -5,5 +5,5 @@
   "created_at": "2026-11-05T00:00:00Z",
   "updated_at": "2026-11-05T00:00:00Z",
   "description": "A Bluetooth dry run reports SHELL or NETWORK access it never had, and a live vulnerability detection is mapped to shell_access, so a simulation and a check both read as compromises.",
-  "notes": "Scaffolded from finding F-10 in SCAN_REPORT_Dfs_20261105.md (rank 3 of 25). Severity high: every consumer that reads access_level without metadata['dry_run'] gets a compromise claim. The report's evidence named BlueBorne; the scope here covers all three wrappers, which make the identical claim at :208 and :279."
+  "notes": "Scaffolded from finding F-10 in SCAN_REPORT_Dfs_20261105.md (rank 3 of 25). Severity high: every consumer that reads access_level without metadata['dry_run'] gets a compromise claim. The report's evidence named BlueBorne; the scope here covers all three wrappers, which make the identical claim at :208 and :279. Landed 2026-11-05: the three wrappers, the CLI message, the artifact's `vulnerable` metadata and the trail row are pinned by tests; the plan's Phase 2 sweep also fixed the zero-click dry run, which reported `access_level=\"shell\"`. Only the manual-verification checkpoint remains unticked."
 }

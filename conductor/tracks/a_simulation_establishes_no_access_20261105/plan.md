@@ -5,50 +5,86 @@
 
 ## Phase 1: Red tests — the claim on both branches
 
-- [ ] Task: In `tests/unit/test_bluetooth_exploit_registry_paths.py`, extend
+- [x] Task: In `tests/unit/test_bluetooth_exploit_registry_paths.py`, extend
   `test_registered_wrappers_support_safe_dry_run` to assert `access_level is
   AccessLevel.NONE`, `shell_access is False` and `root_access is False` for all three
-  CVEs. It must fail for BlueBorne with `SHELL` and for KNOB/Blurtooth with `NETWORK`.
-- [ ] Task: Rewrite `test_blueborne_wrapper_maps_vulnerability_result` to assert
+  CVEs. It failed for BlueBorne with `SHELL` and for KNOB/Blurtooth with `NETWORK`
+  before the fix.
+- [x] Task: Rewrite `test_blueborne_wrapper_maps_vulnerability_result` to assert
   `access_level is AccessLevel.NONE`, `shell_access is False` and `success is False` for
   a `vulnerable=True` implementation, keeping `metadata["vulnerable"] is True` and the
-  evidence assertion. It must fail on `shell_access is True` today. State in the
-  docstring why the assertion moved: a detection is a finding, not a shell.
-- [ ] Task: Add the not-vulnerable case, asserting `metadata["vulnerable"] is False`, so
-  "found it" and "did not find it" stay distinguishable once `success` is false for both.
+  evidence assertion. It failed on `shell_access is True` before the fix. The docstring
+  now states why the assertion moved: a detection is a finding, not a shell.
+- [x] Task: Add the not-vulnerable case, asserting `metadata["vulnerable"] is False`, so
+  "found it" and "did not find it" stay distinguishable now that `success` is false for
+  both (`test_blueborne_wrapper_reports_a_target_that_was_not_vulnerable`).
 
 ## Phase 2: Report no access
 
-- [ ] Task: Set `access_level=AccessLevel.NONE`, `shell_access=False` and
-  `root_access=False` in the dry-run branch of `BlueBorneExploit` (`:130-141`), `KNOBExploit`
-  (`:204-212`) and `BlurtoothExploitWrapper` (`:275-283`), following the comment and shape
-  already in `dfs/modules/exploitation/usb/lock_bypass.py:127-138`.
-- [ ] Task: Change the live branches (`:153-155`, `:224-225`, `:295-296`) to
-  `success=False` and `access_level=AccessLevel.NONE`, keeping `metadata["vulnerable"]`
-  as the finding.
-- [ ] Task: Sweep the rest of `dfs/modules/exploitation/` for the same mapping — a
+- [x] Task: Set `access_level=AccessLevel.NONE`, `shell_access=False` and
+  `root_access=False` in the dry-run branch of `BlueBorneExploit`, `KNOBExploit` and
+  `BlurtoothExploitWrapper` in
+  `dfs/modules/exploitation/bluetooth/exploits/__init__.py`, following the comment and
+  shape already in `dfs/modules/exploitation/usb/lock_bypass.py:127-138`. The wrappers
+  set `access_level` only; `ExploitResult` derives `shell_access` and `root_access` from
+  it, so the three fields agree by construction.
+- [x] Task: Change the live branches to `success=False` and
+  `access_level=AccessLevel.NONE`, keeping `metadata["vulnerable"]` as the finding.
+- [x] Task: Sweep the rest of `dfs/modules/exploitation/` for the same mapping — a
   detection assigned to an `access_level` — and either fix it here or record it in the
   plan as belonging to another vector.
+  - `wifi/wps.py:289-300` already reports `NONE` when `dry_run` is set or the attack
+    failed; no change.
+  - `usb/lock_bypass.py:127-138` already reports `NONE` from a dry run; no change.
+  - `adb_tcp/connector.py:114-115` derives `SHELL`/`NETWORK` from whether a connection
+    and a shell were actually obtained, not from a vulnerability check; no change.
+  - **Fixed here:** `zeroclick/exploits/cve_2025_48593.py:338` returned
+    `access_level="shell"` from `_dry_run_exploit`, and the outer `ExploitResult`
+    copied it (`:230`), so the zero-click dry run reported shell access while
+    `success` was false. It now returns `"none"` and keeps the intent in its message.
+    `tests/modules/exploitation/test_zeroclick_exploit.py` pins both the stage and the
+    outer result.
 
 ## Phase 3: The CLI says what happened
 
-- [ ] Task: Read `dfs_headless_cli/exploit/bluetooth.py` for how it renders `success`,
+- [x] Task: Read `dfs_headless_cli/exploit/bluetooth.py` for how it renders `success`,
   `access_level` and a dry run, and make a vulnerable-but-no-access result print that
-  sentence instead of a bare failure. Name the branch and line in this plan when it changes.
-- [ ] Task: Confirm the case record for the run keeps `vulnerable` in its metadata, and
+  sentence instead of a bare failure. **Changed branch:** `bluetooth_exploit`, the
+  `elif result.metadata.get("vulnerable")` arm between the success message and the
+  `Exploit failed` line (`:182-187`), which prints
+  `<target> is vulnerable to <CVE> — no access was obtained.` It runs before the
+  failure arm, so a detection can never render as `Exploit failed: None`.
+- [x] Task: Confirm the case record for the run keeps `vulnerable` in its metadata, and
   that a refusal or a detection still reaches the authorisation trail as the landed
   `exploit_effects_must_reach_the_case_record` track requires.
+  - `tests/unit/test_exploit_outputs_reach_the_case.py::
+    test_a_bluetooth_detection_reaches_the_manifest_and_the_trail` registers the
+    artifact with `metadata={"success": False, "vulnerable": True}` and asserts one
+    `exploit.operation` row with `success is False` and `dry_run is False`.
+  - `::test_the_click_message_names_a_detection_as_no_access` pins R3 on the message.
+  - Exercised by hand: a live-detection run through `bluetooth_exploit` printed the
+    vulnerable sentence, wrote `success=false`, `access_level="none"`,
+    `metadata.vulnerable=true`, and appended a trail row
+    `{"operation": "exploit:CVE-2017-0781", "success": false, "dry_run": false}`.
 
 ## Phase 4: Verify
 
-- [ ] Task: Run `./.venv/Scripts/python.exe -m pytest
+- [x] Task: Run `./.venv/Scripts/python.exe -m pytest
   tests/unit/test_bluetooth_exploit_registry_paths.py
   tests/modules/exploitation/test_bluetooth.py tests/unit/test_exploit_cli_wrappers.py
-  tests/unit/test_tui_callback_action_matrix.py -q`.
-- [ ] Task: Exercise the user-facing path: run the Bluetooth check against a lab target
+  tests/unit/test_tui_callback_action_matrix.py -q` — 126 passed, plus
+  `tests/modules/exploitation/test_zeroclick_exploit.py` and
+  `tests/unit/test_exploit_outputs_reach_the_case.py` for the sweep and the case
+  record.
+- [x] Task: Exercise the user-facing path: run the Bluetooth check against a lab target
   or a stub, once with `--dry-run` and once live, and read `access_level`, `success` and
-  the message out of the JSON the CLI writes.
-- [ ] Task: Run `ruff check`, `ruff format --check` and `ty check`.
+  the message out of the JSON the CLI writes. Dry run (`dfs exploit --lab-mode
+  --dry-run --case-dir …`): `success=true`, `access_level="none"`,
+  `shell_access=false`, `root_access=false`, `metadata.dry_run=true`. Live detection
+  through a stubbed implementation: `success=false`, `access_level="none"`,
+  `metadata.vulnerable=true`, message "… is vulnerable to CVE-2017-0781 — no access was
+  obtained."
+- [x] Task: Run `ruff check`, `ruff format --check` and `ty check` — all exit 0.
 - [ ] Task: Conductor - User Manual Verification 'A simulation establishes no access'
   (Protocol in workflow.md)
 

@@ -30,6 +30,23 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A Bluetooth dry run and a vulnerability detection no longer report access.**
+  Both branches of the three Bluetooth PoC wrappers claimed a compromise they
+  did not have: a dry run — lab mode, no device touched — returned
+  `success=True` with `access_level=SHELL` (BlueBorne) or `NETWORK` (KNOB,
+  Blurtooth), and a live check that found the target unpatched mapped that
+  finding onto `shell_access=True`. A simulation now reports
+  `access_level=NONE` with `shell_access` and `root_access` false while keeping
+  `success=True` and `metadata["dry_run"]`, and a detection reports
+  `success=False` with the finding in `metadata["vulnerable"]` — the same rule
+  USB lock bypass and WPS already followed. Because `success` is false for both
+  live outcomes, `exploit bluetooth exploit` now prints "<target> is vulnerable
+  to <CVE> — no access was obtained" instead of `Exploit failed: None`, and the
+  registered case artifact and the authorization trail keep `vulnerable` and
+  `success=False` so a bundle still says what the run observed. The sweep for
+  the same mapping found the zero-click dry run reporting `access_level="shell"`
+  on the outer `ExploitResult`; it now reports `none`, with the intent kept in
+  its message.
 - **The desktop shell no longer freezes while a window closes or a case
   exports.** Three paths did unbounded work on the GUI thread. Closing a module
   window called `WorkerScheduler.shutdown()` inside `closeEvent`, which waits up
