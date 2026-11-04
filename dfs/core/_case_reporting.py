@@ -7,7 +7,7 @@ import pathlib
 import sqlite3
 import zipfile
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from dfs import branding
@@ -22,7 +22,7 @@ from dfs.core._case_jobs import _job_resumable_status, _job_summary_payload
 from dfs.core._case_models import CaseArtifact
 from dfs.core._case_runtime import _runtime_session_summary_payload
 from dfs.core._case_store import CaseStore, verify_event_chain
-from dfs.core.exceptions import ReportingError
+from dfs.core.exceptions import ExportCancelled, ReportingError
 from dfs.core.hashing import sha256_file
 from dfs.modules.reporting.certification import build_certification_payload
 from dfs.modules.reporting.chain_of_custody import (
@@ -685,7 +685,18 @@ def export_case_bundle(
     exclude_categories: list[str] | tuple[str, ...] | None = None,
     source_commands: list[str] | tuple[str, ...] | None = None,
     device_serials: list[str] | tuple[str, ...] | None = None,
+    progress: Callable[[int, int], None] | None = None,
+    cancelled: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
+    """Zip a case into *output_path*.
+
+    *progress* is called with ``(written, total)`` for the registered artifacts
+    selected for the bundle — the count comes from the manifest, not from how far
+    the loop got, so a progress line always names the real total.  *cancelled* is
+    polled between artifacts; when it returns true the export raises
+    :class:`~dfs.core.exceptions.ExportCancelled` and the caller is expected to
+    discard the partial archive.  Both default to the old blocking behaviour.
+    """
     manifest = load_case_manifest(case_dir)
     bundle_root = manifest.case_id
     selected_artifacts = _select_case_artifacts(
@@ -741,6 +752,8 @@ def export_case_bundle(
         event_records = CaseStore.read_events(case_dir) or []
     except (sqlite3.DatabaseError, OSError):
         event_records = []
+    if cancelled is not None and cancelled():
+        raise ExportCancelled("bundle export cancelled before it started")
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     written_arc_names: set[str] = set()
@@ -760,7 +773,15 @@ def export_case_bundle(
             )
 
         if include_registered_artifacts:
-            for artifact in selected_artifacts:
+            total_artifacts = len(selected_artifacts)
+            if progress is not None:
+                progress(0, total_artifacts)
+            for written, artifact in enumerate(selected_artifacts, start=1):
+                if cancelled is not None and cancelled():
+                    raise ExportCancelled(
+                        f"bundle export cancelled after {written - 1} of "
+                        f"{total_artifacts} artifacts"
+                    )
                 artifact_path = pathlib.Path(artifact.path)
                 if not artifact_path.is_absolute():
                     artifact_path = case_dir / artifact.path
@@ -778,6 +799,8 @@ def export_case_bundle(
                     included_paths=included_paths,
                 )
                 included_artifact_ids.append(artifact.artifact_id)
+                if progress is not None:
+                    progress(written, total_artifacts)
 
         export_payload = {
             "case_dir": str(case_dir),

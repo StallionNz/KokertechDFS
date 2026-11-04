@@ -38,7 +38,9 @@ Lifecycle in a ModuleWindow::
     5. The lane's QThread executes the callback
     6. Result arrives via ResultBridge → resultReady signal
     7. ModuleWindow._on_result() displays the result
-    8. On close, ModuleWindow calls scheduler.shutdown()
+    8. On close, ModuleWindow calls ``begin_close()`` then ``finish_lanes()``,
+       which pumps the event loop while it waits and can be cancelled between
+       actions; ``shutdown()`` is the same wait without the pump
 
 Usage::
 
@@ -61,6 +63,7 @@ from __future__ import annotations
 import logging
 import queue
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -75,6 +78,33 @@ _log = logging.getLogger(__name__)
 #: already paid for twice (``DiagnosticWorker`` and the adb-setup dialog).
 _SHUTDOWN_GRACE_MS = 2000
 _SHUTDOWN_ESCALATED_WAIT_MS = 8000
+
+#: How often a visible wait checks the lanes while it pumps the event loop.
+#: Small enough that the window keeps repainting, large enough that the wait
+#: itself is not a spin.
+_CLOSE_POLL_MS = 25
+
+#: Lanes that outlived the scheduler that owned them.  A lane stops only
+#: between actions, so a device call can outlast every wait; the lane is kept
+#: here — at process scope, not on the scheduler — because the scheduler belongs
+#: to a window that is about to be destroyed, and a per-window list outlives
+#: nothing.  Dropping the last reference would hand a running ``QThread`` to Qt,
+#: which aborts the interpreter.
+_RETAINED_LANES: list[WorkerLane] = []
+_RETAINED_LOCK = threading.Lock()
+
+
+def retain_lane(lane: WorkerLane) -> None:
+    """Keep *lane* alive past the object that scheduled its work."""
+    with _RETAINED_LOCK:
+        _RETAINED_LANES.append(lane)
+
+
+def retained_lanes() -> tuple[WorkerLane, ...]:
+    """Return the lanes retained at process scope."""
+    with _RETAINED_LOCK:
+        return tuple(_RETAINED_LANES)
+
 
 # ---------------------------------------------------------------------------
 # Signals — the only UI-thread communication channel
@@ -122,6 +152,9 @@ class WorkerLane(QThread):
         self._stop = threading.Event()
         # True when there is queued or executing work.
         self._has_work = threading.Event()
+        # The action whose callback is running right now, if any.  Read by the
+        # close path to name what it is waiting for.
+        self._current_action: str | None = None
 
     def enqueue(self, action_id: str, params: dict[str, Any]) -> threading.Event:
         """Add an action to this lane's queue.
@@ -149,6 +182,16 @@ class WorkerLane(QThread):
         """True if the lane has no queued or executing action."""
         return not self._has_work.is_set()
 
+    @property
+    def current_action(self) -> str | None:
+        """The action id being executed right now, or ``None`` between actions."""
+        return self._current_action
+
+    @property
+    def is_finishing(self) -> bool:
+        """True while an action callback is still executing on this lane."""
+        return self._current_action is not None
+
     def run(self) -> None:  # noqa: C901 — deliberate tight loop
         """Thread main loop — pull and execute actions until stopped."""
         while not self._stop.is_set():
@@ -157,10 +200,13 @@ class WorkerLane(QThread):
             except queue.Empty:
                 continue
 
+            self._current_action = action_id
             try:
                 result = self._callback(action_id, params)
             except Exception as exc:
                 result = {"ok": False, "error": str(exc)}
+            finally:
+                self._current_action = None
 
             self._on_result(action_id, result)
             done_event.set()
@@ -270,36 +316,122 @@ class WorkerScheduler:
 
     @property
     def retained_lanes(self) -> tuple[WorkerLane, ...]:
-        """Lanes that outlived shutdown and are deliberately kept alive."""
+        """Lanes that outlived this scheduler's shutdown and are kept alive."""
         return tuple(self._retained_lanes)
 
-    def shutdown(self) -> None:
-        """Stop all lanes gracefully and prevent future work.
+    @property
+    def lanes(self) -> tuple[WorkerLane, ...]:
+        """Every lane this scheduler created, busy or idle."""
+        with self._lock:
+            return tuple(self._lanes.values())
 
-        ``WorkerLane.stop()`` finishes the action that is already running, so a
-        slow device call can outlast the wait.  If it does, the lane is
-        retained rather than dropped: Qt aborts the whole interpreter when a
-        running ``QThread`` is destroyed, and this repository has already paid
-        for that failure twice.
+    def begin_close(self) -> tuple[WorkerLane, ...]:
+        """Refuse future work and return every lane, without stopping any.
+
+        The close path needs the lanes *before* it decides what to wait for:
+        which action is running (to name it on screen) and whether anything is
+        queued behind it.  ``stop()`` is the caller's next move — immediately for
+        quit, after the grace period for a window close.
+
+        Returns an empty tuple when the scheduler was already closed, so a second
+        ``close()`` on a window that kept itself open does not wait twice.
         """
         with self._lock:
             if self._shutdown_started:
-                return
+                return ()
             self._shutdown_started = True
             lanes = tuple(self._lanes.values())
             self._busy_lanes.clear()
-        for lane in lanes:
+        return lanes
+
+    def stop_lanes(self, lanes: tuple[WorkerLane, ...] | None = None) -> None:
+        """Ask *lanes* (default: all known) to stop after their current action.
+
+        This is the action-boundary cancel: the device call already in flight
+        returns, and nothing queued behind it starts.
+        """
+        with self._lock:
+            targets = tuple(self._lanes.values()) if lanes is None else lanes
+        for lane in targets:
             lane.stop()
-        for lane in lanes:
-            if lane.wait(_SHUTDOWN_GRACE_MS):
-                continue
-            if lane.wait(_SHUTDOWN_ESCALATED_WAIT_MS):
-                continue
+
+    def has_pending_work(self, lanes: tuple[WorkerLane, ...] | None = None) -> bool:
+        """True if any lane is executing an action or has one queued."""
+        with self._lock:
+            targets = tuple(self._lanes.values()) if lanes is None else lanes
+        return any(lane.is_finishing or not lane.is_idle for lane in targets)
+
+    def finish_lanes(
+        self,
+        lanes: tuple[WorkerLane, ...],
+        *,
+        pump: Callable[[], None] | None = None,
+        on_grace_expired: Callable[[tuple[WorkerLane, ...]], None] | None = None,
+    ) -> tuple[WorkerLane, ...]:
+        """Wait for *lanes* to stop while keeping the event loop alive.
+
+        Phase 1 lets the running action finish.  Phase 2 stops the lanes at the
+        next action boundary and waits the escalated interval.  *pump* is called
+        between polls — the GUI passes a function that drains results and runs
+        ``processEvents``, so the window keeps painting, the timers keep firing
+        and a Cancel button is reachable while the wait is in progress.
+
+        Returns the lanes that are still running; the caller decides what to do
+        with them (retain at process scope, keep the window open, or both).
+        """
+        pending = self._wait_with_pump(lanes, _SHUTDOWN_GRACE_MS, pump)
+        if pending:
+            self.stop_lanes(pending)
+            if on_grace_expired is not None:
+                on_grace_expired(pending)
+            pending = self._wait_with_pump(pending, _SHUTDOWN_ESCALATED_WAIT_MS, pump)
+        return pending
+
+    def _wait_with_pump(
+        self,
+        lanes: tuple[WorkerLane, ...],
+        timeout_ms: int,
+        pump: Callable[[], None] | None,
+    ) -> tuple[WorkerLane, ...]:
+        """Join *lanes* in ``_CLOSE_POLL_MS`` slices, pumping between them."""
+        pending = [lane for lane in lanes if lane.isRunning()]
+        deadline = time.monotonic() + (timeout_ms / 1000)
+        while pending:
+            if pump is not None:
+                try:
+                    pump()
+                except Exception:  # noqa: BLE001 — a broken pump must not hang the close
+                    _log.exception("close-path pump raised; continuing the wait")
+            pending = [lane for lane in pending if not lane.wait(_CLOSE_POLL_MS)]
+            if pending and time.monotonic() >= deadline:
+                break
+        return tuple(pending)
+
+    def shutdown(self, *, pump: Callable[[], None] | None = None) -> tuple[WorkerLane, ...]:
+        """Stop all lanes gracefully and prevent future work.
+
+        ``WorkerLane.stop()`` finishes the action that is already running, so a
+        slow device call can outlast the wait.  If it does, the lane is retained
+        rather than dropped: Qt aborts the whole interpreter when a running
+        ``QThread`` is destroyed, and this repository has already paid for that
+        failure twice.  *pump* keeps the GUI painting while this waits; without
+        it the wait is the same blocking one quit has always had.
+
+        Returns the lanes that were retained, so a caller can report them.
+        """
+        lanes = self.begin_close()
+        if not lanes:
+            return ()
+        self.stop_lanes(lanes)
+        retained = self.finish_lanes(lanes, pump=pump)
+        for lane in retained:
             self._retained_lanes.append(lane)
+            retain_lane(lane)
             _log.warning(
                 "worker lane %s is still running after shutdown; retaining the thread",
                 lane.target_key,
             )
+        return retained
 
     def _get_or_create_lane(self, key: str) -> WorkerLane:
         with self._lock:

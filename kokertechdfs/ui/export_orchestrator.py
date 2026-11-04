@@ -17,15 +17,69 @@ Usage::
 
 from __future__ import annotations
 
+import threading
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtWidgets import QWidget
 
 from kokertechdfs.theme.tokens import COLORS
 
 if TYPE_CHECKING:
     from kokertechdfs.ui.result_view import ResultView
+
+
+class _BundleExportWorker(QThread):
+    """One bundle export, off the GUI thread.
+
+    ``export_case_bundle`` hashes every registered artifact and deflates the
+    archive; run in the button's slot it stopped the event loop for as long as
+    the case is large.  The worker reports the engine's own ``(written, total)``
+    counts and can be cancelled between artifacts.
+    """
+
+    progress = Signal(int, int)
+    succeeded = Signal(dict)
+    cancelled = Signal()
+    failed = Signal(str)
+
+    def __init__(
+        self,
+        case_dir: str,
+        filters: dict[str, Any],
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._case_dir = case_dir
+        self._filters = filters
+        self._cancel = threading.Event()
+
+    def cancel(self) -> None:
+        """Ask the engine to stop at the next artifact boundary."""
+        self._cancel.set()
+
+    def run(self) -> None:
+        from dfs.core.exceptions import ExportCancelled
+        from kokertechdfs.exports import export_case_bundle
+
+        try:
+            outcome = export_case_bundle(
+                self._case_dir,
+                categories=self._filters.get("categories"),
+                device_serials=self._filters.get("device_serials"),
+                source_commands=self._filters.get("source_commands"),
+                include_registered_artifacts=self._filters.get(
+                    "include_registered_artifacts", False
+                ),
+                progress=self.progress.emit,
+                cancelled=self._cancel.is_set,
+            )
+        except ExportCancelled:
+            self.cancelled.emit()
+        except Exception as exc:  # noqa: BLE001 — reported to the operator, not raised
+            self.failed.emit(f"{type(exc).__name__}: {exc}")
+        else:
+            self.succeeded.emit(outcome)
 
 
 class ExportOrchestrator(QObject):
@@ -49,6 +103,9 @@ class ExportOrchestrator(QObject):
         self._case_id: str | None = None
         self._case_dir: str | None = None
         self._demo_mode: bool = False
+        #: The running bundle export, if any.  Held so the thread cannot be
+        #: collected while it runs and so a second click cancels it.
+        self._export_worker: _BundleExportWorker | None = None
 
     def set_case_context(self, case_id: str | None, case_dir: str | None) -> None:
         """Set the active case context for exports."""
@@ -142,6 +199,11 @@ class ExportOrchestrator(QObject):
         if not self._case_dir:
             self._banner("Bundle export requires an active case.", COLORS["warning"])
             return
+        if self.export_in_progress():
+            # The same button is the cancel while an export runs: a second
+            # dialog would race two writers on one output path.
+            self.cancel_export()
+            return
         try:
             from kokertechdfs.ui.export_dialog import BundleExportDialog
 
@@ -166,22 +228,75 @@ class ExportOrchestrator(QObject):
                     f"({filters_error})",
                 )
 
-            from kokertechdfs.exports import export_case_bundle
-
-            outcome = export_case_bundle(
-                self._case_dir,
-                categories=filters.get("categories"),
-                device_serials=filters.get("device_serials"),
-                source_commands=filters.get("source_commands"),
-                include_registered_artifacts=filters.get("include_registered_artifacts", False),
-            )
-            output = outcome.get("output", "")
-            message = f"Bundle exported: {output}"
-            self._banner(message, COLORS["success"])
-            self._remember_export(output)
-            self._open_exported_file(output)
+            self._start_bundle_export(filters)
         except Exception as exc:
             self._banner(f"Bundle export failed: {exc}", COLORS["error"])
+
+    def _start_bundle_export(self, filters: dict[str, Any]) -> None:
+        """Run the export on a worker lane, with progress and a cancel."""
+        assert self._case_dir is not None
+        worker = _BundleExportWorker(self._case_dir, filters, parent=self)
+        worker.progress.connect(self._on_export_progress)
+        worker.succeeded.connect(self._on_export_succeeded)
+        worker.cancelled.connect(self._on_export_cancelled)
+        worker.failed.connect(self._on_export_failed)
+        worker.finished.connect(self._on_export_worker_finished)
+        self._export_worker = worker
+        self._set_cancel_mode(True)
+        self._banner("Exporting…", COLORS["warning"])
+        self._log("info", f"Exporting case bundle from {self._case_dir}")
+        worker.start()
+
+    # -- Worker callbacks ----------------------------------------------------
+
+    def export_in_progress(self) -> bool:
+        """True while a bundle export is running."""
+        worker = self._export_worker
+        return worker is not None and worker.isRunning()
+
+    def cancel_export(self) -> bool:
+        """Cancel the running export; returns False when there is none."""
+        worker = self._export_worker
+        if worker is None or not worker.isRunning():
+            return False
+        worker.cancel()
+        self._banner("Cancelling the bundle export…", COLORS["warning"])
+        self._log("warning", "Bundle export cancelled by the operator; no bundle is published.")
+        return True
+
+    def wait_for_export(self, timeout_ms: int = 5000) -> bool:
+        """Join the export thread before the owning window is destroyed."""
+        worker = self._export_worker
+        if worker is None:
+            return True
+        return worker.wait(timeout_ms)
+
+    def _set_cancel_mode(self, active: bool) -> None:
+        if self._result_view is not None:
+            self._result_view.set_bundle_cancel_mode(active)
+
+    def _on_export_progress(self, written: int, total: int) -> None:
+        self._banner(f"Exporting… ({written} of {total} artifacts)", COLORS["warning"])
+
+    def _on_export_succeeded(self, outcome: dict[str, Any]) -> None:
+        output = outcome.get("output", "")
+        self._banner(f"Bundle exported: {output}", COLORS["success"])
+        self._remember_export(output)
+        self._open_exported_file(output)
+
+    def _on_export_cancelled(self) -> None:
+        self._banner("Bundle export cancelled — no bundle was published.", COLORS["warning"])
+        self._log("warning", "Bundle export cancelled; the partial archive was discarded.")
+
+    def _on_export_failed(self, message: str) -> None:
+        self._banner(f"Bundle export failed: {message}", COLORS["error"])
+
+    def _on_export_worker_finished(self) -> None:
+        self._set_cancel_mode(False)
+        worker = self._export_worker
+        self._export_worker = None
+        if worker is not None:
+            worker.deleteLater()
 
     # -- Helpers -------------------------------------------------------------
 

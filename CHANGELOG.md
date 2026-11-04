@@ -12,6 +12,29 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **The desktop shell no longer freezes while a window closes or a case
+  exports.** Three paths did unbounded work on the GUI thread. Closing a module
+  window called `WorkerScheduler.shutdown()` inside `closeEvent`, which waits up
+  to 2 s plus 8 s per lane before retaining it — and quit and the case switch
+  closed the windows in a loop, so N windows with in-flight device calls froze
+  the whole application, serially, with nothing on screen. The wait is unchanged
+  but is now pumped: the banner and the window name the action and the target
+  (`Finishing device.shell on <serial>…`), the event loop keeps painting and
+  delivering results, and a **Cancel queued actions** button stops the lane at
+  the action boundary — the running device call returns, the actions queued
+  behind it never start. A lane that outlives the escalated wait now keeps the
+  window open (a window destroyed under a live `QThread` aborts the interpreter)
+  and the window closes itself when the action returns; retention moved to
+  process scope, because the old per-window list died with the window whose
+  thread it was protecting. **Export Bundle** runs on a worker lane and reports
+  `Exporting… (n of m artifacts)` from the manifest's own count, the same button
+  becomes **Cancel export** while it runs, and the archive is built at
+  `<output>.partial` and renamed only on success — a cancel or a failure
+  publishes nothing instead of leaving a truncated ZIP where a complete bundle
+  is expected. A triage stage that outlives its five-second wait is detached from
+  the closing dialog, retained at module scope and named in the log, instead of
+  being destroyed with its `QThread` alive (`worker.wait()`'s return value was
+  discarded).
 - **A mistyped `--case-dir` no longer turns a completed exploit run into a
   traceback.** `--case-dir` only checks that the path exists, so a typo pointed
   registration at a directory with no manifest and the whole command aborted

@@ -19,6 +19,7 @@ consolidated triage manifest directly to the active case.
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -44,6 +45,37 @@ from PySide6.QtWidgets import (
 from dfs.core.path_safety import safe_record_name
 from kokertechdfs.theme.tokens import COLORS, FONT_FAMILY_MONO, FONT_SIZE_SM
 from kokertechdfs.ui.fade_in_dialog import FadeInDialogMixin
+
+#: How long the Close path waits for a stage to return before parking the
+#: worker.  ``QThread.wait`` is the only way to know a stage has stopped
+#: touching the device; a stage that outlives this is kept, not dropped.
+_WORKER_WAIT_MS = 5000
+
+#: Stages that outlived the wait.  The dialog is about to be destroyed, so the
+#: worker cannot stay parented to it: a running ``QThread`` destroyed with its
+#: parent aborts the interpreter, which is the failure ``workers.py`` was
+#: written to prevent for module lanes.
+_RETAINED_TRIAGE_WORKERS: list[_TriageWorker] = []
+_RETAINED_LOCK = threading.Lock()
+
+
+def retained_triage_workers() -> tuple[_TriageWorker, ...]:
+    """Return the triage workers still finishing after their dialog closed."""
+    with _RETAINED_LOCK:
+        return tuple(_RETAINED_TRIAGE_WORKERS)
+
+
+def _release_triage_worker(worker: _TriageWorker) -> None:
+    """Drop a retained worker once its stage has returned.
+
+    Nothing is scheduled for deletion here: ``finished`` is emitted from the
+    worker's own thread, and freeing a Qt object there is the access violation
+    ``tests/gui/conftest.py`` exists to avoid.  A stopped ``QThread`` can be
+    collected from anywhere, so dropping the reference is enough.
+    """
+    with _RETAINED_LOCK:
+        if worker in _RETAINED_TRIAGE_WORKERS:
+            _RETAINED_TRIAGE_WORKERS.remove(worker)
 
 
 @dataclass(frozen=True)
@@ -125,6 +157,14 @@ class _TriageWorker(QThread):
         self._case_id = case_id
         self._case_dir = case_dir
         self._is_cancelled = False
+        #: The stage whose action is running, so a dialog that gives up waiting
+        #: can name the work it is leaving behind.
+        self._current_stage_label: str | None = None
+
+    @property
+    def current_stage_label(self) -> str | None:
+        """Label of the stage executing right now, or ``None`` between stages."""
+        return self._current_stage_label
 
     def cancel(self) -> None:
         self._is_cancelled = True
@@ -145,6 +185,7 @@ class _TriageWorker(QThread):
                 break
 
             self.progressChanged.emit(idx - 1, total)
+            self._current_stage_label = stage.label
             self.stageStarted.emit(stage.id, stage.label)
             self.logEmitted.emit("info", f"Executing [{stage.action_id}] for {self._serial}...")
 
@@ -175,6 +216,7 @@ class _TriageWorker(QThread):
                 "result": result,
             }
             self.stageCompleted.emit(stage.id, ok, result)
+            self._current_stage_label = None
             self.progressChanged.emit(idx, total)
 
         consolidated["cancelled"] = self._is_cancelled
@@ -475,12 +517,33 @@ class TriageWizardDialog(FadeInDialogMixin, QDialog):
             self._append_log("INFO", f"Exported triage report to {save_path}")
 
     def _stop_worker(self) -> None:
-        """Cancel a running pipeline and wait for it to stop touching the device."""
+        """Cancel a running pipeline and wait for it to stop touching the device.
+
+        ``worker.wait()`` returning ``False`` used to be discarded: the dialog was
+        then destroyed with the worker parented to it, and Qt aborted the whole
+        interpreter ("QThread: Destroyed while thread is still running").  A stage
+        that outlives the wait is detached from the dying dialog, retained at
+        module scope, and reported — the run is still live, and saying so is the
+        difference between a cancelled triage and a silently abandoned one.
+        """
         self._cancelled = True
         worker = self._worker
-        if worker is not None and worker.isRunning():
-            worker.cancel()
-            worker.wait(5000)
+        if worker is None or not worker.isRunning():
+            return
+        worker.cancel()
+        if worker.wait(_WORKER_WAIT_MS):
+            return
+        worker.setParent(None)
+        with _RETAINED_LOCK:
+            _RETAINED_TRIAGE_WORKERS.append(worker)
+        worker.finished.connect(lambda w=worker: _release_triage_worker(w))
+        stage = worker.current_stage_label or "A triage stage"
+        self._append_log(
+            "WARNING",
+            f"{stage} was still running after {_WORKER_WAIT_MS / 1000:g}s; it is finishing "
+            "in the background and the wizard will not wait for it. "
+            "No summary is written for a cancelled run.",
+        )
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 — Qt naming
         # The title-bar X used to bypass the Close button entirely, leaving the

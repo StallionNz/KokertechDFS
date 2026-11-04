@@ -1094,9 +1094,7 @@ class MainWindow(QMainWindow):
             )
             if ret != QMessageBox.StandardButton.Discard:
                 return
-            for window in tuple(self._module_windows):
-                window.close()
-            self._module_windows.clear()
+            self._close_module_windows()
 
         self.set_active_case(selected)
 
@@ -1278,9 +1276,7 @@ class MainWindow(QMainWindow):
             self._active_case = None
         # REUSE intentionally keeps the existing active case unchanged.
 
-        for window in tuple(self._module_windows):
-            window.close()
-        self._module_windows.clear()
+        self._close_module_windows()
 
         self._project_preset = preset
         self._catalog = filter_catalog(self._full_catalog, preset)
@@ -1472,6 +1468,38 @@ class MainWindow(QMainWindow):
         if window in self._module_windows:
             self._module_windows.remove(window)
 
+    def _pump_events(self) -> None:
+        """Run the loop once so a visible wait keeps painting."""
+        from PySide6.QtWidgets import QApplication
+
+        app = QApplication.instance()
+        if app is not None:
+            app.processEvents()
+
+    def _close_module_windows(self) -> None:
+        """Close every popup through the visible finishing path.
+
+        Quit and the case/project switch used to call ``close()`` in a loop and
+        then drop the list; each close blocked the GUI thread for the full
+        shutdown schedule, serially, with nothing on screen.  The popup now pumps
+        its own wait, and the status bar names what is being waited for.  A popup
+        whose lane outlives the wait keeps itself open and closes when the action
+        returns, so nothing is dropped from the list while its thread runs.
+        """
+        closing = tuple(self._module_windows)
+        for window in closing:
+            summary = window.finishing_summary()
+            if summary:
+                self._status_bar.set_message(f"Finishing {summary}…", duration_ms=0)
+            window.close()
+            if not window.is_finishing:
+                # The window is closed; the deferred delete still fires, and
+                # ``_forget_module_window`` is idempotent.  A window that kept
+                # itself open stays listed so quit can wait for its action.
+                self._forget_module_window(window)
+        if closing and not any(window.is_finishing for window in self._module_windows):
+            self._status_bar.set_message("Ready", duration_ms=1500)
+
     # -- Public API for T5+ (module popups) --------------------------------
 
     def get_catalog(self) -> dict[str, Any]:
@@ -1493,11 +1521,9 @@ class MainWindow(QMainWindow):
         self._shutdown_started = True
         self._record_verifier.stop()
         self._quick_poll_timer.stop()
-        self._quick_scheduler.shutdown()
+        self._quick_scheduler.shutdown(pump=self._pump_events)
         self._device_panel.stop()
-        for popup in tuple(self._module_windows):
-            popup.close()
-        self._module_windows.clear()
+        self._close_module_windows()
         if hasattr(self, "_job_monitor_dock"):
             self._job_monitor_dock.monitor._timer.stop()
         header_rain = getattr(self._header, "_rain", None)

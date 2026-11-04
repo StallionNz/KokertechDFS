@@ -88,6 +88,19 @@ class ReportingError(DfsError):
         super().__init__(message, error_code="DF-7003")
 
 
+class ExportCancelled(DfsError):
+    """A bundle export stopped because the operator cancelled it.
+
+    Distinct from :class:`ReportingError`: the bundle was not refused by the
+    record, it was abandoned, and the caller must delete the partial archive it
+    was filling rather than report a failed export of a case that has nothing
+    wrong with it.
+    """
+
+    def __init__(self, message: str = "bundle export cancelled") -> None:
+        super().__init__(message, error_code="DF-7004")
+
+
 class CustodyTamperError(DfsError):
     """Chain-of-custody forensic tampering/integrity validation errors."""
 

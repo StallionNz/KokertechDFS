@@ -57,6 +57,7 @@ from typing import Any
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -133,6 +134,15 @@ class ModuleWindow(FadeInDialogMixin, QDialog):
         self._poll_timer.setInterval(25)
         self._poll_timer.timeout.connect(self._poll_scheduler)
         self._poll_timer.start()
+        #: True while ``closeEvent`` is waiting for an in-flight action.  A
+        #: second close arriving during the wait must not start another one.
+        self._finishing = False
+        self._closing_lanes: tuple[Any, ...] = ()
+        #: A lane that outlives the shutdown schedule keeps the window open; this
+        #: timer closes it once the action has actually returned.
+        self._await_lanes_timer = QTimer(self)
+        self._await_lanes_timer.setInterval(250)
+        self._await_lanes_timer.timeout.connect(self._close_when_lanes_are_idle)
 
         # Export orchestration is delegated to keep ModuleWindow focused.
         self._export_orch = ExportOrchestrator(module, result_view=None, parent=self)
@@ -282,6 +292,27 @@ class ModuleWindow(FadeInDialogMixin, QDialog):
         )
         controls.addWidget(self._device_label)
         controls.addStretch()
+        # The close path names what it is waiting for instead of freezing, and
+        # this is the cancel it offers: stop at the action boundary, so the
+        # queued actions never start, rather than killing a device call mid-way.
+        self._finishing_label = QLabel("")
+        self._finishing_label.setObjectName("finishingLabel")
+        self._finishing_label.setWordWrap(True)
+        self._finishing_label.setStyleSheet(
+            f"color: {COLORS['warning']}; font-size: {FONT_SIZE_SM}px;"
+        )
+        self._finishing_label.setAccessibleName("Finishing action")
+        self._finishing_label.hide()
+        controls.addWidget(self._finishing_label)
+        self._cancel_button = QPushButton("Cancel queued actions")
+        self._cancel_button.setAccessibleName("Cancel queued actions")
+        self._cancel_button.setToolTip(
+            "Stop after the action that is running now; the actions queued behind it "
+            "will not start."
+        )
+        self._cancel_button.clicked.connect(self.cancel_finishing)
+        self._cancel_button.hide()
+        controls.addWidget(self._cancel_button)
         self._run_button = QPushButton("Run")
         self._run_button.setDefault(True)
         self._run_button.setMinimumWidth(100)
@@ -539,6 +570,10 @@ class ModuleWindow(FadeInDialogMixin, QDialog):
         self._scheduler.check_idle()
 
     def _on_busy_changed(self, busy: bool) -> None:
+        if self._finishing:
+            # The close path owns the controls while it waits; re-enabling Run
+            # here would offer an action the scheduler must refuse.
+            return
         if self._current_action is not None and not busy:
             self._set_run_enabled(True)
             self._run_button.setText("Run")
@@ -620,10 +655,173 @@ class ModuleWindow(FadeInDialogMixin, QDialog):
         self._running_action = None
         self.action_finished.emit(action_id, result)
 
+    # -- Close path -----------------------------------------------------------
+
+    @property
+    def is_finishing(self) -> bool:
+        """True while the window is waiting for an in-flight action to return."""
+        return self._finishing
+
+    def finishing_summary(self) -> str | None:
+        """Return ``"<action> on <serial>"`` for the running work, or ``None``.
+
+        The main window calls this before closing a popup so quit and the
+        case/project switch name the same thing the popup shows.
+        """
+        action = next(
+            (lane.current_action for lane in self._scheduler.lanes if lane.current_action),
+            None,
+        )
+        if action is None:
+            return None
+        return f"{action} on {self._device_serial or 'this target'}"
+
+    def _pump_during_close(self) -> None:
+        """Deliver results and run the loop once while the close path waits."""
+        self._scheduler.check_idle()
+        app = QApplication.instance()
+        if app is not None:
+            app.processEvents()
+
+    def _begin_finishing_ui(self, lanes: tuple[Any, ...]) -> None:
+        action = next((lane.current_action for lane in lanes if lane.current_action), None)
+        summary = f"{action} on {self._device_serial or 'this target'}"
+        self._finishing_label.setText(f"Finishing {summary}…")
+        self._finishing_label.show()
+        self._cancel_button.show()
+        self._set_run_enabled(False)
+        self._result_view.show_banner(f"Finishing {summary}…", COLORS["warning"])
+        self._result_view.append_log(
+            "info", f"Finishing {summary} before closing; queued actions are cancelled."
+        )
+
+    def _hide_finishing_ui(self) -> None:
+        self._finishing_label.hide()
+        self._cancel_button.hide()
+
+    def _hide_finishing_ui_keep_message(self) -> None:
+        """Drop the cancel offer: the wait is over, the thread is on its own."""
+        self._cancel_button.hide()
+
+    def cancel_finishing(self) -> None:
+        """Stop at the action boundary instead of waiting out the grace period.
+
+        The device call already in flight still returns — killing it would leave
+        the target in an unknown state — but every action queued behind it is
+        dropped instead of starting while the window is on its way out.
+        """
+        if not self._finishing:
+            return
+        self._scheduler.stop_lanes()
+        action = next(
+            (lane.current_action for lane in self._closing_lanes if lane.current_action), None
+        )
+        summary = f"{action} on {self._device_serial or 'this target'}" if action else None
+        message = (
+            f"Cancelling — {summary} will finish, queued actions will not start."
+            if summary
+            else "Cancelling — queued actions will not start."
+        )
+        self._finishing_label.setText(message)
+        self._result_view.show_banner(message, COLORS["warning"])
+        self._result_view.append_log("warning", message)
+
+    def _on_grace_expired(self, lanes: tuple[Any, ...]) -> None:
+        action = next((lane.current_action for lane in lanes if lane.current_action), None)
+        summary = f"{action} on {self._device_serial or 'this target'}" if action else None
+        message = (
+            f"Stopping {summary} after it returns…"
+            if summary
+            else "Stopping the running action after it returns…"
+        )
+        self._finishing_label.setText(message)
+        self._result_view.show_banner(message, COLORS["warning"])
+        self._result_view.append_log("warning", message)
+
+    def _close_when_lanes_are_idle(self) -> None:
+        """Close the window once the work that outlived the wait has stopped."""
+        self._scheduler.check_idle()
+        if self._scheduler.has_pending_work(self._closing_lanes):
+            return
+        if self._export_orch.export_in_progress():
+            return
+        self._await_lanes_timer.stop()
+        self.close()
+
     def closeEvent(self, event) -> None:  # noqa: N802 — Qt naming
+        """Close the window without freezing the loop or orphaning a thread.
+
+        ``WorkerLane.stop()`` ends a lane between actions, so an in-flight device
+        call can take seconds to return.  This used to be spent inside a blocking
+        ``scheduler.shutdown()``, which stopped the event loop for the whole 2 s +
+        8 s schedule with nothing on screen.  The wait is the same now, but it is
+        pumped: the banner names the action and the target, the window keeps
+        painting, and Cancel drops the queue behind the running action.
+
+        A lane that outlives the escalated wait keeps the window open — a window
+        destroyed under a live ``QThread`` aborts the interpreter — and the timer
+        closes it as soon as the action returns.
+        """
+        if self._finishing:
+            event.ignore()
+            return
+        # A bundle export owns a thread too: cancel it and join it here, or the
+        # window would be destroyed while the worker is still writing.
+        if self._export_orch.export_in_progress():
+            self._export_orch.cancel_export()
+        export_joined = self._export_orch.wait_for_export()
+
+        lanes = self._scheduler.begin_close()
+        if not lanes:
+            if export_joined:
+                super().closeEvent(event)
+            else:
+                self._hold_open_for_export()
+                event.ignore()
+            return
+        if not self._scheduler.has_pending_work(lanes):
+            self._poll_timer.stop()
+            self._scheduler.stop_lanes(lanes)
+            self._scheduler.finish_lanes(lanes)
+            if export_joined:
+                super().closeEvent(event)
+            else:
+                self._hold_open_for_export()
+                event.ignore()
+            return
+
+        self._finishing = True
+        self._closing_lanes = lanes
         self._poll_timer.stop()
-        self._scheduler.shutdown()
+        self._begin_finishing_ui(lanes)
+        try:
+            still_running = self._scheduler.finish_lanes(
+                lanes, pump=self._pump_during_close, on_grace_expired=self._on_grace_expired
+            )
+        finally:
+            self._finishing = False
+
+        if still_running or not self._export_orch.wait_for_export():
+            summary = self.finishing_summary() or "the running action"
+            message = f"Still finishing {summary}; the window will close when it returns."
+            self._finishing_label.setText(message)
+            self._result_view.show_banner(message, COLORS["warning"])
+            self._result_view.append_log("warning", message)
+            self._hide_finishing_ui_keep_message()
+            self._await_lanes_timer.start()
+            event.ignore()
+            return
+
+        self._hide_finishing_ui()
         super().closeEvent(event)
+
+    def _hold_open_for_export(self) -> None:
+        """Keep the window while an export that outlived the cancel finishes."""
+        message = "Still exporting the case bundle; the window will close when it stops."
+        self._finishing_label.setText(message)
+        self._finishing_label.show()
+        self._result_view.show_banner(message, COLORS["warning"])
+        self._await_lanes_timer.start()
 
     @property
     def action_list(self) -> QListWidget:

@@ -20,6 +20,20 @@ from kokertechdfs.ui.main_window import MainWindow
 pytestmark = pytest.mark.gui
 
 
+class _FakeModuleWindow:
+    """The little the main window needs from a popup: close it, name its work."""
+
+    def __init__(self) -> None:
+        self.closed: list[bool] = []
+        self.is_finishing = False
+
+    def close(self) -> None:
+        self.closed.append(True)
+
+    def finishing_summary(self) -> str | None:
+        return None
+
+
 class _FakeCaseBrowser:
     DialogCode = SimpleNamespace(Accepted=1)
 
@@ -62,8 +76,9 @@ def _capture_warning(monkeypatch, answer: QMessageBox.StandardButton) -> dict[st
 
 
 def test_case_switch_offers_no_save_button(window, monkeypatch) -> None:
-    closed: list[bool] = []
-    window._module_windows.append(SimpleNamespace(close=lambda: closed.append(True)))
+    popup = _FakeModuleWindow()
+    closed = popup.closed
+    window._module_windows.append(popup)
 
     seen = _capture_warning(monkeypatch, QMessageBox.StandardButton.Discard)
     window._open_case_browser()
@@ -75,8 +90,9 @@ def test_case_switch_offers_no_save_button(window, monkeypatch) -> None:
 
 
 def test_discard_closes_module_windows(window, monkeypatch) -> None:
-    closed: list[bool] = []
-    window._module_windows.append(SimpleNamespace(close=lambda: closed.append(True)))
+    popup = _FakeModuleWindow()
+    closed = popup.closed
+    window._module_windows.append(popup)
 
     _capture_warning(monkeypatch, QMessageBox.StandardButton.Discard)
     window._open_case_browser()
@@ -86,8 +102,9 @@ def test_discard_closes_module_windows(window, monkeypatch) -> None:
 
 
 def test_cancel_keeps_the_case_and_its_windows(window, monkeypatch) -> None:
-    closed: list[bool] = []
-    window._module_windows.append(SimpleNamespace(close=lambda: closed.append(True)))
+    popup = _FakeModuleWindow()
+    closed = popup.closed
+    window._module_windows.append(popup)
 
     _capture_warning(monkeypatch, QMessageBox.StandardButton.Cancel)
     window._open_case_browser()

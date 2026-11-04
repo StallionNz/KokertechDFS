@@ -40,6 +40,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -208,6 +209,8 @@ def export_case_bundle(
     source_commands: list[str] | tuple[str, ...] | None = None,
     device_serials: list[str] | tuple[str, ...] | None = None,
     include_registered_artifacts: bool = False,
+    progress: Callable[[int, int], None] | None = None,
+    cancelled: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:
     """Create a filtered ZIP bundle of case artifacts.
 
@@ -215,7 +218,13 @@ def export_case_bundle(
     output path when none is provided.  Returns the engine's outcome
     dict with an additional ``output`` key for the GUI.
 
-    Raises ``ValueError`` if the case directory is invalid.
+    The archive is built at ``<output>.partial`` and renamed only once the
+    engine returns: a cancel (or a failure) then publishes nothing, instead of
+    leaving a truncated ZIP where a complete bundle is expected.  ``progress``
+    and ``cancelled`` are forwarded to the engine.
+
+    Raises ``ValueError`` if the case directory is invalid, and
+    :class:`~dfs.core.exceptions.ExportCancelled` when ``cancelled`` returns true.
     """
     from pathlib import Path as _P
 
@@ -232,20 +241,28 @@ def export_case_bundle(
 
     from dfs.core._case_reporting import export_case_bundle as _engine_bundle
 
-    payload = _engine_bundle(
-        case_dir=case,
-        output_path=out,
-        include_registered_artifacts=include_registered_artifacts,
-        categories=categories,
-        exclude_categories=exclude_categories,
-        source_commands=source_commands,
-        device_serials=device_serials,
-    )
+    partial = out.with_name(f"{out.name}.partial")
+    try:
+        payload = _engine_bundle(
+            case_dir=case,
+            output_path=partial,
+            include_registered_artifacts=include_registered_artifacts,
+            categories=categories,
+            exclude_categories=exclude_categories,
+            source_commands=source_commands,
+            device_serials=device_serials,
+            progress=progress,
+            cancelled=cancelled,
+        )
+        os.replace(partial, out)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
     # The engine names the file it wrote `bundle_path`; this wrapper's callers read
     # `output`, and the missing key was read as an empty path — the GUI announced
     # "Bundle exported: " with the zip sitting in `<case>/exports`, and its Open
     # Report button stayed disabled because there was no path to remember.
-    return {**payload, "output": str(payload.get("bundle_path") or out)}
+    return {**payload, "output": str(out), "bundle_path": str(out)}
 
 
 def _default_template_root() -> Path:

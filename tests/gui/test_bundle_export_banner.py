@@ -9,6 +9,7 @@ written; only the surface that points at it was blank.
 from __future__ import annotations
 
 import pathlib
+import time
 
 import pytest
 
@@ -19,6 +20,18 @@ from kokertechdfs.ui.result_view import ResultView
 pytestmark = pytest.mark.gui
 
 BANNER_PREFIX = "Bundle exported: "
+
+
+def _pump_until(qapp, condition, timeout: float = 20.0) -> bool:
+    """Run the loop until *condition* holds: the export now runs off the GUI thread."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        qapp.processEvents()
+        if condition():
+            return True
+        time.sleep(0.005)
+    qapp.processEvents()
+    return condition()
 
 
 def _case(tmp_path: pathlib.Path) -> pathlib.Path:
@@ -66,6 +79,9 @@ def test_the_banner_names_the_written_bundle_and_arms_open_report(
     orchestrator.set_case_context("CASE-BUNDLE", str(case_dir))
 
     orchestrator.bundle_export()
+    assert _pump_until(qapp, lambda: view.banner.text().startswith(BANNER_PREFIX)), (
+        view.banner.text()
+    )
 
     banner = view.banner.text()
     assert banner.startswith(BANNER_PREFIX), banner

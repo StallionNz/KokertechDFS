@@ -629,6 +629,29 @@ class ResultView(QWidget):
         self._last_export_path = str(path) if path else None
         self._open_button.setEnabled(self._last_export_path is not None)
 
+    def set_bundle_cancel_mode(self, active: bool) -> None:
+        """Turn the bundle button into the cancel for a running export.
+
+        The export runs off the GUI thread, so the control that started it is the
+        one the operator reaches for when they want it stopped — and it is the
+        only affordance the export has while the dialog is gone.
+        """
+        if active:
+            self._bundle_button.setText("Cancel export")
+            self._bundle_button.setAccessibleName("Cancel export")
+            self._bundle_button.setToolTip(
+                "Stop the running bundle export. Nothing is published: the partial archive "
+                "is discarded."
+            )
+            self._bundle_button.setEnabled(True)
+            return
+        self._bundle_button.setText("Export Bundle")
+        self._bundle_button.setAccessibleName("Export case bundle")
+        self._bundle_button.setToolTip(
+            "Export a filtered bundle (ZIP) of case artifacts. Requires an active case."
+        )
+        self._bundle_button.setEnabled(self._case_active)
+
     def set_bundle_enabled(self, enabled: bool) -> None:
         """Enable or disable the Export Bundle button."""
         self._bundle_button.setEnabled(enabled)
