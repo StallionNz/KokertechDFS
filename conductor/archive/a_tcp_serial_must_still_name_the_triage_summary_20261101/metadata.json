@@ -1,9 +1,9 @@
 {
   "track_id": "a_tcp_serial_must_still_name_the_triage_summary_20261101",
   "type": "bugfix",
-  "status": "active",
+  "status": "completed",
   "created_at": "2026-11-01T00:00:00Z",
-  "updated_at": "2026-11-01T00:00:00Z",
+  "updated_at": "2026-11-05T00:00:00Z",
   "description": "An ADB-over-TCP serial is 'host:port' and ':' is illegal in a Windows filename, so the triage summary write raised and the run registered no evidence; the name is sanitized with safe_record_name and a failed save is an error state.",
   "notes": "Scaffolded from ENHANCE-8 in conductor/audits/ADVISORY_Dfs_20261031.md. safe_record_name moved to dfs/core/path_safety.py so the GUI does not import dfs_headless_cli.exploit._scope_case."
 }

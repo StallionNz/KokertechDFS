@@ -1,9 +1,9 @@
 {
   "track_id": "the_failure_count_must_not_be_the_display_cap_20261101",
   "type": "bugfix",
-  "status": "active",
+  "status": "completed",
   "created_at": "2026-11-01T00:00:00Z",
-  "updated_at": "2026-11-01T00:00:00Z",
+  "updated_at": "2026-11-05T00:00:00Z",
   "description": "collect_acquisition_failures stopped walking at 50 and summarize_acquisition published that slice length as the case's failure count, so a case with 80 unreadable sources reported 50; the walk is also breadth-first now so a deep branch cannot crowd out a top-level failure.",
   "notes": "Scaffolded from ENHANCE-1 in conductor/audits/ADVISORY_Dfs_20261031.md. Code and tests landed together; the plan's boxes name the tests. The other four shortlisted advisory items are not yet scaffolded."
 }

@@ -137,29 +137,6 @@ events.
 | F-5, F-6, F-14 | [Disclose every cap the analyses apply](./tracks/disclose_every_forensics_cap_20261031/) | bugfix | medium |
 | F-8, F-16 | [Narrow the event-chain claim, then anchor the record outside the case](./tracks/narrow_the_event_chain_claim_and_anchor_it_outside_20261031/) | refactor | medium |
 
-### 2026-10-31 advisory — 10 implemented, none archived
-
-The five shortlisted items from `conductor/audits/ADVISORY_Dfs_20261031.md` §2 and
-the next five of its Enhance list (ENHANCE-6 to ENHANCE-10), in the report's rank
-order. Each is a bugfix with its own track; the plans name the test that pins it.
-All ten plans are fully ticked as of 2026-11-05 — these plans carry no
-manual-verification checkpoint — and the directories have not been moved to
-`conductor/archive/`, so they are listed here rather than below. The advisory's
-remaining 79 findings are still advice in the report, not planned work.
-
-| Finding | Track | Type | Severity |
-|---|---|---|---|
-| ENHANCE-1 | [The failure count must not be the display cap](./tracks/the_failure_count_must_not_be_the_display_cap_20261101/) | bugfix | medium |
-| ENHANCE-2 | [Rapid Triage must dispatch actions that exist](./tracks/triage_must_dispatch_actions_that_exist_20261101/) | bugfix | medium |
-| ENHANCE-3 | [A requested signature must change the exit status](./tracks/a_requested_signature_must_change_the_exit_status_20261101/) | bugfix | medium |
-| ENHANCE-4 | [The PowerShell fallback must be tokens](./tracks/the_powershell_fallback_must_be_tokens_20261101/) | bugfix | medium |
-| ENHANCE-5 | [Feed sync must not lock every feed after the first](./tracks/feed_sync_must_not_lock_every_feed_after_the_first_20261101/) | bugfix | medium |
-| ENHANCE-6 | [One integrity verdict for both surfaces](./tracks/one_integrity_verdict_for_both_surfaces_20261101/) | bugfix | medium |
-| ENHANCE-7 | [A substituted seal path must not read as verified](./tracks/a_substituted_seal_path_must_not_read_as_verified_20261101/) | bugfix | medium |
-| ENHANCE-8 | [A TCP serial must still name the triage summary](./tracks/a_tcp_serial_must_still_name_the_triage_summary_20261101/) | bugfix | medium |
-| ENHANCE-9 | [A request line must not claim https](./tracks/a_request_line_must_not_claim_https_20261101/) | bugfix | medium |
-| ENHANCE-10 | [The runtime script must escape operator input](./tracks/the_runtime_script_must_escape_operator_input_20261101/) | bugfix | medium |
-
 ### 2026-11-05 scan — 2 not started, 1 awaiting manual verification
 
 These three are the top of `SCAN_REPORT_Dfs_20261105.md` §8.4, scaffolded on
@@ -192,6 +169,28 @@ report, not planned work.
 
 The spec, phase log, and `metadata.json` (including any limitation the track
 recorded) travel with the directory.
+
+### Archived 2026-11-05 (2026-10-31 advisory, ENHANCE-1 to ENHANCE-10)
+
+The five shortlisted items from `conductor/audits/ADVISORY_Dfs_20261031.md` §2 and
+the next five of its Enhance list, in the report's rank order. All ten plans are
+fully ticked and none carries a manual-verification checkpoint, so the set closed
+without a human gate; the directories moved here on 2026-11-05, the day the
+registry started deriving its counts from the plans. The advisory's remaining 79
+findings are still advice in the report, not planned work.
+
+| Finding | Track | Type | Phases | Verification record |
+|---|---|---|---|---|
+| ENHANCE-1 | [The failure count must not be the display cap](./archive/the_failure_count_must_not_be_the_display_cap_20261101/) | bugfix | 4 | `iter_acquisition_failures` walks breadth-first and `collect_acquisition_failures` is an `islice` of it, so `limit` bounds the slice and not the walk; `summarize_acquisition` reports `failed_total` and `(showing 50 of 80)`, and the report context appends `... and N more not listed` after the ten details it prints. Pinned by the 80-failure, under-the-cap and ordering cases in `tests/unit/test_acquisition.py` and the rendered case in `test_report_partial_acquisition.py` — red on a missing `failed_total` and on `failures[0]["source"] == "deep-59"` before the walk order changed. Seven test files exit 0; ruff, format and `ty` clean. |
+| ENHANCE-2 | [Rapid Triage must dispatch actions that exist](./archive/triage_must_dispatch_actions_that_exist_20261101/) | bugfix | 3 | Stage 3 dispatches `security.app_sweep`, and the stage whose only candidate (`crypto.wallets`) needs a `path` the wizard cannot supply is removed, so the wizard runs four stages instead of five. `test_every_triage_stage_dispatches_an_action_that_exists` checks every stage id against `build_action_registry()`; `tests/gui/test_gui_enhancements.py` exit 0, 20 passed. The metadata records why the advisory's expected two-id rename did not fit: the wallet action exists, its input does not. |
+| ENHANCE-3 | [A requested signature must change the exit status](./archive/a_requested_signature_must_change_the_exit_status_20261101/) | bugfix | 3 | `_signature_failure_reason` returns `None` only for `signed`; `chain-of-custody` registers the document and then exits 1 with the reason on stderr, `certify` exits `code or 1` so a case-record failure keeps its own status, and the TUI handler names the saved path and the missing signature. Pinned by two `tests/unit/test_report_cli.py` cases and the TUI twin, each patching `shutil.which` to `None` so the real signer's `unavailable` branch runs — red at exit 0 with `ok: True`. The document and its recorded `signature_status` survive the refusal. |
+| ENHANCE-4 | [The PowerShell fallback must be tokens](./archive/the_powershell_fallback_must_be_tokens_20261101/) | bugfix | 3 | `Get-DfsCommand` returns a token array, with the leading comma that stops PowerShell unrolling a one-element array to a bare string; `Invoke-DfsExec` splats the prefix and the caller's arguments, and `Invoke-DfsJson`, `Get-DfsSubcommands` and `Invoke-Dfs` route through it. `tests/unit/test_powershell_module.py` imports the real module in `pwsh` with a temp `python.cmd` that records its argv — red as `The term 'python -m dfs' is not recognized` — and skips, never passes, where `pwsh` is absent. A `pwsh` smoke test on the installed path returned the subcommand list and 0 device rows at exit 0. |
+| ENHANCE-5 | [Feed sync must not lock every feed after the first](./archive/feed_sync_must_not_lock_every_feed_after_the_first_20261101/) | bugfix | 3 | `add_iocs` takes an optional `con`; given one it neither commits nor closes, and the sync commits after each feed's state write and rolls back before recording a feed's error. Pinned by `test_two_feeds_in_one_sync_do_not_lock_each_other_out` — red as `['updated', 'error']` for two `stix_url` feeds with `force=True` — with `test_ioc_db.py` and `test_intel_cli_commands.py` exit 0. Recorded consequence: a feed that fails halfway keeps no indicators at all, because a half-readable set is worse than a named failure. |
+| ENHANCE-6 | [One integrity verdict for both surfaces](./archive/one_integrity_verdict_for_both_surfaces_20261101/) | bugfix | 3 | `render_integrity_text` in `dfs/modules/reporting/context.py` is the one renderer: every field through `.get`, and a `ValueError` when the summary block is absent — a malformed report, not a case with zero artifacts — which the CLI turns into a `ClickException` and the TUI's copy delegates to. Pinned by the TUI verdicts and their equality with the CLI text in `tests/unit/test_record_verdict_surfaces.py` — red on `- External (outside the case):` being absent and the two texts differing. Four test files exit 0. |
+| ENHANCE-7 | [A substituted seal path must not read as verified](./archive/a_substituted_seal_path_must_not_read_as_verified_20261101/) | bugfix | 3 | `verify_artifact_seal` tracks a substituted path and returns `verified-elsewhere` with both paths, keeping `verified` for the path the seal recorded. Pinned by `test_a_seal_verified_beside_the_signature_is_not_verified`, which seals `a/x.bin` and then moves file and seal into `moved/` — red as `verified` for a path the seal never named. The roundtrip, tamper, unreadable and wrong-key cases are unchanged. |
+| ENHANCE-8 | [A TCP serial must still name the triage summary](./archive/a_tcp_serial_must_still_name_the_triage_summary_20261101/) | bugfix | 3 | `safe_record_name` moved to `dfs/core/path_safety.py` and is re-exported through `_scope_case` for the exploit commands that import it from there; the serial is sanitized in the summary's filename and a failed write sets an error status instead of a silent success. Pinned by `test_a_tcp_serial_still_writes_and_registers_the_triage_summary` with serial `192.168.1.5:5555` — red as no file, so nothing registered. `tests/gui/test_gui_enhancements.py` 21 passed; the exploit wrapper and path-safety tests exit 0. |
+| ENHANCE-9 | [A request line must not claim https](./archive/a_request_line_must_not_claim_https_20261101/) | bugfix | 3 | `_request_url` joins host and path with no scheme; request records carry `scheme` and `scheme_inferred`, and `_review_notes` fires on `scheme_inferred` as well as on an explicit `http://`. Pinned by four cases in `tests/unit/test_network_api_discovery.py` — red as a `url` beginning `https://`, an absent `scheme` and a note that never fired. The four network parser files exit 0. |
+| ENHANCE-10 | [The runtime script must escape operator input](./archive/the_runtime_script_must_escape_operator_input_20261101/) | bugfix | 3 | `pat`, `pattern`, `protection`, `pat_type` and `output_path` are interpolated with `json.dumps` in both runtime templates. Pinned by two `tests/unit/test_runtime_modules.py` cases that capture the generated source with a stub manager and assert the escaped literal is present and the single-quoted form gone; ruff, `ruff format --check` and `ty` clean. Recorded limitation: the script is proven well-formed, not accepted by Frida — no device was attached, so no `SyntaxError` was reproduced end to end. |
 
 ### Archived 2026-11-03 (2026-10-31 scan, F-1/F-4)
 

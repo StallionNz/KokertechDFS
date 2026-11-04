@@ -1,9 +1,9 @@
 {
   "track_id": "the_runtime_script_must_escape_operator_input_20261101",
   "type": "bugfix",
-  "status": "active",
+  "status": "completed",
   "created_at": "2026-11-01T00:00:00Z",
-  "updated_at": "2026-11-01T00:00:00Z",
+  "updated_at": "2026-11-05T00:00:00Z",
   "description": "memory_search and heap_dump interpolated operator input into JavaScript inside single quotes, so a pattern with an apostrophe was a SyntaxError reported as a timed-out zero-hit scan; every site now uses json.dumps.",
   "notes": "Scaffolded from ENHANCE-10 in conductor/audits/ADVISORY_Dfs_20261031.md."
 }
