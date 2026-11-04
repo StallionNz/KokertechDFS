@@ -22,7 +22,11 @@ completes (see `conductor/workflow.md`).
   path when no case is open; logcat is dumped to the same two destinations; and
   a reboot is dispatched only after the panel's confirmation. A quick action now
   registers a job row, holds the busy indicator for its run, and keeps a failure
-  on screen naming the error until something replaces it.
+  on screen naming the error until something replaces it. All three are in the
+  shipped action catalogue as well: the Rust TUI can run them, the desktop form
+  gives each its own fields (a file picker for the output, a line count for
+  logcat, a reboot-mode choice that is confirmed before dispatch), and
+  `docs/MODULES_REFERENCE.md` lists them (15 modules, 122 actions).
 - **An action that did not run no longer reports success.** Five sites answered
   from their own hope rather than the observed outcome. A host without `bleak`
   reported a connected BLE device and filled the service table from a built-in

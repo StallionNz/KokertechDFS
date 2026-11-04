@@ -1,5 +1,5 @@
 use super::super::ModuleEntry;
-use super::fields::{action, module, number_field, text_field};
+use super::fields::{action, case_dir_field, choice_field, module, number_field, text_field};
 
 pub(super) fn build_module() -> ModuleEntry {
     module(
@@ -34,6 +34,44 @@ pub(super) fn build_module() -> ModuleEntry {
                 ],
                 false,
                 false,
+            ),
+            action(
+                "device.screenshot",
+                "Capture screenshot",
+                vec![
+                    text_field("serial", "Device serial", ""),
+                    case_dir_field(),
+                    text_field("output_path", "Save PNG to", ""),
+                ],
+                false,
+                false,
+            ),
+            action(
+                "device.logcat",
+                "Dump logcat",
+                vec![
+                    text_field("serial", "Device serial", ""),
+                    case_dir_field(),
+                    number_field("lines", "Lines", "500"),
+                    text_field("output_path", "Save logcat to", ""),
+                ],
+                false,
+                false,
+            ),
+            action(
+                "device.reboot",
+                "Reboot device",
+                vec![
+                    text_field("serial", "Device serial", ""),
+                    choice_field(
+                        "target",
+                        "Reboot target",
+                        "system",
+                        &["system", "bootloader", "recovery", "sideload", "download"],
+                    ),
+                ],
+                false,
+                true,
             ),
         ],
     )

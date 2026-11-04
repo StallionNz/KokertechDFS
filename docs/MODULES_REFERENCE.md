@@ -7,7 +7,7 @@
 
 Every module and action the product ships, generated from the action catalogue that the desktop GUI, the Rust TUI and the headless CLI all read. The GUI opens this file from **Help** and with **F1**.
 
-**15 modules · 119 actions.**
+**15 modules · 122 actions.**
 
 Module ids are the namespace prefix of every action id (`credentials.pin`).
 
@@ -22,7 +22,7 @@ Module ids are the namespace prefix of every action id (`credentials.pin`).
 - [Security Audit](#security-audit) — `security` · 9 actions
 - [Intelligence](#intelligence) — `intelligence` · 7 actions
 - [Case Management](#case-management) — `case` · 17 actions
-- [Diagnostics](#diagnostics) — `core` · 7 actions
+- [Diagnostics](#diagnostics) — `core` · 10 actions
 - [AI](#ai) — `ai` · 4 actions
 - [Crypto Wallet](#crypto-wallet) — `crypto` · 2 actions
 - [Analysis](#analysis) — `analyze` · 1 actions
@@ -325,7 +325,7 @@ Create, inspect, search, and export case workspaces that track evidence lineage.
 
 ## Diagnostics
 
-**id** `core` · **7 actions** · **status** functional · **requires** base install + Rust extension
+**id** `core` · **10 actions** · **status** functional · **requires** base install + Rust extension
 
 Verify environment readiness, dependency health, device connectivity, and capability maturity before running deeper workflows.
 
@@ -346,6 +346,9 @@ Verify environment readiness, dependency health, device connectivity, and capabi
 | Device info | `device.info` | Retrieve detailed device properties and getprop values for a specific device by serial. |
 | Connect to device | `device.connect` | Connect to a remote device via host:port (e.g., 192.0.2.1:5555) for wireless debugging. |
 | Execute shell command | `device.shell` | Execute a shell command on the device and return the output. Useful for device inspection and debugging. |
+| Capture screenshot | `device.screenshot` | Capture the device screen as a PNG, filing it under the active case's evidence when one is open. |
+| Dump logcat | `device.logcat` | Dump the most recent logcat lines to a file, filing it under the active case's logs when one is open. |
+| Reboot device | `device.reboot` | Reboot the device into a chosen mode. The connection drops as soon as the device reboots. |
 
 **Action notes**
 
@@ -356,6 +359,9 @@ Verify environment readiness, dependency health, device connectivity, and capabi
 - **Device info** — Provide the device serial from the list output to get detailed properties. Useful for verifying Android version, build fingerprint, and device capabilities before forensic work.
 - **Connect to device** — Connect to a device over the network using host:port format (e.g., 192.0.2.1:5555). The device must have ADB over WiFi enabled (usually via USB debugging + 'adb tcpip 5555').
 - **Execute shell command** — Execute arbitrary shell commands on the device for inspection or debugging. Requires an authorized device serial. Commands run with shell user privileges (not root unless su is available). Output is truncated after large responses; use specific grep patterns for large file listings.
+- **Capture screenshot** — The PNG is written on the device and pulled through adb, so it survives transports that corrupt binary shell output. Leave Save PNG to empty to file the capture under the active case's evidence directory instead.
+- **Dump logcat** — Lines selects how much of the recent buffer is dumped; the buffer itself is not cleared. Leave Save logcat to empty to file the dump under the active case's logs directory instead.
+- **Reboot device** — Reboot returns to the running system; bootloader, recovery, sideload, and download leave the device in that mode. The device drops off adb immediately, so a dispatched reboot is not proof the device came back up.
 
 ---
 

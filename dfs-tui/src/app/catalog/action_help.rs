@@ -29,6 +29,18 @@ pub(super) fn action_help_lines(action_id: &str) -> Vec<&'static str> {
             "Requires an authorized device serial. Commands run with shell user privileges (not root unless su is available).",
             "Output is truncated after large responses; use specific grep patterns for large file listings.",
         ],
+        "device.screenshot" => vec![
+            "The PNG is written on the device and pulled through adb, so it survives transports that corrupt binary shell output.",
+            "Leave Save PNG to empty to file the capture under the active case's evidence directory instead.",
+        ],
+        "device.logcat" => vec![
+            "Lines selects how much of the recent buffer is dumped; the buffer itself is not cleared.",
+            "Leave Save logcat to empty to file the dump under the active case's logs directory instead.",
+        ],
+        "device.reboot" => vec![
+            "Reboot returns to the running system; bootloader, recovery, sideload, and download leave the device in that mode.",
+            "The device drops off adb immediately, so a dispatched reboot is not proof the device came back up.",
+        ],
         "case.init" => vec![
             "Use a stable case path so later actions can register into the same manifest.",
             "Set examiner and description early to make later bundles and reports clearer.",

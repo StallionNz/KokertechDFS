@@ -44,6 +44,12 @@
       and `./.venv/Scripts/python.exe -m pytest tests/gui -q` — both green (432 passed).
 - [x] Task: Run the covering unit tests for the registry and the capability catalog,
       then `ruff check`, `ruff format --check` and `ty check`.
+- [x] Task: Catalogue the three actions so no surface is missing them: rows in
+      `dfs-tui/src/app/catalog/core.rs` (with descriptions, help text and capability
+      claims), then regenerate the field specs, the capability catalogue and
+      `docs/MODULES_REFERENCE.md` (15 modules, 122 actions). Pinned by
+      `device_quick_actions_are_catalogued_with_their_own_fields`, which fails with
+      the rows removed.
 - [ ] Task: Conductor - User Manual Verification 'Make the run visible'
       (Protocol in workflow.md)
 

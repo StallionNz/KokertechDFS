@@ -21,6 +21,15 @@ pub(super) fn action_description(action_id: &str) -> Option<&'static str> {
         "device.shell" => Some(
             "Execute a shell command on the device and return the output. Useful for device inspection and debugging.",
         ),
+        "device.screenshot" => Some(
+            "Capture the device screen as a PNG, filing it under the active case's evidence when one is open.",
+        ),
+        "device.logcat" => Some(
+            "Dump the most recent logcat lines to a file, filing it under the active case's logs when one is open.",
+        ),
+        "device.reboot" => Some(
+            "Reboot the device into a chosen mode. The connection drops as soon as the device reboots.",
+        ),
         "case.init" => Some("Create a structured case workspace and seed its manifest metadata."),
         "case.summary" => Some("Summarize the current case manifest, metadata, and artifact counts."),
         "case.artifacts" => Some("Search or filter artifacts already registered in a case workspace."),

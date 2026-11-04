@@ -211,6 +211,21 @@ ACTION_CAPABILITIES: Final[dict[str, dict[str, str]]] = {
         "requirements": "adb",
         "notes": "Device management requires adb binaries in PATH or dfs[adb] extras. Connection and shell actions may require device authorization.",
     },
+    "device.logcat": {
+        "status": "functional",
+        "requirements": "adb + authorized device",
+        "notes": "Capture and reboot run over adb shell. A screenshot can come back empty on a secured lock screen, and a reboot drops the connection before it can be confirmed, so a successful dispatch is not proof the device stayed up.",
+    },
+    "device.reboot": {
+        "status": "functional",
+        "requirements": "adb + authorized device",
+        "notes": "Capture and reboot run over adb shell. A screenshot can come back empty on a secured lock screen, and a reboot drops the connection before it can be confirmed, so a successful dispatch is not proof the device stayed up.",
+    },
+    "device.screenshot": {
+        "status": "functional",
+        "requirements": "adb + authorized device",
+        "notes": "Capture and reboot run over adb shell. A screenshot can come back empty on a secured lock screen, and a reboot drops the connection before it can be confirmed, so a successful dispatch is not proof the device stayed up.",
+    },
     "device.shell": {
         "status": "functional",
         "requirements": "adb",

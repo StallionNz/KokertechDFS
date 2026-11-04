@@ -43,6 +43,65 @@ fn default_modules_include_diagnostics_actions() {
 }
 
 #[test]
+fn device_quick_actions_are_catalogued_with_their_own_fields() {
+    let modules = default_modules();
+    let action = |id: &str| {
+        modules
+            .iter()
+            .flat_map(|module| module.actions.iter())
+            .find(|action| action.id == id)
+            .unwrap_or_else(|| panic!("{id} should be in the catalogue"))
+    };
+    let keys = |id: &str| -> Vec<String> {
+        action(id)
+            .fields
+            .iter()
+            .map(|field| field.key.clone())
+            .collect()
+    };
+
+    // The device panel dispatched these three before the catalogue knew them.
+    for id in ["device.screenshot", "device.logcat", "device.reboot"] {
+        assert!(
+            action(id).capability_metadata().is_some(),
+            "{id} should carry a capability claim"
+        );
+    }
+
+    let screenshot = keys("device.screenshot");
+    for key in ["serial", "case_dir", "output_path"] {
+        assert!(
+            screenshot.contains(&key.to_string()),
+            "screenshot should expose {key}"
+        );
+    }
+
+    let logcat = keys("device.logcat");
+    for key in ["serial", "case_dir", "lines", "output_path"] {
+        assert!(
+            logcat.contains(&key.to_string()),
+            "logcat should expose {key}"
+        );
+    }
+
+    let reboot = action("device.reboot");
+    assert_eq!(keys("device.reboot"), vec!["serial", "target"]);
+    let target = reboot
+        .fields
+        .iter()
+        .find(|field| field.key == "target")
+        .expect("reboot target field should exist");
+    assert_eq!(target.value, "system");
+    assert_eq!(
+        target.options.len(),
+        5,
+        "every reboot mode should be offered"
+    );
+    assert!(reboot.confirm, "a reboot must be confirmed before dispatch");
+    assert!(!action("device.logcat").confirm);
+}
+
+#[test]
 fn default_modules_expose_module_descriptions_and_help_text() {
     let modules = default_modules();
 

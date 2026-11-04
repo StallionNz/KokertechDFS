@@ -22,6 +22,11 @@ pub(super) fn action_capability_metadata(action_id: &str) -> Option<CapabilityMe
             requirements: "adb",
             notes: "Device management requires adb binaries in PATH or dfs[adb] extras. Connection and shell actions may require device authorization.",
         }),
+        "device.screenshot" | "device.logcat" | "device.reboot" => Some(CapabilityMetadata {
+            status: "functional",
+            requirements: "adb + authorized device",
+            notes: "Capture and reboot run over adb shell. A screenshot can come back empty on a secured lock screen, and a reboot drops the connection before it can be confirmed, so a successful dispatch is not proof the device stayed up.",
+        }),
         "credentials.pin" | "credentials.gesture" | "credentials.wifi" | "credentials.keystore" => {
             Some(CapabilityMetadata {
                 status: "best-effort",
