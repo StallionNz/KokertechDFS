@@ -2,12 +2,14 @@
 
 This file tracks all major development tracks for the project. Each track has its own detailed plan and specification in its respective folder under `conductor/tracks/` (active) or `conductor/archive/` (archived).
 
-Four scan sets are recorded here. The eight tracks from the first Project X-Ray
+Five scan sets are recorded here. The eight tracks from the first Project X-Ray
 scan (`SCAN_REPORT_Dfs_20261016.md`, §8.4) were archived on 2026-10-17, the seven
 from the second scan (`SCAN_REPORT_Dfs_20261020.md`, §8.4) on 2026-10-21, the
 six from the third scan (`SCAN_REPORT_Dfs_20261021.md`, §9) on 2026-10-24, and
 seven of the eight from the 2026-10-31 scan are open below — the eighth,
-F-1/F-4, closed on 2026-11-03. The rank order was the
+F-1/F-4, closed on 2026-11-03. The fifth set is the 2026-11-05 scan, whose top
+three options were scaffolded on request; its rank 1 was fixed before that and
+is not a track. The rank order was the
 execution order — the ranking is impact ÷ (effort × risk), and the ordering
 rationale is in report §8.4.
 
@@ -148,6 +150,28 @@ work.
 | ENHANCE-8 | [A TCP serial must still name the triage summary](./tracks/a_tcp_serial_must_still_name_the_triage_summary_20261101/) | bugfix | medium |
 | ENHANCE-9 | [A request line must not claim https](./tracks/a_request_line_must_not_claim_https_20261101/) | bugfix | medium |
 | ENHANCE-10 | [The runtime script must escape operator input](./tracks/the_runtime_script_must_escape_operator_input_20261101/) | bugfix | medium |
+
+### 2026-11-05 scan — 3 open of 3
+
+These three are the top of `SCAN_REPORT_Dfs_20261105.md` §8.4, scaffolded on
+request on 2026-11-05. That scan profiled all 1,230 tracked files and read about
+150 of its 777 Tier-1 files in full or in cited windows through six area passes.
+The set is separate from every set above for the same reason the 2026-10-31 one
+is: a different tree at a different commit (`60d9fc1`), and reranking one scan's
+claims against another's would compare different evidence.
+
+The report's rank 1 — `dfs analyze evidence` dropping the `failed_files` list,
+F-5 — was fixed on 2026-11-05 (`09f97d0`) before this scaffold, so it is not a
+track. These three are ranks 2 to 4, in the report's rank order, which is its
+execution order: each is a one-to-three-commit fix whose acceptance is a test
+that must fail first. The remaining 21 options in §8.4 are still advice in the
+report, not planned work.
+
+| Finding | Track | Type | Severity |
+|---|---|---|---|
+| F-4 | [The signing key is not for everyone](./tracks/the_signing_key_is_not_for_everyone_20261105/) | bugfix | high |
+| F-10 | [A simulation establishes no access](./tracks/a_simulation_establishes_no_access_20261105/) | bugfix | high |
+| F-11 | [A rogue AP must hand out a lease](./tracks/a_rogue_ap_must_hand_out_a_lease_20261105/) | bugfix | high |
 
 ---
 

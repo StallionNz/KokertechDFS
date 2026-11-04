@@ -1,0 +1,9 @@
+{
+  "track_id": "the_signing_key_is_not_for_everyone_20261105",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-11-05T00:00:00Z",
+  "updated_at": "2026-11-05T00:00:00Z",
+  "description": "The examiner's private signing key is created 0644 under the usual umask, and the detached signature named .asc is raw RSA-PSS bytes rather than armour.",
+  "notes": "Scaffolded from finding F-4 in SCAN_REPORT_Dfs_20261105.md (rank 2 of 25). Severity high: the key authenticates every report and certification. Two commits by design - the mode first, then the format - because Pass C split them and the armour change needs its own test and release note."
+}

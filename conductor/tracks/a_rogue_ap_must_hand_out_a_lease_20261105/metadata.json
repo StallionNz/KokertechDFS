@@ -1,0 +1,9 @@
+{
+  "track_id": "a_rogue_ap_must_hand_out_a_lease_20261105",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-11-05T00:00:00Z",
+  "updated_at": "2026-11-05T00:00:00Z",
+  "description": "A rogue AP starts dnsmasq with a DHCP range ending at 192.0.2.1100, discards the result, and reports RUNNING while no client can get a lease.",
+  "notes": "Scaffolded from finding F-11 in SCAN_REPORT_Dfs_20261105.md (rank 4 of 25). Severity high: a client that never associates and a handshake that never arrives are attributed to the target instead of to a deployment that never handed out an address. The dry-run branch's RUNNING claim is recorded as a limitation rather than fixed here."
+}
