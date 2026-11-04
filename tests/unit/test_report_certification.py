@@ -134,7 +134,9 @@ def test_a_certification_can_be_signed_and_the_signature_verifies(
 
     assert result.exit_code == 0, result.output
     path = case_dir / "reports" / "certification_CASE-902.json"
-    signature = pathlib.Path(str(path) + ".asc")
+    # An RSA key writes raw PSS, so the suffix reports the format it wrote;
+    # only gpg's armoured branch writes `.asc`.
+    signature = pathlib.Path(str(path) + ".sig")
     assert signature.exists()
     verdict = verify_report_signature(path, signature, public_key_path=public_key)
     assert verdict["status"] == "verified"

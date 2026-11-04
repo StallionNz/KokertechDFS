@@ -52,23 +52,29 @@ algorithm.
 
 ## Acceptance criteria
 
-- [ ] A test that records the `os.open` call for the private key asserts the mode
+- [x] A test that records the `os.open` call for the private key asserts the mode
   argument is `0o600` and the flags include `O_CREAT` and `O_WRONLY`, and under
   `os.name == "posix"` asserts `stat.S_IMODE(path.stat().st_mode) & 0o077 == 0`. The
   pattern is `tests/unit/test_forensics_snapshot.py:78-99`. It fails today with the
-  default `0o666` and a `0644`-under-umask file.
-- [ ] A private key that already exists at `0644` is narrowed to `0600` on the next call.
-- [ ] `sign_report_file(..., armor=True, private_key_path=...)` returns `"armor": False`,
+  default `0o666` and a `0644`-under-umask file. —
+  `test_the_examiner_key_is_created_owner_only` (2026-11-05).
+- [x] A private key that already exists at `0644` is narrowed to `0600` on the next call.
+  — `test_a_private_key_left_wider_is_narrowed` (2026-11-05); the meaningful half is
+  POSIX-only.
+- [x] `sign_report_file(..., armor=True, private_key_path=...)` returns `"armor": False`,
   writes a `.sig` file, and the first byte is not `-`. `armor=False` returns the same
-  bytes and the same suffix.
-- [ ] `verify_report_signature(report, .sig, public_key)` returns `{"status":
-  "verified"}` for that file.
-- [ ] `./.venv/Scripts/python.exe -m pytest tests/unit/test_report_signing.py
+  bytes and the same suffix. — `test_a_private_key_signature_is_binary_and_says_so`
+  (2026-11-05).
+- [x] `verify_report_signature(report, .sig, public_key)` returns `{"status":
+  "verified"}` for that file. — Same test, plus the end-to-end CLI certification test
+  (2026-11-05).
+- [x] `./.venv/Scripts/python.exe -m pytest tests/unit/test_report_signing.py
   tests/unit/test_chain_of_custody.py tests/unit/test_report_certification.py -q` is
   green, with any assertion that pinned the `.asc` suffix updated to the suffix actually
-  written.
-- [ ] `CHANGELOG.md` under `## [Unreleased]` names the `.asc` → `.sig` change so a caller
-  that scripts the suffix is warned.
+  written. — 19 passed including `test_forensics_snapshot.py`; the `.asc` assertion at
+  `test_report_certification.py:137` is now `.sig` (2026-11-05).
+- [x] `CHANGELOG.md` under `## [Unreleased]` names the `.asc` → `.sig` change so a caller
+  that scripts the suffix is warned. — Alongside the key-mode half (2026-11-05).
 
 ## Decision recorded
 

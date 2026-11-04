@@ -27,6 +27,27 @@ def secure_temp_dir(prefix: str = "dfs-") -> Iterator[pathlib.Path]:
             unregister_temp_path(path)
 
 
+def write_private_key(path: pathlib.Path, key: bytes) -> None:
+    """Write *key* owner-only from the moment the file exists.
+
+    ``Path.write_bytes`` creates the file with the process umask (0644 under the
+    usual 022) and only a later ``chmod`` would narrow it; for a key that decrypts
+    a snapshot or authenticates a signed report, that window is the whole control.
+    ``os.open`` applies the mode at creation, and the ``chmod`` covers a key file
+    left by an earlier run, which ``O_TRUNC`` would otherwise keep at its old mode.
+    """
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        os.write(descriptor, key)
+    finally:
+        os.close(descriptor)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:  # Windows has no POSIX mode bits to narrow
+        pass
+
+
 def secure_delete(path: pathlib.Path, passes: int = 1) -> None:
     """Best-effort secure deletion for regular files.
 

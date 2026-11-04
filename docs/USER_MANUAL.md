@@ -1015,8 +1015,11 @@ dfs --cli report certify \
 
 `--sign` uses GPG when it is present (`--gpg-key-id` selects a key), and
 `--private-key` signs with an RSA key instead. Either way the signature lands
-beside the document as `.asc` and is registered in the case as
-`certification-signature`.
+beside the document and is registered in the case as `certification-signature`.
+The suffix names the format: GPG's armoured signature is `.asc`, while the RSA
+key's detached RSA-PSS signature is raw bytes and is written `.sig`. Both are
+detached — signing never changes the signed bytes — and both verify with the
+matching public key.
 
 A warrant's window is a legal fact, not a property of the case store, so it can
 be stated instead of derived with `--window-start` / `--window-end` (ISO-8601;

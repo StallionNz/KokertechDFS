@@ -5,5 +5,5 @@
   "created_at": "2026-11-05T00:00:00Z",
   "updated_at": "2026-11-05T00:00:00Z",
   "description": "The examiner's private signing key is created 0644 under the usual umask, and the detached signature named .asc is raw RSA-PSS bytes rather than armour.",
-  "notes": "Scaffolded from finding F-4 in SCAN_REPORT_Dfs_20261105.md (rank 2 of 25). Severity high: the key authenticates every report and certification. Two commits by design - the mode first, then the format - because Pass C split them and the armour change needs its own test and release note."
+  "notes": "Scaffolded from finding F-4 in SCAN_REPORT_Dfs_20261105.md (rank 2 of 25). Severity high: the key authenticates every report and certification. Two commits by design - the mode first, then the format - because Pass C split them and the armour change needs its own test and release note. Phases 1 to 5 landed on 2026-11-05 (`write_private_key` moved to dfs.core.security, `.sig` + `armor: False` on the RSA branch); only the manual-verification checkpoint is unticked. On Windows `stat` reports 0o666 for any writable file, so the key mode is proven by the recorded `os.open` argument and the POSIX `stat` assertion runs in CI."
 }

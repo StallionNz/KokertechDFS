@@ -112,6 +112,20 @@ completes (see `conductor/workflow.md`).
   "no" can say where the "no" is written down. `dfs forensics carve` registers
   each carved file beside its summary, with the summary as its parent, so carved
   bytes travel in the bundle.
+- **The examiner's signing key is created owner-only, and a private-key
+  signature says which format it is.** `generate_examiner_keypair` wrote the
+  unencrypted PKCS8 key with `Path.write_bytes`, which takes the process umask —
+  `0644` under the usual `022` — so the key that authenticates every signed
+  report and certification was readable by every account on the workstation. It
+  is now created with `os.open(..., 0o600)` and narrowed by a `chmod` if an
+  earlier run left it wider, through the same `write_private_key` the snapshot
+  key already used (moved to `dfs.core.security`). Separately, `--private-key`
+  signatures are raw RSA-PSS bytes but were named `<document>.asc` and reported
+  `"armor": true`, so a verifier that trusts the suffix — gpg does — rejected a
+  valid signature. The RSA branch now writes `.sig` and reports
+  `"armor": false`; only the GPG branch produces ASCII armour, and only it
+  writes `.asc`. **A script that looks for `*.asc` beside a report signed with
+  `--private-key` must look for `*.sig` instead.**
 - **`dfs analyze evidence` names an artifact it could not decode.** The command
   called `parse_directory_as_aleapp` without the `failed_files` list 1.4.1 added,
   so a dump holding a truncated `sms.json` beside a valid `contacts.json`

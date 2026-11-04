@@ -18,6 +18,7 @@ import tracemalloc
 
 import pytest
 
+import dfs.core.security as security_module
 import dfs.modules.forensics.snapshot as snapshot_module
 
 
@@ -76,7 +77,9 @@ def test_snapshot_key_mode_is_applied_at_creation(
             return real_open(path, flags, mode)
         return real_open(path, flags, mode, dir_fd=dir_fd)
 
-    monkeypatch.setattr(snapshot_module.os, "open", recording_open)
+    # The owner-only writer lives in dfs.core.security so the snapshot key and
+    # the examiner signing key share one implementation; patch it where it is.
+    monkeypatch.setattr(security_module.os, "open", recording_open)
 
     output = tmp_path / "snap.tar"
     _snapshot(tmp_path, encrypt=True, output=output)

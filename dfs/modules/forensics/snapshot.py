@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import pathlib
 import shlex
 import shutil
@@ -10,7 +9,7 @@ import time
 from dfs.core.device import DeviceManager
 from dfs.core.exceptions import DeviceError
 from dfs.core.progress import ProgressCallback, emit_progress
-from dfs.core.security import generate_aes256gcm_key, secure_temp_dir
+from dfs.core.security import generate_aes256gcm_key, secure_temp_dir, write_private_key
 
 
 def _validate_snapshot_path(path: str) -> str:
@@ -42,27 +41,6 @@ def _copy_streamed(source: pathlib.Path, destination: pathlib.Path) -> None:
     except BaseException:
         destination.unlink(missing_ok=True)
         raise
-
-
-def _write_private_key(path: pathlib.Path, key: bytes) -> None:
-    """Write *key* owner-only from the moment the file exists.
-
-    ``Path.write_bytes`` creates the file with the process umask (0644 under the
-    usual 022) and only a later ``chmod`` would narrow it; for the key that
-    decrypts the snapshot, that window is the whole control. ``os.open`` applies
-    the mode at creation, and the ``chmod`` covers a key file left by an earlier
-    run, which ``O_TRUNC`` would otherwise keep at its old mode.
-    """
-    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
-    descriptor = os.open(path, flags, 0o600)
-    try:
-        os.write(descriptor, key)
-    finally:
-        os.close(descriptor)
-    try:
-        os.chmod(path, 0o600)
-    except OSError:  # Windows has no POSIX mode bits to narrow
-        pass
 
 
 def create_snapshot(
@@ -172,7 +150,7 @@ def create_snapshot(
 
         key = generate_aes256gcm_key()
         key_path = output_path.with_suffix(output_path.suffix + ".key")
-        _write_private_key(key_path, key)
+        write_private_key(key_path, key)
         emit_progress(
             progress_callback,
             operation="forensics.snapshot",

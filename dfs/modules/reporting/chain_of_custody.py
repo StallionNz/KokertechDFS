@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from dfs.core.hashing import sha256_file
 from dfs.core.process_runner import run_process
+from dfs.core.security import write_private_key
 
 
 @dataclasses.dataclass(frozen=True)
@@ -173,7 +174,10 @@ def generate_examiner_keypair(
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
     )
 
-    priv_path.write_bytes(priv_bytes)
+    # The key authenticates every signed report and certification, so it is
+    # owner-only from the moment it exists, the same rule the snapshot key
+    # follows.
+    write_private_key(priv_path, priv_bytes)
     pub_path.write_bytes(pub_bytes)
     return priv_path, pub_path
 
@@ -261,15 +265,23 @@ def sign_report_file(
     armor: bool = True,
     private_key_path: pathlib.Path | None = None,
 ) -> dict[str, Any]:
+    """Sign *output_path*, with an RSA key when one is given and gpg otherwise.
+
+    ``armor`` applies to the gpg branch: only gpg produces an ASCII-armoured
+    OpenPGP signature, so only that branch writes ``.asc``. The RSA branch writes
+    raw RSA-PSS bytes to ``.sig`` and reports ``"armor": False``, because naming
+    binary bytes ``.asc`` made a verifier that trusts the suffix (gpg does) reject
+    a signature that is valid.
+    """
     if private_key_path is not None and private_key_path.exists():
         try:
-            sig_path = output_path.with_suffix(output_path.suffix + (".asc" if armor else ".sig"))
+            sig_path = output_path.with_suffix(output_path.suffix + ".sig")
             sign_file_with_rsa(output_path, private_key_path, signature_path=sig_path)
             return {
                 "status": "signed",
                 "signature_path": str(sig_path),
                 "algorithm": "RSA-PSS-SHA256",
-                "armor": armor,
+                "armor": False,
                 "private_key": str(private_key_path),
             }
         except Exception as exc:
