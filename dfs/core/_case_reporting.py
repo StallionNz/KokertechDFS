@@ -11,7 +11,11 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from dfs import branding
-from dfs.core._case_artifacts import _artifact_filter_payload, _select_case_artifacts
+from dfs.core._case_artifacts import (
+    _artifact_filter_payload,
+    _select_case_artifacts,
+    artifact_is_inside_case,
+)
 from dfs.core._case_common import (
     _manifest_path,
     _normalize_case_path,
@@ -150,20 +154,21 @@ def _resolve_case_artifact_path(case_dir: pathlib.Path, artifact: CaseArtifact) 
 
 
 def _stored_outside_case(case_dir: pathlib.Path, artifact: CaseArtifact) -> bool:
-    """True when the recorded path points at a disk the bundle cannot carry.
+    """True when the recorded path resolves outside the case it is registered in.
 
     Registration accepts an outside path and stores it absolute, so such a case
     verifies on the machine that wrote it and nowhere else — and a re-hash reads
     whatever sits at that path now. Verification is where that has to be visible
     (scan F-10).
+
+    A relative path is the same claim in another shape: the join happens here,
+    so whether ``../other-case/evidence.bin`` still lands inside the case is a
+    question only the resolved path can answer. The check used to return
+    ``False`` for every relative path unread, which made a manifest that climbs
+    out of the case hash another case's bytes and report them ``verified``
+    (scan F-14).
     """
-    path = pathlib.Path(artifact.path)
-    if not path.is_absolute():
-        return False
-    try:
-        return not path.resolve().is_relative_to(case_dir.resolve())
-    except OSError:
-        return True
+    return not artifact_is_inside_case(case_dir, _resolve_case_artifact_path(case_dir, artifact))
 
 
 def case_evidence_inventory(
@@ -760,6 +765,7 @@ def export_case_bundle(
     included_paths: set[str] = set()
     included_artifact_ids: list[str] = []
     missing_registered_artifacts: list[dict[str, str]] = []
+    outside_registered_artifacts: list[dict[str, str]] = []
 
     with zipfile.ZipFile(output_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for required in (_manifest_path(case_dir), case_dir / "logs", case_dir / "reports"):
@@ -782,9 +788,15 @@ def export_case_bundle(
                         f"bundle export cancelled after {written - 1} of "
                         f"{total_artifacts} artifacts"
                     )
-                artifact_path = pathlib.Path(artifact.path)
-                if not artifact_path.is_absolute():
-                    artifact_path = case_dir / artifact.path
+                artifact_path = _resolve_case_artifact_path(case_dir, artifact)
+                if not artifact_is_inside_case(case_dir, artifact_path):
+                    # The bundle is supposed to be self-contained; an entry that
+                    # resolves outside carries someone else's bytes under this
+                    # case's name, so it is named rather than shipped (F-14).
+                    outside_registered_artifacts.append(
+                        {"artifact_id": artifact.artifact_id, "path": artifact.path}
+                    )
+                    continue
                 if artifact_path.resolve() == output_path.resolve() or not artifact_path.exists():
                     missing_registered_artifacts.append(
                         {"artifact_id": artifact.artifact_id, "path": artifact.path}
@@ -823,6 +835,7 @@ def export_case_bundle(
             "included_paths": sorted(included_paths),
             "included_artifact_ids": sorted(set(included_artifact_ids)),
             "missing_registered_artifacts": missing_registered_artifacts,
+            "outside_registered_artifacts": outside_registered_artifacts,
             "summary": summary,
             "graph": graph,
             "integrity_summary": integrity["summary"],

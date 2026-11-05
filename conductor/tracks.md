@@ -137,31 +137,31 @@ events.
 | F-5, F-6, F-14 | [Disclose every cap the analyses apply](./tracks/disclose_every_forensics_cap_20261031/) | bugfix | medium |
 | F-8, F-16 | [Narrow the event-chain claim, then anchor the record outside the case](./tracks/narrow_the_event_chain_claim_and_anchor_it_outside_20261031/) | refactor | medium |
 
-### 2026-11-05 scan — 0 not started, 3 awaiting manual verification
+### 2026-11-05 scan — 0 not started, 4 awaiting manual verification
 
-These three are the top of `SCAN_REPORT_Dfs_20261105.md` §8.4, scaffolded on
+These four are the top of `SCAN_REPORT_Dfs_20261105.md` §8.4, scaffolded on
 request on 2026-11-05. That scan profiled all 1,230 tracked files and read about
 150 of its 777 Tier-1 files in full or in cited windows through six area passes.
 The set is separate from every set above for the same reason the 2026-10-31 one
 is: a different tree at a different commit (`60d9fc1`), and reranking one scan's
 claims against another's would compare different evidence.
 
-`the_signing_key_is_not_for_everyone` and `a_simulation_establishes_no_access`
-landed on the day they were scaffolded and carry only their manual-verification
-checkpoints unticked; the third has no task ticked.
+All four landed on the day they were scaffolded and carry only their
+manual-verification checkpoints unticked.
 
 The report's rank 1 — `dfs analyze evidence` dropping the `failed_files` list,
 F-5 — was fixed on 2026-11-05 (`09f97d0`) before this scaffold, so it is not a
-track. These three are ranks 2 to 4, in the report's rank order, which is its
+track. These four are ranks 2 to 5, in the report's rank order, which is its
 execution order: each is a one-to-three-commit fix whose acceptance is a test
-that must fail first. The remaining 21 options in §8.4 are still advice in the
-report, not planned work.
+that must fail first. The remaining 20 options in §8.4 are still advice in the
+report, not planned work; F-14 (rank 5) was taken on request after F-11 landed.
 
 | Finding | Track | Type | Severity |
 |---|---|---|---|
 | F-4 | [The signing key is not for everyone](./tracks/the_signing_key_is_not_for_everyone_20261105/) | bugfix | high |
 | F-10 | [A simulation establishes no access](./tracks/a_simulation_establishes_no_access_20261105/) | bugfix | high |
 | F-11 | [A rogue AP must hand out a lease](./tracks/a_rogue_ap_must_hand_out_a_lease_20261105/) | bugfix | high |
+| F-14 | [A bundle must not carry what it does not own](./tracks/a_bundle_must_not_carry_what_it_does_not_own_20261105/) | bugfix | high |
 
 ---
 

@@ -30,6 +30,22 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A manifest artifact path that escapes the case is no longer verified inside
+  it, or shipped in its bundle.** `_stored_outside_case` returned `False` for
+  every relative path without reading it, so an entry such as
+  `"path": "../../other-case/evidence.bin"` was joined to the case, hashed,
+  reported `verified` against a hash recorded elsewhere, and written into the
+  exported bundle under this case's name — a bundle that says it is
+  self-contained while carrying another case's bytes. Both readers now resolve
+  the path and use the existing `artifact_is_inside_case` rule: the inventory
+  reports such an entry `external` and does not hash it, and
+  `export_case_bundle` omits it and names it in `export_metadata.json` under the
+  new `outside_registered_artifacts` key, beside
+  `missing_registered_artifacts`. Registration already refused these paths, so
+  only an edited or legacy manifest is affected — and evidence stored behind a
+  symlink that leaves the case now reports `external` too, because the bundle
+  carries the link and not the bytes. `report integrity --check` exits non-zero
+  and names the problem.
 - **A rogue AP whose DHCP cannot start reports failure instead of `RUNNING`.**
   `RogueAP.deploy` handed dnsmasq `--dhcp-range=192.0.2.110,192.0.2.1100,12h`;
   `1100` is not an IPv4 octet, so dnsmasq rejected the range and exited — and
