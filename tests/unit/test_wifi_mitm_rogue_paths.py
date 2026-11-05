@@ -1,7 +1,12 @@
 """Deterministic coverage for Wi-Fi MITM and rogue AP paths."""
 
+import io
+import ipaddress
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+from dfs.modules.exploitation.wifi import rogue_ap as rogue_ap_module
 from dfs.modules.exploitation.wifi.mitm import MITMAttack, MITMConfig, MITMMethod, MITMState
 from dfs.modules.exploitation.wifi.rogue_ap import RogueAP, RogueAPConfig, RogueAPState
 
@@ -133,6 +138,66 @@ def test_rogue_ap_start_and_dnsmasq_failures() -> None:
         "dfs.modules.exploitation.wifi.rogue_ap.subprocess.Popen", side_effect=OSError("missing")
     ):
         assert RogueAP()._start_dnsmasq(RogueAPConfig("TestAP")) is False
+
+
+def test_rogue_ap_hands_dnsmasq_a_valid_pool() -> None:
+    """The range ended at ``192.0.2.1100`` — not an IPv4 address (F-11a).
+
+    dnsmasq validates its range and exits on that value, so the AP handed out
+    no lease at all while ``deploy`` reported it running.
+    """
+    process = _running_process()
+    with patch(
+        "dfs.modules.exploitation.wifi.rogue_ap.subprocess.Popen", return_value=process
+    ) as popen:
+        assert RogueAP()._start_dnsmasq(RogueAPConfig("TestAP")) is True
+
+    argv = popen.call_args.args[0]
+    range_argument = next(arg for arg in argv if arg.startswith("--dhcp-range="))
+    start, end, lease = range_argument.split("=", 1)[1].split(",")
+    assert ipaddress.IPv4Address(start) < ipaddress.IPv4Address(end)
+    assert ipaddress.IPv4Address(end) in ipaddress.IPv4Network("192.0.2.0/24")
+    assert lease == "12h"
+
+
+def test_an_invalid_pool_fails_before_dnsmasq_is_started(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A future typo in the pool must fail here, not silently in dnsmasq (R1)."""
+    monkeypatch.setattr(rogue_ap_module, "DHCP_POOL", ("192.0.2.110", "192.0.2.1100"))
+    with patch("dfs.modules.exploitation.wifi.rogue_ap.subprocess.Popen") as popen:
+        assert RogueAP()._start_dnsmasq(RogueAPConfig("TestAP")) is False
+    popen.assert_not_called()
+
+
+def test_a_dnsmasq_that_exits_fails_the_deployment() -> None:
+    """``Popen`` succeeding is not a DHCP server up (F-11b, F-11c).
+
+    The old code returned ``True`` the moment the process was spawned, then set
+    ``state=RUNNING`` and ``success=True``, so a deployment with no DHCP looked
+    like a working access point and a client that never associated looked like
+    a property of the target.
+    """
+    hostapd = _running_process()
+    dnsmasq = MagicMock()
+    dnsmasq.poll.return_value = 1
+    dnsmasq.stderr = io.BytesIO(b"dnsmasq: bad dhcp-range at line 0\n")
+    with (
+        patch(
+            "dfs.modules.exploitation.wifi.rogue_ap.subprocess.Popen",
+            side_effect=[hostapd, dnsmasq],
+        ),
+        patch("dfs.modules.exploitation.wifi.rogue_ap.subprocess.run"),
+        patch("dfs.modules.exploitation.wifi.rogue_ap.time.sleep"),
+    ):
+        result = RogueAP().deploy(RogueAPConfig("TestAP"), duration_s=1)
+
+    assert result.success is False
+    assert result.state is RogueAPState.FAILED
+    assert "dnsmasq" in result.error
+    assert "bad dhcp-range" in result.error
+    # An AP left listening without DHCP is the defect, not the cleanup.
+    hostapd.terminate.assert_called_once()
 
 
 def test_rogue_ap_config_generation_and_cleanup_fallback() -> None:

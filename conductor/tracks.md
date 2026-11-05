@@ -137,7 +137,7 @@ events.
 | F-5, F-6, F-14 | [Disclose every cap the analyses apply](./tracks/disclose_every_forensics_cap_20261031/) | bugfix | medium |
 | F-8, F-16 | [Narrow the event-chain claim, then anchor the record outside the case](./tracks/narrow_the_event_chain_claim_and_anchor_it_outside_20261031/) | refactor | medium |
 
-### 2026-11-05 scan — 1 not started, 2 awaiting manual verification
+### 2026-11-05 scan — 0 not started, 3 awaiting manual verification
 
 These three are the top of `SCAN_REPORT_Dfs_20261105.md` §8.4, scaffolded on
 request on 2026-11-05. That scan profiled all 1,230 tracked files and read about

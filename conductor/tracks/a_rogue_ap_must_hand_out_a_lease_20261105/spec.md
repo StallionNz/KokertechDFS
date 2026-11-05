@@ -51,21 +51,29 @@ hotspot/MITM module.
 
 ## Acceptance criteria
 
-- [ ] A test that captures the argv `_start_dnsmasq` builds asserts the `--dhcp-range=`
+- [x] A test that captures the argv `_start_dnsmasq` builds asserts the `--dhcp-range=`
   argument's two addresses are accepted by `ipaddress.IPv4Address` with start < end. It
-  fails today on `192.0.2.1100`.
-- [ ] A dnsmasq stub whose `poll()` returns `1` and whose `stderr` reads `bad dhcp-range`
+  fails today on `192.0.2.1100`. —
+  `test_rogue_ap_hands_dnsmasq_a_valid_pool` (2026-11-05).
+- [x] A dnsmasq stub whose `poll()` returns `1` and whose `stderr` reads `bad dhcp-range`
   makes `deploy()` return `success is False`, `state is RogueAPState.FAILED`, and an error
-  containing `dnsmasq`. It fails today with `success=True, RUNNING`.
-- [ ] The healthy pair still deploys: `test_rogue_ap_deploys_and_stops_processes` stays
-  green, and a process whose `poll()` is `None` counts as running.
-- [ ] On the failure path the hostapd process is terminated, so a failed deployment leaves
-  no access point listening without DHCP.
-- [ ] `./.venv/Scripts/python.exe -m pytest tests/unit/test_wifi_mitm_rogue_paths.py
+  containing `dnsmasq`. It fails today with `success=True, RUNNING`. —
+  `test_a_dnsmasq_that_exits_fails_the_deployment` (2026-11-05); it failed with
+  `success=True, RUNNING`, and again with `success=True, FAILED` after the first
+  implementation, because the reused hostapd result carried its own `success`.
+- [x] The healthy pair still deploys: `test_rogue_ap_deploys_and_stops_processes` stays
+  green, and a process whose `poll()` is `None` counts as running. — Green after the change.
+- [x] On the failure path the hostapd process is terminated, so a failed deployment leaves
+  no access point listening without DHCP. — `_stop_hostapd()`, asserted by the same test.
+- [x] A pool that does not parse fails before `Popen`
+  (`test_an_invalid_pool_fails_before_dnsmasq_is_started`), so R1's validation is the thing
+  pinned rather than assumed.
+- [x] `./.venv/Scripts/python.exe -m pytest tests/unit/test_wifi_mitm_rogue_paths.py
   tests/modules/exploitation/test_wifi_hotspot.py tests/unit/test_exploit_cli_wrappers.py
-  -q` is green.
-- [ ] `CHANGELOG.md` `## [Unreleased]` records that a rogue AP whose DHCP cannot start now
-  reports failure instead of `RUNNING`.
+  -q` is green. — 109 passed across the five files run with
+  `test_exploit_scope_case.py` and `test_exploit_outputs_reach_the_case.py`, exit 0.
+- [x] `CHANGELOG.md` `## [Unreleased]` records that a rogue AP whose DHCP cannot start now
+  reports failure instead of `RUNNING`. — Under `### Fixed` (2026-11-05).
 
 ## Limitations recorded
 

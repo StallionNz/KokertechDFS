@@ -30,6 +30,17 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A rogue AP whose DHCP cannot start reports failure instead of `RUNNING`.**
+  `RogueAP.deploy` handed dnsmasq `--dhcp-range=192.0.2.110,192.0.2.1100,12h`;
+  `1100` is not an IPv4 octet, so dnsmasq rejected the range and exited — and
+  the deployment discarded that answer, reported a running access point with no
+  DHCP server, and left an operator reading a client that never associated as a
+  property of the target. The pool is now the named, validated `DHCP_POOL`
+  (`192.0.2.110`–`192.0.2.200`), `_start_dnsmasq` waits and polls the process the
+  way `_start_hostapd` does and keeps its stderr, and `deploy` stops hostapd and
+  returns `FAILED` with an error naming dnsmasq when it did not stay up.
+  `RUNNING` and `success=True` are set only after both processes passed their
+  own check.
 - **`dfs exploit auto` names a Bluetooth detection instead of reporting every
   vector failed.** `AutoExploiter._try_bluetooth` returned only a run with
   `success=True`, so a check that found the target unpatched — `success=False`,
