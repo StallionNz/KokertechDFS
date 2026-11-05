@@ -38,7 +38,12 @@ fixes one leaves two sites making the identical claim.
 **In:** the dry-run and live-detection branches of `BlueBorneExploit`, `KNOBExploit` and
 `BlurtoothExploitWrapper` in `dfs/modules/exploitation/bluetooth/exploits/__init__.py`,
 the assertions that pin them in `tests/unit/test_bluetooth_exploit_registry_paths.py`,
-and the CLI wrapper's rendering of a vulnerable-but-no-access result.
+the CLI wrapper's rendering of a vulnerable-but-no-access result, and the two result
+views an examiner actually reads: the action callback both surfaces dispatch through
+(`dfs_headless_cli/_tui_callback_exploit.py`), the outcome rule in
+`dfs/modules/exploitation/results.py`, the Rust TUI's result view
+(`dfs-tui/src/app/results/`) and the desktop result view
+(`kokertechdfs/ui/result_view.py`).
 
 **Out:** the `BluetoothExploitImpl` classes' own `check_vulnerable` results (they report a
 vulnerability check, not an `ExploitResult`); the other vectors' live paths; the
@@ -56,6 +61,12 @@ authorisation gate.
 - **R3:** the CLI surface names the finding. Where `success` is false but
   `metadata["vulnerable"]` is true, the command's message says the target is vulnerable
   and that no access was obtained, so a non-zero or zero status is not the only signal.
+- **R4:** the TUI and desktop result views show a vulnerable-but-no-access run as a
+  finding, not as a failed action. A run reports one row per check, each labelled with
+  what it established (`compromise`, `finding`, `clear`, `dry_run`, `failed`); a row
+  labelled `finding` is rendered in a warning colour and named in words, and the run
+  stays exportable because it did complete. A run that produced no verdict at all is a
+  failure.
 
 ## Acceptance criteria
 
@@ -83,6 +94,17 @@ authorisation gate.
 - [x] `CHANGELOG.md` `## [Unreleased]` records that a dry run and a detection no longer
   report access, because every consumer of `success` sees a different value, and names
   the zero-click dry run fixed by the same sweep.
+- [x] `exploit.run.bluetooth` returns one row per check with an `outcome` and a
+  `summary`, instead of the "not implemented" stub both surfaces used to show. Pinned by
+  `TestBluetoothRun` in `tests/unit/test_tui_callback_exploit.py`, which failed with
+  `KeyError: 'results'` and `ok is True` on the stub.
+- [x] The TUI result view names the rows (`Exploit outcome` + `- Finding: …`) and raises
+  a detection as a `warn` toast, and the desktop result view shows an amber banner plus
+  a Finding line while keeping the result exportable. Pinned by
+  `build_result_view_content_names_a_vulnerable_bluetooth_row_as_a_finding`,
+  `apply_result_toasts_a_detection_as_a_warning_not_a_plain_success` and
+  `test_a_vulnerable_but_no_access_row_is_shown_as_a_finding`, all of which failed
+  before the change.
 
 ## Decision recorded
 
@@ -92,6 +114,13 @@ and exit statuses as "the exploit worked". Reporting `success=True` beside
 `access_level=NONE` would recreate the contradiction F-10 is about, so R2 sets
 `success=False` and keeps the finding in `metadata["vulnerable"]`, with R3 requiring the
 CLI to say so in words.
+
+R4 is the second half of the same decision. `success=False` is right for a detection,
+but a view that colours by `success` (or by the transport's `ok`) then renders the
+finding as a failed action — the finding disappears on the surface an examiner reads.
+The payload therefore carries an explicit `outcome` per row, produced once in
+`classify_outcome` and consumed by both views, rather than each surface re-deriving a
+verdict from `success` and `metadata` independently.
 
 The sweep required by the plan (a detection assigned to an `access_level`) found one
 more site in another vector: the zero-click dry run

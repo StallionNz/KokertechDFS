@@ -5,7 +5,12 @@
 the result of a catalog action as:
 
 - **Status banner** — a colored label showing "Ready", "Running...",
-or the action's result message (green for success, red for failure).
+or the action's result message (green for success, red for failure, amber
+for a finding).
+
+- **Finding row** — one amber line per vulnerability detection an exploit
+result reports.  A detection carries ``success: false`` (nothing was gained
+from it), so colouring the view by ``ok`` alone showed it as a failed run.
 
 - **Data tree** — a QTreeView that recursively renders the result's
 ``data`` or ``data_json`` field as a two-column key/value tree.
@@ -82,6 +87,46 @@ _IDENTITY_KEYS = (
 # Optional secondary scalar shown in the Value column for labeled rows
 # (e.g. a job's status next to its job_id).
 _SUMMARY_KEYS = ("status", "state", "action_label", "kind", "category", "label")
+
+
+#: The exploit outcome that means "vulnerable, and no access was obtained".
+#: Every other outcome (``compromise``, ``clear``, ``dry_run``, ``failed``) is
+#: already distinguishable from the run's ``ok`` flag.
+_FINDING_OUTCOME = "finding"
+
+
+def _exploit_findings(payload: Any) -> list[str]:
+    """Return one sentence per vulnerability detection in *payload*.
+
+    Reads the ``results`` rows an exploit action returns, where each row names
+    the outcome it established.  A row is a finding when the target is exposed
+    and the run gained nothing from it: that is evidence, not a failure, and
+    the row has to say so (F-10).
+    """
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return []
+    if not isinstance(payload, dict):
+        return []
+    rows = payload.get("results")
+    if not isinstance(rows, list):
+        return []
+    findings: list[str] = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("outcome") != _FINDING_OUTCOME:
+            continue
+        summary = row.get("summary")
+        if isinstance(summary, str) and summary.strip():
+            findings.append(summary.strip())
+            continue
+        target = row.get("target_id") or "target"
+        cve = row.get("exploit_cve") or "unknown CVE"
+        findings.append(f"{target} is vulnerable to {cve} — no access was obtained")
+    # Two checks that report the same sentence are one finding on screen; the
+    # rows stay separate in the payload and the export.
+    return list(dict.fromkeys(findings))
 
 
 #: Most bytes the hex inspector renders. A 50,000-record extraction serialises to
@@ -248,6 +293,18 @@ class ResultView(QWidget):
         self.grid_cap_note.setAccessibleName("Grid row cap")
         self.grid_cap_note.setVisible(False)
 
+        # One amber line per vulnerability a run detected.  The row exists
+        # because a detection reports ``success: false``: the data tree alone
+        # shows it as a failed run, which is the claim this row corrects (F-10).
+        self.finding_note = QLabel()
+        self.finding_note.setObjectName("resultFindingNote")
+        self.finding_note.setStyleSheet(
+            f"color: {COLORS['warning']}; font-size: {FONT_SIZE_SM}px; padding: 2px 4px;"
+        )
+        self.finding_note.setWordWrap(True)
+        self.finding_note.setAccessibleName("Vulnerability finding")
+        self.finding_note.setVisible(False)
+
         # ── Hex & payload inspector ───────────────────────────
         self.hex_view = QPlainTextEdit()
         self.hex_view.setReadOnly(True)
@@ -380,6 +437,7 @@ class ResultView(QWidget):
         layout.addLayout(banner_row)
         layout.addLayout(view_control_row)
         layout.addLayout(export_row)
+        layout.addWidget(self.finding_note)
         layout.addWidget(self.grid_cap_note)
         layout.addWidget(splitter, 1)
         self.show_banner("Ready", COLORS["text_secondary"])
@@ -487,6 +545,7 @@ class ResultView(QWidget):
         self._empty_label.setAccessibleName("No data")
         self._open_button.setEnabled(False)
         self._result_ok = False
+        self._set_findings([])
         self._refresh_flag_enabled()
         self.mode_table_btn.setEnabled(False)
         self.search_filter.clear()
@@ -505,13 +564,42 @@ class ResultView(QWidget):
     def append_log(self, level: str, message: str) -> None:
         self.log_stream.appendPlainText(f"[{level.upper()}] {message}")
 
+    def _set_findings(self, findings: list[str]) -> None:
+        """Show one amber line per detection, and hide the row when there is none."""
+        if not findings:
+            self.finding_note.setText("")
+            self.finding_note.setVisible(False)
+            self.finding_note.setAccessibleName("Vulnerability finding")
+            return
+        self.finding_note.setText("\n".join(f"Finding — {finding}" for finding in findings))
+        self.finding_note.setVisible(True)
+        self.finding_note.setAccessibleName(
+            f"Vulnerability finding: {len(findings)} detection"
+            + ("" if len(findings) == 1 else "s")
+        )
+
     def show_result(self, result: dict[str, Any]) -> None:
         ok = bool(result.get("ok", False))
         self._set_exports_enabled(ok)
         message = str(
             result.get("message") or result.get("error") or ("Completed" if ok else "Failed")
         )
-        self.show_banner(message, COLORS["success"] if ok else COLORS["error"])
+        # A detection is amber rather than green: the check ran (``ok``), but the
+        # run established that the target is exposed and gained nothing from it.
+        findings = _exploit_findings(
+            result.get("data") if result.get("data") is not None else result.get("data_json")
+        )
+        self._set_findings(findings)
+        if findings:
+            banner_text = (
+                f"Finding — {findings[0]}"
+                if len(findings) == 1
+                else f"Finding — {len(findings)} checks found the target vulnerable; "
+                "no access was obtained."
+            )
+            self.show_banner(banner_text, COLORS["warning"])
+        else:
+            self.show_banner(message, COLORS["success"] if ok else COLORS["error"])
 
         for log in result.get("logs", []) or []:
             if isinstance(log, dict):

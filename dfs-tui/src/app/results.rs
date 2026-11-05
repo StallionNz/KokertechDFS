@@ -8,6 +8,7 @@ mod case_context;
 mod common;
 mod diagnostics;
 mod enrichment_context;
+mod exploit_context;
 mod followups;
 mod forensics_context;
 mod paths;
@@ -23,6 +24,8 @@ use self::case_context::{
 };
 use self::diagnostics::{build_diagnostics_summary_section, build_recovery_hints_section};
 use self::enrichment_context::build_enrichment_context_section;
+use self::exploit_context::build_exploit_outcome_section;
+pub(crate) use self::exploit_context::exploit_finding_summary;
 use self::followups::build_follow_up_actions_section;
 use self::forensics_context::build_forensics_context_section;
 use self::playbook_context::build_playbook_context_section;
@@ -43,6 +46,9 @@ pub(crate) fn build_result_view_content(
         if !trimmed.is_empty() {
             sections.push(format!("Summary\n{}", trimmed));
         }
+    }
+    if let Some(exploit_outcome) = build_exploit_outcome_section(parsed.as_ref()) {
+        sections.push(format!("Exploit outcome\n{}", exploit_outcome));
     }
     if let Some(diagnostics) = build_diagnostics_summary_section(parsed.as_ref()) {
         sections.push(format!("Diagnostics\n{}", diagnostics));

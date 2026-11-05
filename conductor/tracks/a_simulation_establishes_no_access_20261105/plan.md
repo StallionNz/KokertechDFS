@@ -3,6 +3,10 @@
 **Track:** a_simulation_establishes_no_access_20261105
 **Source finding:** F-10 in SCAN_REPORT_Dfs_20261105.md
 
+Phase 5 covers R4 — the result-view half of the finding — and was added on
+2026-11-05 after the CLI work landed; the plan's own risk list had already named
+it as open.
+
 ## Phase 1: Red tests — the claim on both branches
 
 - [x] Task: In `tests/unit/test_bluetooth_exploit_registry_paths.py`, extend
@@ -88,13 +92,48 @@
 - [ ] Task: Conductor - User Manual Verification 'A simulation establishes no access'
   (Protocol in workflow.md)
 
+## Phase 5: The two result views name the finding (R4)
+
+- [x] Task: Replace the `exploit.run.bluetooth` stub in
+  `dfs_headless_cli/_tui_callback_exploit.py`, which returned
+  `success=False, error="Bluetooth exploitation not yet implemented"` and an
+  "is not implemented yet" message on both surfaces, with a real run of the
+  registered PoCs: one row per check (`results[]`), each carrying `outcome` and
+  `summary`. A request for one CVE narrows it; an unknown CVE is refused; a run
+  in which no check produced a verdict is an error rather than a success.
+- [x] Task: Put the verdict in one place. `classify_outcome` and
+  `summarize_outcome` in `dfs/modules/exploitation/results.py` name what a run
+  established — `dry_run` > `compromise` > `finding` > `clear` > `failed` — so
+  the views read a field instead of each re-deriving a verdict from `success` and
+  `metadata`.
+- [x] Task: Render it in the Rust TUI. New
+  `dfs-tui/src/app/results/exploit_context.rs` builds an **Exploit outcome**
+  section (`- Finding: …`, `- Simulated: …`, `- Checked: …`), wired into
+  `build_result_view_content`, and `apply_result` raises a detection as a `warn`
+  toast/log instead of an `info` one.
+- [x] Task: Render it in the desktop. `kokertechdfs/ui/result_view.py` shows an
+  amber banner (`COLORS["warning"]`, "Finding — …") and one **Finding** line per
+  detection, hides that line when there is none, and keeps the exports enabled
+  because the run did complete.
+- [x] Task: Verify — `pytest tests/unit/test_tui_callback_exploit.py
+  tests/gui/test_result_view_payloads.py tests/unit/test_exploit_outputs_reach_the_case.py`
+  (67 passed), the exploit unit/module set (412 passed), `cargo test` in
+  `dfs-tui` (193 passed), `cargo clippy --workspace --all-targets -- -D warnings`,
+  `ruff check`, `ruff format --check`, `ty check` and `cargo fmt --check` — all
+  exit 0. By hand: the real callback payload rendered through `ResultView` shows
+  the amber banner, the Finding line and enabled exports; a dry run shows no
+  Finding line; the live run is refused without a lab-mode scope.
+
 ## Risks
 
 - `success` is read by the CLI wrappers, the TUI result view and the case record. A
   detection turning false is correct under this track's rule but changes what a scripted
   exit status means, which is why R3 requires the message to carry the finding.
-- The TUI's result rendering may colour a row from `success`; a vulnerable-but-no-access
-  row must not read as "nothing happened".
+- ~~The TUI's result rendering may colour a row from `success`; a vulnerable-but-no-access
+  row must not read as "nothing happened".~~ Closed by Phase 5: both views read the
+  per-row `outcome`, which the Rust side reverses into a warning and the desktop into an
+  amber banner and a Finding line. A detection is still a completed action, so its
+  result stays exportable.
 - The three wrappers share a pattern but not code. Fixing one and copying the shape to
   the others is acceptable here; a shared helper would be a refactor this track does not
   need.

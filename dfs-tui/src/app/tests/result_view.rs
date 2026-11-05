@@ -757,3 +757,154 @@ fn apply_result_promotes_active_case_from_case_paths() {
     );
     assert!(app.pending_case_dir.is_none());
 }
+
+#[test]
+fn build_result_view_content_names_a_vulnerable_bluetooth_row_as_a_finding() {
+    let content = build_result_view_content(
+        Some("AA:BB:CC:DD:EE:FF is vulnerable to CVE-2017-0781 — no access was obtained."),
+        &[],
+        &serde_json::json!({
+            "vector": "bluetooth",
+            "target": "AA:BB:CC:DD:EE:FF",
+            "dry_run": false,
+            "results": [
+                {
+                    "exploit_cve": "CVE-2017-0781",
+                    "target_id": "AA:BB:CC:DD:EE:FF",
+                    "success": false,
+                    "access_level": "none",
+                    "shell_access": false,
+                    "root_access": false,
+                    "outcome": "finding",
+                    "summary": "AA:BB:CC:DD:EE:FF is vulnerable to CVE-2017-0781 — no access was obtained."
+                }
+            ]
+        })
+        .to_string(),
+        None,
+    );
+
+    assert!(content.contains("Exploit outcome"));
+    assert!(content.contains(
+        "- Finding: AA:BB:CC:DD:EE:FF is vulnerable to CVE-2017-0781 — no access was obtained."
+    ));
+}
+
+#[test]
+fn build_result_view_content_distinguishes_a_simulation_from_a_verdict() {
+    let content = build_result_view_content(
+        Some("Bluetooth check simulated (dry run)"),
+        &[],
+        &serde_json::json!({
+            "vector": "bluetooth",
+            "results": [
+                {
+                    "exploit_cve": "CVE-2019-9506",
+                    "target_id": "AA:BB:CC:DD:EE:FF",
+                    "access_level": "none",
+                    "outcome": "dry_run",
+                    "summary": "AA:BB:CC:DD:EE:FF · CVE-2019-9506 simulated — no device was touched"
+                },
+                {
+                    "exploit_cve": "CVE-2020-15802",
+                    "target_id": "AA:BB:CC:DD:EE:FF",
+                    "access_level": "none",
+                    "outcome": "clear",
+                    "summary": "AA:BB:CC:DD:EE:FF · CVE-2020-15802 — not vulnerable"
+                }
+            ]
+        })
+        .to_string(),
+        None,
+    );
+
+    assert!(content.contains(
+        "- Simulated: AA:BB:CC:DD:EE:FF · CVE-2019-9506 simulated — no device was touched"
+    ));
+    assert!(content.contains("- Checked: AA:BB:CC:DD:EE:FF · CVE-2020-15802 — not vulnerable"));
+    assert!(!content.contains("- Finding:"));
+}
+
+#[test]
+fn apply_result_toasts_a_detection_as_a_warning_not_a_plain_success() {
+    init_python();
+    let callback = pyo3::Python::attach(|py| py.None());
+    let mut app = App::new(callback);
+
+    app.apply_result(
+        "exploit.run.bluetooth",
+        CallbackResult {
+            ok: true,
+            message: Some(
+                "AA:BB:CC:DD:EE:FF is vulnerable to CVE-2017-0781 — no access was obtained."
+                    .to_string(),
+            ),
+            data_json: Some(
+                serde_json::json!({
+                    "vector": "bluetooth",
+                    "results": [
+                        {
+                            "exploit_cve": "CVE-2017-0781",
+                            "target_id": "AA:BB:CC:DD:EE:FF",
+                            "access_level": "none",
+                            "outcome": "finding",
+                            "summary": "AA:BB:CC:DD:EE:FF is vulnerable to CVE-2017-0781 — no access was obtained."
+                        }
+                    ]
+                })
+                .to_string(),
+            ),
+            job_json: None,
+            logs: None,
+            error: None,
+        },
+    );
+
+    assert!(
+        app.toasts
+            .iter()
+            .any(|toast| toast.level == "warn" && toast.message.contains("CVE-2017-0781")),
+        "a detection has to reach the operator as a warning, not an info chime"
+    );
+    assert!(app
+        .logs
+        .iter()
+        .any(|entry| entry.level == "warn" && entry.message.contains("no access")));
+}
+
+#[test]
+fn apply_result_keeps_a_plain_success_at_info_level() {
+    init_python();
+    let callback = pyo3::Python::attach(|py| py.None());
+    let mut app = App::new(callback);
+
+    app.apply_result(
+        "exploit.run.bluetooth",
+        CallbackResult {
+            ok: true,
+            message: Some("Bluetooth check simulated (dry run)".to_string()),
+            data_json: Some(
+                serde_json::json!({
+                    "vector": "bluetooth",
+                    "results": [
+                        {
+                            "exploit_cve": "CVE-2019-9506",
+                            "target_id": "AA:BB:CC:DD:EE:FF",
+                            "outcome": "dry_run",
+                            "summary": "simulated"
+                        }
+                    ]
+                })
+                .to_string(),
+            ),
+            job_json: None,
+            logs: None,
+            error: None,
+        },
+    );
+
+    assert!(app
+        .toasts
+        .iter()
+        .any(|toast| toast.level == "info" && toast.message.contains("simulated")));
+}

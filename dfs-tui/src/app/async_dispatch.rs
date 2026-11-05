@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::bridge::{self, CallbackResult};
 
-use super::results::extract_result_paths;
+use super::results::{exploit_finding_summary, extract_result_paths};
 use super::*;
 
 impl App {
@@ -201,9 +201,18 @@ impl App {
                     self.push_log(&log.level, log.message);
                 }
             }
+            // A detection arrives as a completed action, but it is not an
+            // ordinary success: the run established that the target is exposed
+            // and gained nothing from it. Reporting it at info level buried the
+            // finding among routine completions (F-10).
+            let finding = result_data
+                .as_deref()
+                .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                .and_then(|value| exploit_finding_summary(Some(&value)));
+            let feedback_level = if finding.is_some() { "warn" } else { "info" };
             if let Some(message) = result_message.clone() {
-                self.push_log("info", message.clone());
-                self.push_toast("info", message);
+                self.push_log(feedback_level, message.clone());
+                self.push_toast(feedback_level, message);
             }
             self.last_result_message = result_message.clone();
             self.last_result_paths =
@@ -282,12 +291,16 @@ impl App {
             }
             self.pending_case_dir = None;
             if result_message.is_none() {
-                if fallback_message.is_none() {
-                    fallback_message =
-                        success_feedback_message(action, self.config_path.as_deref());
-                }
-                if let Some(message) = fallback_message {
-                    self.push_feedback("info", message);
+                if let Some(finding) = finding {
+                    self.push_feedback("warn", finding);
+                } else {
+                    if fallback_message.is_none() {
+                        fallback_message =
+                            success_feedback_message(action, self.config_path.as_deref());
+                    }
+                    if let Some(message) = fallback_message {
+                        self.push_feedback("info", message);
+                    }
                 }
             }
         } else {

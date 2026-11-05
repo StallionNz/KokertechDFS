@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+from kokertechdfs.theme.tokens import COLORS
 from kokertechdfs.ui.result_view import _GRID_ROW_CAP, ResultView
 
 pytestmark = pytest.mark.gui
@@ -241,5 +242,75 @@ def test_clear_removes_the_cap_note(qapp) -> None:
 
         assert view.grid_cap_note.text() == ""
         assert view.grid_cap_note.isVisibleTo(view) is False
+    finally:
+        view.deleteLater()
+
+
+# ---------------------------------------------------------------------------
+# A vulnerable-but-no-access row is a finding, not a failed action
+# ---------------------------------------------------------------------------
+
+_FINDING_SENTENCE = "AA:BB:CC:DD:EE:FF is vulnerable to CVE-2017-0781 — no access was obtained."
+
+
+def _bluetooth_finding_result() -> dict:
+    return {
+        "ok": True,
+        "message": _FINDING_SENTENCE,
+        "data": {
+            "vector": "bluetooth",
+            "target": "AA:BB:CC:DD:EE:FF",
+            "results": [
+                {
+                    "exploit_cve": "CVE-2017-0781",
+                    "target_id": "AA:BB:CC:DD:EE:FF",
+                    "success": False,
+                    "access_level": "none",
+                    "shell_access": False,
+                    "root_access": False,
+                    "outcome": "finding",
+                    "summary": _FINDING_SENTENCE,
+                }
+            ],
+        },
+    }
+
+
+def test_a_vulnerable_but_no_access_row_is_shown_as_a_finding(qapp) -> None:
+    """`success: false` under a detection is the defect: it read as a failed run."""
+    view = ResultView()
+    try:
+        view.show_result(_bluetooth_finding_result())
+
+        assert view.finding_note.isVisibleTo(view) is True
+        assert _FINDING_SENTENCE in view.finding_note.text()
+        assert view.banner.text().lower().startswith("finding")
+        assert COLORS["warning"] in view.banner.styleSheet()
+        # The check ran, so its result is still exportable evidence.
+        assert view.export_buttons["json"].isEnabled() is True
+    finally:
+        view.deleteLater()
+
+
+def test_a_run_without_a_finding_leaves_the_finding_row_hidden(qapp) -> None:
+    view = ResultView()
+    try:
+        view.show_result({"ok": False, "error": "socket closed"})
+
+        assert view.finding_note.isVisibleTo(view) is False
+        assert view.finding_note.text() == ""
+        assert view.banner.text() == "socket closed"
+    finally:
+        view.deleteLater()
+
+
+def test_clear_resets_the_finding_row(qapp) -> None:
+    view = ResultView()
+    try:
+        view.show_result(_bluetooth_finding_result())
+        view.clear()
+
+        assert view.finding_note.isVisibleTo(view) is False
+        assert view.finding_note.text() == ""
     finally:
         view.deleteLater()

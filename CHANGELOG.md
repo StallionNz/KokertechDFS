@@ -30,6 +30,22 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A Bluetooth detection reaches the TUI and the desktop result view as a
+  finding.** Both surfaces dispatch `exploit.run.bluetooth` through the shared
+  action callback, which answered "Bluetooth exploitation is not implemented
+  yet" without ever running a check — and had it run one, the payload's
+  `success: false` would have coloured the row as a failed action, because a
+  detection carries no access. The action now runs every registered Bluetooth
+  PoC (`--cve` narrows it to one) and returns one row per check, each labelled
+  with what the run established: `compromise` (access obtained), `finding`
+  (vulnerable, no access), `clear` (checked, not vulnerable), `dry_run`
+  (simulated) or `failed` (no verdict). `classify_outcome` in
+  `dfs/modules/exploitation/results.py` owns that rule, so the wording cannot
+  drift between surfaces. The Rust TUI result view prints an **Exploit outcome**
+  section from those rows and raises a detection as a warning instead of an
+  info toast; the desktop result view shows an amber banner and one **Finding**
+  line per detection, keeping the run exportable because it did complete. A run
+  in which no check produced a verdict is still reported as a failure.
 - **A Bluetooth dry run and a vulnerability detection no longer report access.**
   Both branches of the three Bluetooth PoC wrappers claimed a compromise they
   did not have: a dry run — lab mode, no device touched — returned
