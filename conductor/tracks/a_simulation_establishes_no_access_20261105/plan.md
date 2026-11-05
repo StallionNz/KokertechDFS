@@ -124,6 +124,31 @@ it as open.
   the amber banner, the Finding line and enabled exports; a dry run shows no
   Finding line; the live run is refused without a lab-mode scope.
 
+## Phase 6: The auto orchestrator keeps the detection
+
+- [x] Task: `AutoExploiter._try_bluetooth`
+  (`dfs/modules/exploitation/auto_exploit.py`) returned only a run with
+  `success=True`, so a detection — `success=False` by design — was discarded and
+  replaced by "No Bluetooth exploits succeeded". It now keeps the first
+  detection as the vector's answer; access still outranks it.
+- [x] Task: `dfs exploit auto` (`dfs_headless_cli/exploit/__init__.py`) printed
+  "Automatic exploitation failed" for that result. It now prints
+  `summarize_outcome(result)` in the finding arm, and the registered
+  `exploit-auto` artifact keeps `vulnerable` beside `success`.
+- [x] Task: Verify —
+  `pytest tests/unit/test_auto_exploit.py tests/unit/test_exploit_cli_wrappers.py
+  tests/unit/test_exploit_auto_authorization.py
+  tests/unit/test_exploit_outputs_reach_the_case.py -q` → 69 passed, exit 0;
+  `ruff check`, `ruff format --check`, `ty check` exit 0. With the two source
+  files reverted, three of the four new tests failed:
+  `TestTryBluetooth::test_a_detection_is_returned_instead_of_discarded`,
+  `TestTryBluetooth::test_the_orchestrator_does_not_call_a_detection_all_failed`
+  (the detection came back as "No Bluetooth exploits succeeded") and
+  `TestAutoCLI::test_a_detection_is_named_instead_of_a_failure` ("Automatic
+  exploitation failed"). The fourth, `test_access_still_wins_over_an_earlier_
+  detection`, passes both ways by design: it guards the ordering of the new
+  branch, not the bug.
+
 ## Risks
 
 - `success` is read by the CLI wrappers, the TUI result view and the case record. A

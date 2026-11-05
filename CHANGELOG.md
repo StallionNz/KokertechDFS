@@ -30,6 +30,16 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **`dfs exploit auto` names a Bluetooth detection instead of reporting every
+  vector failed.** `AutoExploiter._try_bluetooth` returned only a run with
+  `success=True`, so a check that found the target unpatched — `success=False`,
+  because a detection is not access — was thrown away and replaced by "No
+  Bluetooth exploits succeeded". The first detection is now the vector's answer
+  (access still outranks it), and the command prints
+  `<target> is vulnerable to <CVE> — no access was obtained` instead of
+  "Automatic exploitation failed". The registered `exploit-auto` artifact keeps
+  `vulnerable` beside `success`, so the bundle still separates a vulnerable
+  target from a clean one.
 - **A Bluetooth detection reaches the TUI and the desktop result view as a
   finding.** Both surfaces dispatch `exploit.run.bluetooth` through the shared
   action callback, which answered "Bluetooth exploitation is not implemented

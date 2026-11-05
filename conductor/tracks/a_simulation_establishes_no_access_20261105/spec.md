@@ -106,6 +106,16 @@ authorisation gate.
   `test_a_vulnerable_but_no_access_row_is_shown_as_a_finding`, all of which failed
   before the change.
 
+- [x] `dfs exploit auto` reports a Bluetooth detection as a finding rather than a
+failed run. `AutoExploiter._try_bluetooth` keeps the first detection as the
+vector's answer (access still outranks it) and the command prints
+`summarize_outcome(result)` instead of "Automatic exploitation failed", while the
+registered `exploit-auto` artifact keeps `vulnerable` beside `success`. Pinned by
+`TestTryBluetooth` in `tests/unit/test_auto_exploit.py` and
+`TestAutoCLI::test_a_detection_is_named_instead_of_a_failure` in
+`tests/unit/test_exploit_cli_wrappers.py`, which failed on "No Bluetooth exploits
+succeeded" and "Automatic exploitation failed" before the change.
+
 ## Decision recorded
 
 `success` means "the run observed an outcome", and a detection is an observed outcome —
