@@ -40,6 +40,15 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **Closing a window during a bundle export no longer freezes the shell.**
+  `closeEvent` cancelled the export and then joined its thread with a bare
+  `worker.wait(5000)`, so a cancel that only lands between artifacts — one
+  large artifact holds it — stopped the event loop for up to five seconds,
+  twice, beside a lane wait that had just been rewritten to pump in 25 ms
+  slices for exactly this reason. `ExportOrchestrator.wait_for_export` now
+  joins in the same slices and the window passes its close-path pump, so the
+  banner paints, timers keep firing and the wait stays cancellable. Without a
+  pump it is the blocking join it always was, for callers outside the GUI.
 - **An exploitation result is no longer exported as a chain-of-custody exhibit.**
   The GUI chose its report template with `"chain_summary" in result or
   "evidence_count" in result`, and every exploitation result serialises an

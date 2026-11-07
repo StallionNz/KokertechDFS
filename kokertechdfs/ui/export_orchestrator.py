@@ -17,13 +17,21 @@ Usage::
 
 from __future__ import annotations
 
+import logging
 import threading
-from typing import TYPE_CHECKING, Any
+import time
+from typing import TYPE_CHECKING, Any, Callable
 
 from PySide6.QtCore import QObject, QThread, Signal
 from PySide6.QtWidgets import QWidget
 
 from kokertechdfs.theme.tokens import COLORS
+
+_log = logging.getLogger(__name__)
+
+# The export join polls at the cadence the lane waits use, so a close path has
+# one rhythm rather than two.
+_EXPORT_JOIN_POLL_MS = 25
 
 if TYPE_CHECKING:
     from kokertechdfs.ui.result_view import ResultView
@@ -285,12 +293,37 @@ class ExportOrchestrator(QObject):
         self._log("warning", "Bundle export cancelled by the operator; no bundle is published.")
         return True
 
-    def wait_for_export(self, timeout_ms: int = 5000) -> bool:
-        """Join the export thread before the owning window is destroyed."""
+    def wait_for_export(
+        self, timeout_ms: int = 5000, *, pump: Callable[[], None] | None = None
+    ) -> bool:
+        """Join the export thread before the owning window is destroyed.
+
+        The join is the last thing ``closeEvent`` does after asking the export
+        to cancel, and a cancel only lands between artifacts, so one large
+        artifact can hold it for the whole timeout.  ``worker.wait(timeout_ms)``
+        spent that time with the event loop stopped; the join now proceeds in
+        ``_EXPORT_JOIN_POLL_MS`` slices and *pump* runs between them — the same
+        shape ``WorkerScheduler.finish_lanes`` uses for the lanes.  Without a
+        pump this is the blocking join it always was.
+
+        Returns False when the worker outlived *timeout_ms*; the caller keeps
+        the window open rather than destroying a live thread.
+        """
         worker = self._export_worker
         if worker is None:
             return True
-        return worker.wait(timeout_ms)
+        deadline = time.monotonic() + (timeout_ms / 1000)
+        while worker.isRunning():
+            if pump is not None:
+                try:
+                    pump()
+                except Exception:  # noqa: BLE001 — a broken pump must not hang the close
+                    _log.exception("export-join pump raised; continuing the wait")
+            if worker.wait(_EXPORT_JOIN_POLL_MS):
+                return True
+            if time.monotonic() >= deadline:
+                return False
+        return True
 
     def _set_cancel_mode(self, active: bool) -> None:
         if self._result_view is not None:

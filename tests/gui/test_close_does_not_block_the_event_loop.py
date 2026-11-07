@@ -103,6 +103,87 @@ def test_cancel_drops_the_queued_actions_but_waits_for_the_running_one(qapp, tra
     assert any("Cancel" in text or "cancel" in text for text in banners), banners
 
 
+class _AcceptedBundleDialog:
+    """Stand-in for the modal bundle dialog: no one is here to click Export."""
+
+    class DialogCode:
+        Accepted = 1
+
+    def __init__(self, **kwargs: object) -> None:
+        self.kwargs = kwargs
+
+    def exec(self) -> int:
+        return self.DialogCode.Accepted
+
+    def selection(self) -> dict:
+        return {}
+
+
+def _pump_until(qapp, condition, timeout: float = 5.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        qapp.processEvents()
+        if condition():
+            return True
+        time.sleep(0.005)
+    qapp.processEvents()
+    return condition()
+
+
+def test_closing_while_a_bundle_export_runs_keeps_the_loop_alive(
+    qapp, tracked, monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    """The export join was the one unpumped wait left in the close path.
+
+    ``closeEvent`` cancelled the export and then joined it with a bare
+    ``worker.wait(5000)``.  Cancel is cooperative between artifacts, so one
+    large artifact held the GUI thread for the whole timeout with nothing on
+    screen — beside a lane wait that pumps in 25 ms slices for exactly this
+    reason (scan F-21).  A timer only fires while the loop runs, so the tick
+    count measured from inside ``close()`` is the measure of the fix.
+    """
+    import kokertechdfs.exports as exports_mod
+
+    def slow_export(case_dir, *, progress=None, cancelled=None, **kwargs):
+        if progress is not None:
+            progress(0, 1)
+        time.sleep(1.2)
+        return {"output": "bundle.zip", "bundle_path": "bundle.zip"}
+
+    monkeypatch.setattr(exports_mod, "export_case_bundle", slow_export)
+    monkeypatch.setattr(
+        "kokertechdfs.ui.export_dialog.BundleExportDialog", _AcceptedBundleDialog
+    )
+
+    window = tracked(ModuleWindow(_module(), lambda action_id, params: {"ok": True}))
+    window.set_case_context("CASE-EXPORT", str(tmp_path))
+    monkeypatch.setattr(
+        window._export_orch, "_discover_bundle_filters", lambda: ([], [], [], None)
+    )
+    window._export_orch.bundle_export()
+    assert _pump_until(qapp, window._export_orch.export_in_progress), (
+        "the bundle export never started"
+    )
+
+    ticks: list[float] = []
+    ticker = QTimer()
+    ticker.setInterval(10)
+    ticker.timeout.connect(lambda: ticks.append(time.monotonic()))
+    ticker.start()
+
+    started_at = time.monotonic()
+    window.close()
+    elapsed = time.monotonic() - started_at
+    ticker.stop()
+
+    assert elapsed < 5.0, f"close blocked for {elapsed:.1f}s on a 1.2s export"
+    assert len(ticks) >= 5, (
+        f"the event loop stopped while joining the export ({len(ticks)} ticks in "
+        f"{elapsed:.2f}s): a timer can only fire if the join pumps the loop"
+    )
+    assert window.isHidden(), "the window stayed open after the export joined"
+
+
 def test_quitting_keeps_the_loop_alive_while_a_popup_finishes(qapp, tracked):
     from kokertechdfs.ui.main_window import MainWindow
 

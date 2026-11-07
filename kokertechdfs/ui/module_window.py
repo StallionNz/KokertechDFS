@@ -769,7 +769,7 @@ class ModuleWindow(FadeInDialogMixin, QDialog):
         # window would be destroyed while the worker is still writing.
         if self._export_orch.export_in_progress():
             self._export_orch.cancel_export()
-        export_joined = self._export_orch.wait_for_export()
+        export_joined = self._export_orch.wait_for_export(pump=self._pump_during_close)
 
         lanes = self._scheduler.begin_close()
         if not lanes:
@@ -801,7 +801,9 @@ class ModuleWindow(FadeInDialogMixin, QDialog):
         finally:
             self._finishing = False
 
-        if still_running or not self._export_orch.wait_for_export():
+        if still_running or not self._export_orch.wait_for_export(
+            pump=self._pump_during_close
+        ):
             summary = self.finishing_summary() or "the running action"
             message = f"Still finishing {summary}; the window will close when it returns."
             self._finishing_label.setText(message)
