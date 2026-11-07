@@ -455,3 +455,109 @@ def test_a_readable_database_does_not_claim_an_unreadable_header(
     assert summary["wal_error"] is None
     assert summary["wal_parse_stopped_at_frame"] is None
     assert summary["wal_rejected_frames"] == 0
+
+
+def _framed_journal(
+    page_image: bytes,
+    *,
+    page_size: int = 4096,
+    checksum: bytes = b"1[J\x00",
+    zeroed: bool = False,
+) -> bytes:
+    """One record of a real rollback journal: header sector, then the record.
+
+    The fields are the ones SQLite writes — magic, record count, nonce, original
+    page count, sector size, page size. With ``zeroed`` the first twenty bytes are
+    cleared and the record count left at zero, which is exactly what a clean
+    PERSIST commit leaves behind; the sector and page sizes survive it.
+    """
+    header = bytearray(28)
+    header[0:8] = b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7"
+    header[8:12] = (1).to_bytes(4, "big")
+    header[12:16] = (0x1234).to_bytes(4, "big")
+    header[16:20] = (2).to_bytes(4, "big")
+    header[20:24] = page_size.to_bytes(4, "big")
+    header[24:28] = page_size.to_bytes(4, "big")
+    if zeroed:
+        header[0:20] = b"\x00" * 20
+    record = (1).to_bytes(4, "big") + page_image.ljust(page_size, b"\x00") + checksum
+    return bytes(header).ljust(page_size, b"\x00") + record
+
+
+def test_a_journal_page_image_does_not_absorb_its_record_checksum(tmp_path: pathlib.Path) -> None:
+    """A carved URL must not gain a trailing character from the journal's framing.
+
+    This is the CFTT SFT-03 flake, pinned deterministically. The journal's page
+    image ends with a recovered URL, and the next five bytes in the file are the
+    record's page number and checksum. SQLite seeds that checksum from a random
+    header nonce, so under the old raw byte scan the carved value was
+    ``https://cftt.example/deleted/103`` on some runs and
+    ``https://cftt.example/deleted/1031[J`` on others — the same evidence, a
+    different identity, so the conformance case failed about once in twenty runs.
+
+    The URL here ends on the page image's last byte and the checksum is printable
+    on purpose: without record framing the run continues into it.
+    """
+    url = b"https://cftt.example/deleted/103"
+    page_size = 4096
+    db = tmp_path / "framed.db"
+    db.write_bytes(_sqlite_header(page_size))
+    (tmp_path / "framed.db-journal").write_bytes(
+        _framed_journal(b"\x00" * (page_size - len(url)) + url, page_size=page_size)
+    )
+
+    out = recover_deleted_records(db, max_fragments=50)
+    texts = [fragment["text"] for fragment in out["fragments"]]
+
+    assert url.decode() in texts
+    assert not any("1031" in text for text in texts), texts[:5]
+    assert not any("[J" in text for text in texts), "the record checksum was carved as evidence"
+    assert out["summary"]["source_counts"]["rollback-journal"] >= 1
+
+
+def test_a_journal_zeroed_by_a_clean_commit_is_still_framed(tmp_path: pathlib.Path) -> None:
+    """The real CFTT fixture's journal: magic and count zeroed, framing intact.
+
+    A clean PERSIST commit clears the magic, record count, nonce and original page
+    count but leaves the sector and page sizes, so the records are still there and
+    still aligned — the count is a bound, not the shape. Bailing out to a raw scan
+    on a zeroed magic is what kept the SFT-03 flake alive after the framing was
+    added, because the conformance fixture's journal is exactly this shape
+    (measured: first 20 bytes zero, sector 512, page 4096, five records, 21,032
+    bytes).
+    """
+    url = b"https://cftt.example/deleted/103"
+    page_size = 4096
+    db = tmp_path / "zeroed.db"
+    db.write_bytes(_sqlite_header(page_size))
+    (tmp_path / "zeroed.db-journal").write_bytes(
+        _framed_journal(b"\x00" * (page_size - len(url)) + url, page_size=page_size, zeroed=True)
+    )
+
+    out = recover_deleted_records(db, max_fragments=50)
+    texts = [fragment["text"] for fragment in out["fragments"]]
+
+    assert url.decode() in texts
+    assert not any("[J" in text for text in texts), "the record checksum was carved as evidence"
+    assert out["summary"]["source_counts"]["rollback-journal"] >= 1
+
+
+def test_a_journal_with_no_framing_at_all_is_scanned_as_bytes(tmp_path: pathlib.Path) -> None:
+    """Without a usable header the file is still read, just unframed.
+
+    This is the documented limitation of the framing fix: a journal with no sector
+    or page size has no alignment to trust, and refusing it would throw away the
+    page images it holds, so it is scanned whole. The test keeps that fallback from
+    being deleted in a future tidy-up.
+    """
+    db = tmp_path / "unframed.db"
+    db.write_bytes(_sqlite_header())
+    (tmp_path / "unframed.db-journal").write_bytes(
+        (b"\x00" * 512 + b"https://example.com/unframed").ljust(4096, b"\x00")
+    )
+
+    out = recover_deleted_records(db, max_fragments=50)
+    texts = [fragment["text"] for fragment in out["fragments"]]
+
+    assert "https://example.com/unframed" in texts
+    assert out["summary"]["source_counts"]["rollback-journal"] >= 1

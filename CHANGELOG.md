@@ -40,6 +40,20 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A rollback journal is carved as records, not as one byte run.** A journal is
+  framing around page images — a 28-byte header, then `[page number:4][page
+  image][checksum:4]` per record — and the recovery scan read the whole file as a
+  single run, so the last printable run of a page image continued into the next
+  record's page number and checksum. SQLite seeds that checksum from a random
+  header nonce, so the carved value changed between two runs over byte-identical
+  evidence: the CFTT SFT-03 PERSIST case recovered
+  `https://cftt.example/deleted/103` on some runs and
+  `https://cftt.example/deleted/1031[J` on others, failing "not every deleted row
+  was recovered" about once in twenty runs (measured 4 in 80 before the fix, 0 in
+  80 after). Journals with a readable header are now scanned record by record,
+  with each fragment's offset pointing at the page image byte it came from; a
+  journal whose header a clean PERSIST commit zeroed is still scanned whole,
+  because its page images are evidence and refusing them would lose it.
 - **A bundle export can no longer destroy its own worker thread.**
   `_BundleExportWorker` was constructed with `parent=self`, so freeing the
   orchestrator destroyed the child `QThread` — including while the export it ran

@@ -22,6 +22,14 @@ SCAN_CHUNK_BYTES = 8 * 1024 * 1024
 #: it is still read whole. Each run is attributed to the segment it starts in.
 SEGMENT_CARRY_BYTES = 64 * 1024
 
+#: A rollback journal's first eight bytes. SQLite zeroes them on a clean commit
+#: in PERSIST mode, which is why the magic decides framing rather than validity.
+_JOURNAL_MAGIC = b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7"
+
+#: A rollback journal header: magic, record count, nonce, original page count,
+#: sector size, page size.
+_JOURNAL_HEADER_BYTES = 28
+
 #: The WAL header's magic, less its low bit: that bit selects the checksum word
 #: order, so 0x377f0682 and 0x377f0683 are both real files.
 _WAL_MAGIC = 0x377F0682
@@ -263,22 +271,87 @@ def _recovery_sources(
     journal_path, wal_path = _sidecar_paths(db_path)
     if journal_path.exists():
         with _InputReader(journal_path, budget=budget) as journal:
-            sources.append(
-                {
-                    "source_kind": "rollback-journal",
-                    "origin": str(journal_path),
-                    "offset": 0,
-                    "path": journal.path,
-                    "length": journal.limit,
-                    "truncated": journal.truncated,
-                }
-            )
+            records = _journal_records(journal, origin=str(journal_path))
+            if records is not None:
+                sources.extend(records)
+            else:
+                sources.append(
+                    {
+                        "source_kind": "rollback-journal",
+                        "origin": str(journal_path),
+                        "offset": 0,
+                        "path": journal.path,
+                        "length": journal.limit,
+                        "truncated": journal.truncated,
+                    }
+                )
     wal_report = _wal_report(status="absent")
     if wal_path.exists():
         with _InputReader(wal_path, budget=budget) as wal:
             frames, wal_report = _wal_frames(wal, origin=str(wal_path))
             sources.extend(frames)
     return sources, wal_report
+
+
+def _journal_records(journal: _InputReader, *, origin: str) -> list[dict[str, Any]] | None:
+    """The page images a framed rollback journal holds, one source per record.
+
+    A journal is framing around page images: a 28-byte header in the first sector,
+    then records of ``[page number:4][page image:page_size][checksum:4]``. Scanning
+    the file as one byte run splices record framing onto the evidence — the last
+    printable run of a page image continues into the next record's page number and
+    checksum. SQLite seeds that checksum from a random header nonce, so whether
+    those bytes are printable changes between two runs over identical evidence,
+    and a carved URL can acquire a trailing digit that never existed: the CFTT
+    SFT-03 case read ``https://cftt.example/deleted/103`` as ``deleted/1031[J``
+    whenever the random checksum bytes happened to be printable.
+
+    A clean PERSIST commit zeroes the magic, the record count, the nonce and the
+    original page count, but not the sector and page sizes, so such a journal is
+    still framed and is walked to the end of the file: the record count is a
+    bound, not the shape. Only a file with no usable framing at all returns
+    ``None`` and is scanned as raw bytes, because refusing it would discard the
+    page images it still holds — the whole reason a hard-stopped database is
+    recoverable.
+    """
+    header = journal.read_at(0, _JOURNAL_HEADER_BYTES)
+    if len(header) < _JOURNAL_HEADER_BYTES:
+        return None
+    sector = int.from_bytes(header[20:24], "big")
+    page_size = int.from_bytes(header[24:28], "big")
+    if (
+        sector < _JOURNAL_HEADER_BYTES
+        or sector > _WAL_MAX_PAGE_SIZE
+        or sector & (sector - 1)
+        or page_size < _WAL_MIN_PAGE_SIZE
+        or page_size > _WAL_MAX_PAGE_SIZE
+        or page_size & (page_size - 1)
+    ):
+        return None
+    record_bytes = 4 + page_size + 4
+    records = int.from_bytes(header[8:12], "big")
+    if header[:8] != _JOURNAL_MAGIC or records <= 0:
+        records = (journal.limit - sector) // record_bytes
+    out: list[dict[str, Any]] = []
+    offset = sector
+    for _ in range(records):
+        if offset + record_bytes > journal.limit:
+            break
+        page = journal.read_at(offset + 4, page_size)
+        if len(page) < page_size:
+            break
+        out.append(
+            {
+                "source_kind": "rollback-journal",
+                "origin": origin,
+                # The page image's own offset, not the record's: a fragment's
+                # offset has to point at the byte it was carved from.
+                "offset": offset + 4,
+                "blob": page,
+            }
+        )
+        offset += record_bytes
+    return out or None
 
 
 def _fragments_from_source(source: dict[str, Any], *, limit: int) -> list[dict[str, Any]]:
