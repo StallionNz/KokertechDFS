@@ -9,23 +9,23 @@ Structural map of this repository, generated from the tree: Python imports parse
 with `ast`, Rust `use` edges matched by regex. Counts are files and non-blank,
 non-comment lines.
 
-- **Python**: 649 modules under `dfs`, `dfs_headless_cli`, `kokertechdfs`, `tests`, `scripts` · 128,653 lines
-- **Rust**: 111 files in `dfs-core`, `dfs-tui` · 23,022 lines
+- **Python**: 649 modules under `dfs`, `dfs_headless_cli`, `kokertechdfs`, `tests`, `scripts` · 128,942 lines
+- **Rust**: 111 files in `dfs-core`, `dfs-tui` · 23,067 lines
 - **Skipped** (build output, vendored tooling, historical scans): `.agents`, `.git`, `.scratch`, `.venv`, `.venv-312`, `__pycache__`, `build`, `dfs_core.egg-info`, `dist`, `kokertechdfs.egg-info`, `node_modules`, `target`, `_audit*`, `_xray_scan`
 
 ## 1. Where things live
 
 | Area | Files | Lines | Test files importing it |
 | --- | --- | --- | --- |
-| `tests` | 289 | 44,771 | 11 |
+| `tests` | 289 | 44,988 | 11 |
 | `dfs_headless_cli` | 54 | 18,861 | 52 |
 | `dfs-tui` | 93 | 18,678 | 0 |
 | `dfs.modules.exploitation` | 45 | 12,278 | 34 |
-| `kokertechdfs` | 46 | 10,735 | 59 |
+| `kokertechdfs` | 46 | 10,770 | 59 |
 | `dfs.core` | 46 | 8,472 | 111 |
 | `scripts` | 19 | 4,624 | 0 |
-| `dfs-core` | 18 | 4,344 | 0 |
-| `dfs.modules.reporting` | 10 | 4,207 | 19 |
+| `dfs-core` | 18 | 4,389 | 0 |
+| `dfs.modules.reporting` | 10 | 4,244 | 19 |
 | `dfs.modules.forensics` | 18 | 3,191 | 16 |
 | `dfs_headless_cli.exploit` | 9 | 3,125 | 6 |
 | `dfs.modules.apk` | 17 | 3,094 | 16 |
@@ -60,7 +60,7 @@ flowchart LR
     n_dfs_modules_forensics["dfs.modules.forensics<br/>18 files · 3191 lines"]
     n_dfs_modules_intelligence["dfs.modules.intelligence<br/>8 files · 1225 lines"]
     n_dfs_modules_network["dfs.modules.network<br/>8 files · 1118 lines"]
-    n_dfs_modules_reporting["dfs.modules.reporting<br/>10 files · 4207 lines"]
+    n_dfs_modules_reporting["dfs.modules.reporting<br/>10 files · 4244 lines"]
     n_dfs_modules_runtime["dfs.modules.runtime<br/>15 files · 2321 lines"]
     n_dfs_modules_security["dfs.modules.security<br/>17 files · 2565 lines"]
   end
@@ -70,15 +70,15 @@ flowchart LR
     n_dfs_headless_cli_exploit["dfs_headless_cli.exploit<br/>9 files · 3125 lines"]
   end
   subgraph gui["Desktop GUI (kokertechdfs/)"]
-    n_kokertechdfs["kokertechdfs<br/>46 files · 10735 lines"]
+    n_kokertechdfs["kokertechdfs<br/>46 files · 10770 lines"]
   end
   subgraph native["Native + TUI (Rust)"]
-    n_rust_dfs_core["dfs-core<br/>18 files · 4344 lines"]
+    n_rust_dfs_core["dfs-core<br/>18 files · 4389 lines"]
     n_rust_dfs_tui["dfs-tui<br/>93 files · 18678 lines"]
   end
   subgraph harness["Tests and scripts"]
     n_scripts["scripts<br/>19 files · 4624 lines"]
-    n_tests["tests<br/>289 files · 44771 lines"]
+    n_tests["tests<br/>289 files · 44988 lines"]
   end
   n_dfs -->|"6 files"| n_dfs_core
   n_dfs -->|"2 files"| n_dfs_modules_ai
@@ -142,7 +142,7 @@ flowchart LR
   n_tests -->|"67 files"| n_dfs_headless_cli
   n_tests -->|"9 files"| n_dfs_headless_cli_actions
   n_tests -->|"6 files"| n_dfs_headless_cli_exploit
-  n_tests -->|"134 files"| n_kokertechdfs
+  n_tests -->|"135 files"| n_kokertechdfs
 ```
 
 ## 3. Entry points
@@ -160,7 +160,7 @@ flowchart LR
 | From | To | Files |
 | --- | --- | --- |
 | `tests` | `dfs.core` | 192 |
-| `tests` | `kokertechdfs` | 134 |
+| `tests` | `kokertechdfs` | 135 |
 | `dfs_headless_cli` | `dfs.core` | 108 |
 | `tests` | `dfs_headless_cli` | 67 |
 | `tests` | `dfs.modules.exploitation` | 65 |
@@ -241,7 +241,7 @@ _19 further edges with a lower file count are omitted._
 | `dfs.core.acquisition` | 18 | `dfs.modules.apk.secrets`, `dfs.modules.apk.vulnerability`, `dfs.modules.credentials._keystore_inventory` (+15) |
 | `dfs.core` | 17 | `tests.unit.test_apk_device_pull`, `tests.unit.test_artifact_registration_scope`, `tests.unit.test_case_event_chain` (+14) |
 | `dfs.modules.exploitation.authorization` | 17 | `dfs.modules.exploitation`, `dfs.modules.exploitation.action_policy`, `dfs.modules.exploitation.base` (+14) |
-| `kokertechdfs.exports` | 16 | `kokertechdfs.ui.export_dialog`, `kokertechdfs.ui.export_orchestrator`, `kokertechdfs.ui.main_window` (+13) |
+| `kokertechdfs.exports` | 17 | `kokertechdfs.ui.export_dialog`, `kokertechdfs.ui.export_orchestrator`, `kokertechdfs.ui.main_window` (+14) |
 | `dfs.core._case_store` | 14 | `dfs.core._case_artifacts`, `dfs.core._case_common`, `dfs.core._case_jobs` (+11) |
 | `dfs.core.config` | 14 | `dfs.core.health`, `dfs.core.logging`, `dfs_headless_cli._tui_callback_helpers` (+11) |
 | `kokertechdfs.ui.case_context_dialog` | 14 | `kokertechdfs.case_flow`, `kokertechdfs.case_persistence`, `kokertechdfs.launcher` (+11) |
@@ -255,7 +255,7 @@ No import cycle: every strongly connected component is a single module.
 
 | Crate | Files | Lines | Most-reached modules (`use crate::…`) |
 | --- | --- | --- | --- |
-| `dfs-core` | 18 | 4,344 | — |
+| `dfs-core` | 18 | 4,389 | — |
 | `dfs-tui` | 93 | 18,678 | `app` (23), `ui` (9), `bridge` (4) |
 
 Declared crate dependencies (Cargo path deps):
