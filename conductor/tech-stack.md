@@ -5,7 +5,7 @@
 - **Python `>=3.12`** (`pyproject.toml`, `target-version = "py312"`) — the engine,
   GUI, CLI and tests. The floor is declared and must stay exercised: 3.12.10 is
   installed and `scripts/check_python_floor.py` runs the gate under it, green on
-  2026-10-28: 2,189 passed, 4 skipped, 12 deselected on Python 3.12.10. The crash
+  2026-11-08: 2,472 passed, 4 skipped, 12 deselected on Python 3.12.10. The crash
   before it was the cyclic collector freeing Qt wrappers on a worker thread;
   `tests/gui/conftest.py` now collects on the event-loop thread after every test.
   See `AGENTS.md`.

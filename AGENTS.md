@@ -117,7 +117,7 @@ widget. Re-quote a total only from a run of the command, never by adding the
 number of tests a change appears to introduce, and never by repeating an older
 figure.
 
-Verified 2026-11-07 on Python 3.12.10 with the command above: **2,463 passed,
+Verified 2026-11-08 on Python 3.12.10 with the command above: **2,472 passed,
 4 skipped, 12 deselected (the `integration` marker), exit 0.**
 
 It was red earlier the same day, and the reason is worth keeping. pytest died with

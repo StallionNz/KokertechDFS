@@ -456,7 +456,8 @@ in this section belong to the first scan.
   2026-10-28: green again** — 2,189 passed, 4 skipped, 12 deselected on 3.12.10,
   exit 0, after the collector was moved onto the event-loop thread in
   `tests/gui/conftest.py`; the access violation it fixes is recorded in
-  `AGENTS.md`. `cargo deny
+  `AGENTS.md`. **Re-run 2026-11-08: green** — 2,472 passed, 4 skipped,
+  12 deselected on 3.12.10, exit 0. `cargo deny
   check` is warning-free too: four dead `[licenses].allow` entries —
   `bzip2-1.0.6`, `MIT-0`, `CC0-1.0` and `MPL-2.0` — were removed on
   2026-10-20, and the twelve advisory ignores are unchanged.
