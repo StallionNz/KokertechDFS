@@ -137,7 +137,7 @@ events.
 | F-5, F-6, F-14 | [Disclose every cap the analyses apply](./tracks/disclose_every_forensics_cap_20261031/) | bugfix | medium |
 | F-8, F-16 | [Narrow the event-chain claim, then anchor the record outside the case](./tracks/narrow_the_event_chain_claim_and_anchor_it_outside_20261031/) | refactor | medium |
 
-### 2026-11-05 scan — 0 not started, 4 awaiting manual verification
+### 2026-11-05 scan — 5 awaiting manual verification
 
 These four are the top of `SCAN_REPORT_Dfs_20261105.md` §8.4, scaffolded on
 request on 2026-11-05. That scan profiled all 1,230 tracked files and read about
@@ -146,8 +146,12 @@ The set is separate from every set above for the same reason the 2026-10-31 one
 is: a different tree at a different commit (`60d9fc1`), and reranking one scan's
 claims against another's would compare different evidence.
 
-All four landed on the day they were scaffolded and carry only their
-manual-verification checkpoints unticked.
+All five have landed and carry only their manual-verification checkpoints
+unticked. The fifth, from ranks 21 and 25 of the same table, was scaffolded and
+implemented on 2026-11-08 after a survey of what §8.4 still had open; F-25 rides
+with F-24 because the durable error slot is what makes a startup failure visible
+at all, and the red test found the failure reading `Loaded 0 modules` — a
+success sentence over a broken install.
 
 The report's rank 1 — `dfs analyze evidence` dropping the `failed_files` list,
 F-5 — was fixed on 2026-11-05 (`09f97d0`) before this scaffold, so it is not a
@@ -171,6 +175,7 @@ are still open.
 | F-10 | [A simulation establishes no access](./tracks/a_simulation_establishes_no_access_20261105/) | bugfix | high |
 | F-11 | [A rogue AP must hand out a lease](./tracks/a_rogue_ap_must_hand_out_a_lease_20261105/) | bugfix | high |
 | F-14 | [A bundle must not carry what it does not own](./tracks/a_bundle_must_not_carry_what_it_does_not_own_20261105/) | bugfix | high |
+| F-24, F-25 | [A failure must survive the next message](./tracks/an_error_must_survive_the_next_message_20261108/) | bugfix | medium |
 
 ---
 

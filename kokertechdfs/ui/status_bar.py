@@ -16,6 +16,13 @@ Layout (left to right):
 transient status message (e.g. "Loaded 12 modules") that clears
 automatically.
 
+- **Error** — ``set_error(text, duration_ms)`` owns the same label with
+precedence: while an error shows, ``set_message`` is dropped (not queued),
+and only another error, the error's own timeout, or ``set_error("")``
+releases it. One slot, two kinds of news, and the failure outranks the
+announcement — otherwise a durable failure survived until somebody said
+"Case opened" (scan F-24).
+
 Key methods:
 
 - :meth:`update_device_count` — update the device indicator (skips
@@ -23,7 +30,10 @@ if unchanged).
 
 - :meth:`update_case` — update the case label.
 
-- :meth:`set_message` — show a temporary status message.
+- :meth:`set_message` — show a temporary status message, unless an error owns
+  the label.
+
+- :meth:`set_error` — show an error, which a later message cannot replace.
 
 - :meth:`set_busy` — append/clear the busy indicator (⏳).
 
@@ -60,6 +70,9 @@ class StatusBar(QStatusBar):
         super().__init__(parent)
         self.setFixedHeight(STATUSBAR_HEIGHT)
         self._last_device_count: int = -1
+        # True while an error owns the message label, so a later announcement
+        # cannot repaint it as a success (scan F-24).
+        self._error_showing: bool = False
         self.setStyleSheet(f"""
             QStatusBar {{
                 background: {COLORS["bg_elevated"]};
@@ -195,7 +208,16 @@ class StatusBar(QStatusBar):
         self._record_label.setAccessibleName(f"Case record: {text}")
 
     def set_message(self, text: str, duration_ms: int = 3000) -> None:
-        """Show a temporary status message owned by this status bar."""
+        """Show a temporary status message owned by this status bar.
+
+        Dropped while an error is showing.  The alternative a reader expects —
+        queue the message and show it when the error clears — would replay an
+        announcement after news that has superseded it, so the message is
+        discarded and the failure stays until it is replaced, dismissed or
+        timed out.
+        """
+        if self._error_showing:
+            return
         self._message_timer.stop()
         self._msg_label.setText(text)
         self._msg_label.setStyleSheet(self._indicator_style(COLORS["accent"]))
@@ -203,15 +225,32 @@ class StatusBar(QStatusBar):
             self._message_timer.start(duration_ms)
 
     def set_error(self, text: str, duration_ms: int = 8000) -> None:
-        """Show a persistent error message with a longer timeout."""
+        """Show a persistent error message with a longer timeout.
+
+        ``duration_ms=0`` makes it durable — a failed action's only record — and
+        it then outranks every status message until another error replaces it
+        or ``set_error("")`` dismisses it.
+        """
         self._message_timer.stop()
+        if not text:
+            self._release_error()
+            return
+        self._error_showing = True
         self._msg_label.setText(text)
         self._msg_label.setStyleSheet(self._indicator_style(COLORS["error"]))
+        self._msg_label.setAccessibleName("Error message")
         if duration_ms > 0:
             self._message_timer.start(duration_ms)
 
-    def _clear_message(self) -> None:
+    def _release_error(self) -> None:
+        """Clear the label and hand the slot back to ``set_message``."""
+        self._error_showing = False
         self._msg_label.setText("")
+        self._msg_label.setStyleSheet(self._indicator_style(COLORS["accent"]))
+        self._msg_label.setAccessibleName("Status message")
+
+    def _clear_message(self) -> None:
+        self._release_error()
 
     def set_demo(self, enabled: bool) -> None:
         """Show or hide the DEMO badge."""

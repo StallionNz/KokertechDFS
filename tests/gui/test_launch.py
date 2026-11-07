@@ -262,6 +262,72 @@ class TestCatalogPollStops:
         )
 
 
+class TestEngineLoadFailure:
+    """A failed engine load must name itself, not present an empty grid.
+
+    ``_load_catalog`` caught every exception, logged it and applied
+    ``{"modules": []}`` with no callback, so a broken install — a missing
+    native extension, an unreadable config — rendered as a product with no
+    modules, no dialog and no message, and every action then answered "Engine
+    callback unavailable" (scan F-25).
+    """
+
+    def test_a_failed_engine_load_is_named_in_the_window(self, qapp, monkeypatch):
+        from PySide6.QtCore import QTimer
+
+        import kokertechdfs.bridge as bridge_mod
+        import kokertechdfs.ui.main_window as mw_mod
+        from kokertechdfs.launcher import main
+
+        monkeypatch.setenv("KOKERTECHDFS_SKIP_ONBOARDING", "1")
+        reason = "dfs.dfs_core is not built"
+
+        def failed_context():
+            raise RuntimeError(reason)
+
+        monkeypatch.setattr(bridge_mod, "load_catalog", lambda: {"modules": []})
+        monkeypatch.setattr(bridge_mod, "make_app_context", failed_context)
+
+        windows: list = []
+        original = mw_mod.MainWindow.set_full_catalog
+
+        settle = QTimer(qapp)
+        settle.setSingleShot(True)
+        settle.timeout.connect(qapp.quit)
+
+        def spy(self, catalog):
+            windows.append(self)
+            applied = original(self, catalog)
+            # Quit on the application, not on a deadline: a fixed one-shot quit
+            # measures how fast the loader thread ran on the day.
+            if not settle.isActive():
+                settle.start(200)
+            return applied
+
+        monkeypatch.setattr(mw_mod.MainWindow, "set_full_catalog", spy)
+
+        deadline = QTimer(qapp)
+        deadline.setSingleShot(True)
+        deadline.timeout.connect(qapp.quit)
+        deadline.start(20_000)
+
+        try:
+            main([])
+        finally:
+            for timer in (settle, deadline):
+                timer.stop()
+
+        assert windows, (
+            "the catalog never applied: the window must appear even when the engine fails"
+        )
+        bar = windows[0]._status_bar
+        text = bar._msg_label.text()
+        assert "Engine unavailable" in text, f"an empty grid was the whole diagnosis: {text!r}"
+        assert reason in text, f"the failure did not name its cause: {text!r}"
+        assert bar._msg_label.accessibleName() == "Error message"
+        assert len(windows) == 1
+
+
 class TestAppCreation:
     """Verify QApplication bootstrap."""
 

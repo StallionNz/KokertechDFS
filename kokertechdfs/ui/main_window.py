@@ -1389,6 +1389,17 @@ class MainWindow(QMainWindow):
         self._catalog = filter_catalog(self._full_catalog, self._project_preset)
         self._populate_grid()
 
+    def report_engine_failure(self, message: str) -> None:
+        """Say that the engine failed to load, where an examiner is looking.
+
+        The launcher still paints this window when the engine cannot be
+        imported, so the grid is empty and every action answers "Engine
+        callback unavailable".  Without this, an empty grid beside "Loaded 0
+        modules" *was* the whole diagnosis (scan F-25).  Durable, because a
+        broken install is not repaired by the next status message.
+        """
+        self._status_bar.set_error(f"Engine unavailable: {message}", duration_ms=0)
+
     def set_callback(self, callback: Callable[[str, dict[str, Any]], dict[str, Any]]) -> None:
         """Set the live engine callback used by newly opened module windows."""
         self._callback = callback

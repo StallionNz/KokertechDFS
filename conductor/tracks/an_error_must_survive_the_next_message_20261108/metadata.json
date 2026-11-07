@@ -1,0 +1,9 @@
+{
+  "track_id": "an_error_must_survive_the_next_message_20261108",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-11-08T00:00:00Z",
+  "updated_at": "2026-11-08T00:00:00Z",
+  "description": "The status bar keeps one label for messages and errors, so the next announcement replaces a durable failure with green text; a failed engine load has no surface at all and reads as an empty catalog.",
+  "notes": "Scaffolded from findings F-24 and F-25 in SCAN_REPORT_Dfs_20261105.md (Pass A; ranks 21 and 25 of 25 in section 8.4). The report proposed the slug an_error_must_survive_the_next_message for F-24; F-25 rides in the same track because the durable error slot is what makes a startup failure visible, and fixing the swallow alone would put the sentence on the label the next 'Loaded N modules' wipes. Severity medium: no evidence is lost, but the only record of a broken action is gone before it is read, and a broken install presents as an empty product. F-25's 'startup log path' half is recorded as a limitation: this package has no application log sink, so the failure is logged with log.exception into whatever handler exists."
+}

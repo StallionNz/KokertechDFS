@@ -40,6 +40,25 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A failure on the status line outlasts the next announcement.** The status
+  bar kept one label for messages and errors, and `set_message` wrote it as
+  readily as `set_error` did, so the durable failure the 2026-10-31 fix
+  introduced (`duration_ms=0` on a failed quick action) survived exactly until
+  the next "Screenshot running…" or "Loaded 12 modules", which repainted the
+  label in the accent colour. An error now owns the slot: a status message is
+  dropped (not queued) while one shows, and only another error, the error's own
+  timeout, or an explicit `set_error("")` releases it. The label's accessible
+  name says `Error message` while it carries one, so a screen reader announces
+  a failure as a failure.
+- **A failed engine load names itself instead of presenting an empty grid.**
+  The launcher caught every exception while loading the catalog, logged it and
+  applied an empty module list, and the window's own apply step then announced
+  `Loaded 0 modules` — a success sentence over a broken install, with every
+  action answering "Engine callback unavailable". The reason now travels to the
+  window, which reports `Engine unavailable: <reason>` as a durable error, and
+  the failure is logged with its traceback instead of a one-line message. The
+  window still appears: the grid is applied as before, it just no longer speaks
+  for the engine.
 - **The wordlist sandbox fails closed when its root cannot be resolved.**
   `validate_wordlist` tested containment inside one `if let (Ok(abs),
   Ok(root_abs))`, so a `DFS_WORDLIST_ROOT` with a typo, an unmounted path or a

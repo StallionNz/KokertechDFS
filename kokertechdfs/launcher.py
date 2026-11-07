@@ -161,7 +161,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # Load catalog in a background thread to avoid blocking the UI
     def _load_catalog() -> None:
-        nonlocal catalog, callback, device_provider, loaded_engine_config, restored_case
+        nonlocal catalog, catalog_error, callback, device_provider
+        nonlocal loaded_engine_config, restored_case
         try:
             from kokertechdfs.bridge import (
                 load_catalog,
@@ -178,11 +179,17 @@ def main(argv: list[str] | None = None) -> int:
             catalog = load_catalog()
             callback = make_live_callback(app_context)
         except Exception as exc:
-            log.error("Failed to load catalog or initialize engine: %s", exc)
+            # The window must still appear, but an empty grid with no reason is
+            # a diagnosis the operator has to guess at — and the apply step's
+            # own "Loaded 0 modules" reads as a success.  Carry the reason to
+            # the apply step, which has a window to tell (scan F-25).
+            log.exception("Failed to load catalog or initialize engine")
+            catalog_error = f"{type(exc).__name__}: {exc}"
             catalog = {"modules": []}
             callback = None
 
     catalog: dict = {"modules": []}
+    catalog_error: str | None = None
     callback = None
     device_provider = None
     loaded_engine_config = None
@@ -228,6 +235,8 @@ def main(argv: list[str] | None = None) -> int:
         elapsed = time.monotonic() - t0
         log.info("Catalog loaded in %.0f ms", elapsed * 1000)
         window.set_full_catalog(catalog)  # populates the grid
+        if catalog_error:
+            window.report_engine_failure(catalog_error)
         if callback is not None:
             window.set_callback(callback)
         if device_provider is not None:

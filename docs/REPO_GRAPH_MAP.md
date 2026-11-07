@@ -9,7 +9,7 @@ Structural map of this repository, generated from the tree: Python imports parse
 with `ast`, Rust `use` edges matched by regex. Counts are files and non-blank,
 non-comment lines.
 
-- **Python**: 649 modules under `dfs`, `dfs_headless_cli`, `kokertechdfs`, `tests`, `scripts` · 128,942 lines
+- **Python**: 650 modules under `dfs`, `dfs_headless_cli`, `kokertechdfs`, `tests`, `scripts` · 129,086 lines
 - **Rust**: 111 files in `dfs-core`, `dfs-tui` · 23,067 lines
 - **Skipped** (build output, vendored tooling, historical scans): `.agents`, `.git`, `.scratch`, `.venv`, `.venv-312`, `__pycache__`, `build`, `dfs_core.egg-info`, `dist`, `kokertechdfs.egg-info`, `node_modules`, `target`, `_audit*`, `_xray_scan`
 
@@ -17,11 +17,11 @@ non-comment lines.
 
 | Area | Files | Lines | Test files importing it |
 | --- | --- | --- | --- |
-| `tests` | 289 | 44,988 | 11 |
+| `tests` | 290 | 45,087 | 11 |
 | `dfs_headless_cli` | 54 | 18,861 | 52 |
 | `dfs-tui` | 93 | 18,678 | 0 |
 | `dfs.modules.exploitation` | 45 | 12,278 | 34 |
-| `kokertechdfs` | 46 | 10,770 | 59 |
+| `kokertechdfs` | 46 | 10,815 | 60 |
 | `dfs.core` | 46 | 8,472 | 111 |
 | `scripts` | 19 | 4,624 | 0 |
 | `dfs-core` | 18 | 4,389 | 0 |
@@ -70,7 +70,7 @@ flowchart LR
     n_dfs_headless_cli_exploit["dfs_headless_cli.exploit<br/>9 files · 3125 lines"]
   end
   subgraph gui["Desktop GUI (kokertechdfs/)"]
-    n_kokertechdfs["kokertechdfs<br/>46 files · 10770 lines"]
+    n_kokertechdfs["kokertechdfs<br/>46 files · 10815 lines"]
   end
   subgraph native["Native + TUI (Rust)"]
     n_rust_dfs_core["dfs-core<br/>18 files · 4389 lines"]
@@ -78,7 +78,7 @@ flowchart LR
   end
   subgraph harness["Tests and scripts"]
     n_scripts["scripts<br/>19 files · 4624 lines"]
-    n_tests["tests<br/>289 files · 44988 lines"]
+    n_tests["tests<br/>290 files · 45087 lines"]
   end
   n_dfs -->|"6 files"| n_dfs_core
   n_dfs -->|"2 files"| n_dfs_modules_ai
@@ -142,7 +142,7 @@ flowchart LR
   n_tests -->|"67 files"| n_dfs_headless_cli
   n_tests -->|"9 files"| n_dfs_headless_cli_actions
   n_tests -->|"6 files"| n_dfs_headless_cli_exploit
-  n_tests -->|"135 files"| n_kokertechdfs
+  n_tests -->|"136 files"| n_kokertechdfs
 ```
 
 ## 3. Entry points
@@ -160,7 +160,7 @@ flowchart LR
 | From | To | Files |
 | --- | --- | --- |
 | `tests` | `dfs.core` | 192 |
-| `tests` | `kokertechdfs` | 135 |
+| `tests` | `kokertechdfs` | 136 |
 | `dfs_headless_cli` | `dfs.core` | 108 |
 | `tests` | `dfs_headless_cli` | 67 |
 | `tests` | `dfs.modules.exploitation` | 65 |
