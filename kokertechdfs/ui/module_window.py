@@ -801,9 +801,7 @@ class ModuleWindow(FadeInDialogMixin, QDialog):
         finally:
             self._finishing = False
 
-        if still_running or not self._export_orch.wait_for_export(
-            pump=self._pump_during_close
-        ):
+        if still_running or not self._export_orch.wait_for_export(pump=self._pump_during_close):
             summary = self.finishing_summary() or "the running action"
             message = f"Still finishing {summary}; the window will close when it returns."
             self._finishing_label.setText(message)

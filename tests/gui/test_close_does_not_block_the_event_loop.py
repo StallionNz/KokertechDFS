@@ -151,15 +151,11 @@ def test_closing_while_a_bundle_export_runs_keeps_the_loop_alive(
         return {"output": "bundle.zip", "bundle_path": "bundle.zip"}
 
     monkeypatch.setattr(exports_mod, "export_case_bundle", slow_export)
-    monkeypatch.setattr(
-        "kokertechdfs.ui.export_dialog.BundleExportDialog", _AcceptedBundleDialog
-    )
+    monkeypatch.setattr("kokertechdfs.ui.export_dialog.BundleExportDialog", _AcceptedBundleDialog)
 
     window = tracked(ModuleWindow(_module(), lambda action_id, params: {"ok": True}))
     window.set_case_context("CASE-EXPORT", str(tmp_path))
-    monkeypatch.setattr(
-        window._export_orch, "_discover_bundle_filters", lambda: ([], [], [], None)
-    )
+    monkeypatch.setattr(window._export_orch, "_discover_bundle_filters", lambda: ([], [], [], None))
     window._export_orch.bundle_export()
     assert _pump_until(qapp, window._export_orch.export_in_progress), (
         "the bundle export never started"

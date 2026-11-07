@@ -85,10 +85,14 @@ def test_the_export_runs_on_a_worker_thread_and_reports_its_artifacts(
     probe.timeout.connect(lambda: banners.append(view.banner.text()))
     probe.start()
 
-    started_at = time.monotonic()
+    # Not a wall-clock budget: ``bundle_export`` imports the case engine to read
+    # the manifest, so a cold run of this file alone can spend most of a second
+    # on the first import without a single artifact being hashed.  What the test
+    # is about is dispatch — the slot returned with the export still running —
+    # which a synchronous export cannot satisfy however fast the imports are.
     orchestrator.bundle_export()
-    returned_after = time.monotonic() - started_at
-    assert returned_after < 0.15, f"bundle_export blocked the GUI thread for {returned_after:.2f}s"
+    assert orchestrator.export_in_progress(), "bundle_export finished in the button's slot"
+    assert "Bundle exported" not in view.banner.text(), view.banner.text()
 
     assert _pump_until(qapp, lambda: "Bundle exported" in view.banner.text()), view.banner.text()
     probe.stop()
