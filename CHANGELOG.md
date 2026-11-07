@@ -12,6 +12,16 @@ completes (see `conductor/workflow.md`).
 
 ### Added
 
+- **A generated graph map of the repository.** `docs/REPO_GRAPH_MAP.md` answers
+  what a file listing cannot: which area imports which (a layer-grouped Mermaid
+  diagram), every area-to-area edge with its importing-file count, the twenty
+  modules with the widest fan-in, the import cycles that exist today (none, as
+  of this entry), the entry points, and the Rust crates with their declared Cargo
+  path dependencies — `dfs-core` depends on `dfs-tui`, not the reverse. It is
+  produced by `scripts/gen_repo_graph_map.py`, which walks the tree and parses
+  whole import statements with `ast` rather than matching text, so an import
+  inside a function or a `TYPE_CHECKING` block is counted. `--check` exits
+  non-zero when the document is stale, like the other generators.
 - **A gate for the track registry's counts.** `conductor/tracks.md` states, per
   set, how many tracks are not started, awaiting manual verification,
   implemented or archived, and those numbers were maintained by hand: on
@@ -30,6 +40,17 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A bundle export can no longer destroy its own worker thread.**
+  `_BundleExportWorker` was constructed with `parent=self`, so freeing the
+  orchestrator destroyed the child `QThread` — including while the export it ran
+  was still executing. Qt answers that with a native abort rather than a Python
+  exception: the GUI suite died with `0xc0000374` (heap corruption) inside the
+  `gc.collect()` of an unrelated test's teardown, at a different test on each
+  run, which is why it read as a flaky interpreter problem instead of a widget
+  bug. The worker is now unparented and held in `_RUNNING_EXPORT_WORKERS` until
+  its own `finished` signal releases it — the retention `field_widgets` and
+  `DiagnosticWorker` already use — and the orchestrator no longer deletes a
+  worker it does not own.
 - **A manifest artifact path that escapes the case is no longer verified inside
   it, or shipped in its bundle.** `_stored_outside_case` returned `False` for
   every relative path without reading it, so an entry such as

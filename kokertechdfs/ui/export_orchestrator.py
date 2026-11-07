@@ -82,6 +82,22 @@ class _BundleExportWorker(QThread):
             self.succeeded.emit(outcome)
 
 
+#: Workers are referenced here (not only by the orchestrator) so destroying an
+#: orchestrator cannot destroy a ``QThread`` that is still running.  A window
+#: closed mid-export joins the worker with ``wait_for_export``, but that join is
+#: bounded: when the export outlives it the worker used to go down with its
+#: parent, which Qt answers with a native abort — the GUI suite saw it as an
+#: access violation in an unrelated test's teardown, because the freed C++ object
+#: was walked later.  Each worker removes itself on ``finished``.
+_RUNNING_EXPORT_WORKERS: set[_BundleExportWorker] = set()
+
+
+def _release_export_worker(worker: _BundleExportWorker) -> None:
+    """Drop the retention taken by ``_start_bundle_export``."""
+    _RUNNING_EXPORT_WORKERS.discard(worker)
+    worker.deleteLater()
+
+
 class ExportOrchestrator(QObject):
     """Handles export flows for a single module window.
 
@@ -235,12 +251,17 @@ class ExportOrchestrator(QObject):
     def _start_bundle_export(self, filters: dict[str, Any]) -> None:
         """Run the export on a worker lane, with progress and a cancel."""
         assert self._case_dir is not None
-        worker = _BundleExportWorker(self._case_dir, filters, parent=self)
+        # No parent: a child QThread would be destroyed with this orchestrator,
+        # and a running thread cannot be destroyed.  `_RUNNING_EXPORT_WORKERS`
+        # keeps it alive until it finishes on its own.
+        worker = _BundleExportWorker(self._case_dir, filters)
         worker.progress.connect(self._on_export_progress)
         worker.succeeded.connect(self._on_export_succeeded)
         worker.cancelled.connect(self._on_export_cancelled)
         worker.failed.connect(self._on_export_failed)
         worker.finished.connect(self._on_export_worker_finished)
+        worker.finished.connect(lambda w=worker: _release_export_worker(w))
+        _RUNNING_EXPORT_WORKERS.add(worker)
         self._export_worker = worker
         self._set_cancel_mode(True)
         self._banner("Exporting…", COLORS["warning"])
@@ -292,11 +313,10 @@ class ExportOrchestrator(QObject):
         self._banner(f"Bundle export failed: {message}", COLORS["error"])
 
     def _on_export_worker_finished(self) -> None:
+        # The retention set owns the deletion: this slot stops firing as soon as
+        # the orchestrator is destroyed, and the export may finish after that.
         self._set_cancel_mode(False)
-        worker = self._export_worker
         self._export_worker = None
-        if worker is not None:
-            worker.deleteLater()
 
     # -- Helpers -------------------------------------------------------------
 
