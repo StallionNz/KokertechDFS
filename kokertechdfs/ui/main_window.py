@@ -1256,6 +1256,10 @@ class MainWindow(QMainWindow):
         if choice == CaseContextChoice.REUSE and self._active_case is None:
             self._status_bar.set_message("No active case is available to reuse", duration_ms=3000)
             return False
+        # The case this switch settles on, and whether it is a change at all.
+        # REUSE keeps the case the shell already presents, so it needs no apply.
+        pending_case: ActiveCase | None = self._active_case
+        case_changed = False
         if choice == CaseContextChoice.CREATE:
             if self._case_creator is None:
                 self._status_bar.set_message("Case creation is not configured", duration_ms=3000)
@@ -1269,14 +1273,23 @@ class MainWindow(QMainWindow):
                 return False
             if not self._persist_case(created_case):
                 return False
-            self._active_case = created_case
+            pending_case = created_case
+            case_changed = True
         elif choice == CaseContextChoice.NEUTRAL:
             if not self._persist_case(None):
                 return False
-            self._active_case = None
-        # REUSE intentionally keeps the existing active case unchanged.
+            pending_case = None
+            case_changed = True
 
         self._close_module_windows()
+
+        if case_changed:
+            # One apply path, the same one the case browser uses: assigning
+            # ``_active_case`` alone left the status bar, the record verdict,
+            # View Manifest and the action context naming the case the operator
+            # had just detached (scan F-18). Applied after the windows close so
+            # the context signal does not reach a window about to be destroyed.
+            self._apply_active_case(pending_case)
 
         self._project_preset = preset
         self._catalog = filter_catalog(self._full_catalog, preset)

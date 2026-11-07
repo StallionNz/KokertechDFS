@@ -82,6 +82,56 @@ def test_neutral_transition_persists_case_clear(qapp):
         window.close()
 
 
+def test_a_neutral_switch_clears_the_case_the_shell_shows(qapp):
+    """The shell must present the case the switch left active, not the old one.
+
+    ``switch_project`` used to assign ``self._active_case`` directly, skipping
+    the one apply path that updates the status bar, the record verdict, View
+    Manifest and the action context, so a neutral switch left every one of
+    those naming the case the operator had just detached (scan F-18).
+    """
+    window = MainWindow(catalog={"modules": []})
+    try:
+        # The state a running window is in before the operator switches project.
+        window.restore_active_case(ActiveCase("CASE-OLD", "Existing", Path("case")))
+        assert "CASE-OLD" in window.get_status_bar()._case_label.text()
+        assert window._view_manifest_action.isEnabled()
+
+        assert (
+            window.switch_project(
+                get_preset("apk-analysis"),
+                case_choice=CaseContextChoice.NEUTRAL,
+            )
+            is True
+        )
+
+        assert window.active_case is None
+        assert window.get_status_bar()._case_label.text() == "no case"
+        assert not window._view_manifest_action.isEnabled()
+        assert window._context.case_id is None
+    finally:
+        window.close()
+
+
+def test_a_create_switch_shows_the_created_case_everywhere(qapp):
+    active = ActiveCase("CASE-NEW", "Created", Path("case"))
+    window = MainWindow(catalog={"modules": []}, case_creator=lambda: active)
+    try:
+        assert (
+            window.switch_project(
+                get_preset("apk-analysis"),
+                case_choice=CaseContextChoice.CREATE,
+            )
+            is True
+        )
+
+        assert "CASE-NEW" in window.get_status_bar()._case_label.text()
+        assert window._view_manifest_action.isEnabled()
+        assert window._context.case_id == "CASE-NEW"
+    finally:
+        window.close()
+
+
 def test_activating_a_case_anchors_the_engine_log(tmp_path, qapp):
     """The windowed GUI has no console; the case must still get engine records."""
     from types import SimpleNamespace

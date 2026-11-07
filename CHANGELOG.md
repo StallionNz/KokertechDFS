@@ -40,6 +40,15 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **Switching project shows the case the switch left active.** `switch_project`
+  assigned `self._active_case` directly instead of going through
+  `_apply_active_case`, so after "New Project" the status bar, the record
+  verdict, View Manifest and the shared action context still named the previous
+  case while quick actions and newly opened module windows used the new one. A
+  neutral switch left the shell presenting a case the operator had just
+  detached. Both branches now settle on one pending case and apply it after the
+  module windows close; a reuse switch applies nothing, because the case it
+  keeps is already what the shell presents.
 - **A chain-of-custody exhibit names the evidence that is no longer there.** The
   exhibit's seal read "Cryptographically Verified" from the ledger's linkage
   check alone, and `_resolved_evidence` kept a vanished file's recorded SHA-256
