@@ -9,7 +9,7 @@ Structural map of this repository, generated from the tree: Python imports parse
 with `ast`, Rust `use` edges matched by regex. Counts are files and non-blank,
 non-comment lines.
 
-- **Python**: 648 modules under `dfs`, `dfs_headless_cli`, `kokertechdfs`, `tests`, `scripts` · 128,418 lines
+- **Python**: 649 modules under `dfs`, `dfs_headless_cli`, `kokertechdfs`, `tests`, `scripts` · 128,635 lines
 - **Rust**: 111 files in `dfs-core`, `dfs-tui` · 23,022 lines
 - **Skipped** (build output, vendored tooling, historical scans): `.agents`, `.git`, `.scratch`, `.venv`, `.venv-312`, `__pycache__`, `build`, `dfs_core.egg-info`, `dist`, `kokertechdfs.egg-info`, `node_modules`, `target`, `_audit*`, `_xray_scan`
 
@@ -17,7 +17,7 @@ non-comment lines.
 
 | Area | Files | Lines | Test files importing it |
 | --- | --- | --- | --- |
-| `tests` | 288 | 44,597 | 11 |
+| `tests` | 289 | 44,753 | 11 |
 | `dfs_headless_cli` | 54 | 18,861 | 52 |
 | `dfs-tui` | 93 | 18,678 | 0 |
 | `dfs.modules.exploitation` | 45 | 12,278 | 34 |
@@ -26,7 +26,7 @@ non-comment lines.
 | `scripts` | 19 | 4,624 | 0 |
 | `dfs-core` | 18 | 4,344 | 0 |
 | `dfs.modules.reporting` | 10 | 4,207 | 19 |
-| `dfs.modules.forensics` | 18 | 3,130 | 16 |
+| `dfs.modules.forensics` | 18 | 3,191 | 16 |
 | `dfs_headless_cli.exploit` | 9 | 3,125 | 6 |
 | `dfs.modules.apk` | 17 | 3,094 | 16 |
 | `dfs.modules.security` | 17 | 2,565 | 9 |
@@ -57,7 +57,7 @@ flowchart LR
     n_dfs_modules_crypto_wallet["dfs.modules.crypto_wallet<br/>3 files · 2513 lines"]
     n_dfs_modules_exploitation["dfs.modules.exploitation<br/>45 files · 12278 lines"]
     n_dfs_modules_extraction["dfs.modules.extraction<br/>15 files · 2186 lines"]
-    n_dfs_modules_forensics["dfs.modules.forensics<br/>18 files · 3130 lines"]
+    n_dfs_modules_forensics["dfs.modules.forensics<br/>18 files · 3191 lines"]
     n_dfs_modules_intelligence["dfs.modules.intelligence<br/>8 files · 1225 lines"]
     n_dfs_modules_network["dfs.modules.network<br/>8 files · 1118 lines"]
     n_dfs_modules_reporting["dfs.modules.reporting<br/>10 files · 4207 lines"]
@@ -78,7 +78,7 @@ flowchart LR
   end
   subgraph harness["Tests and scripts"]
     n_scripts["scripts<br/>19 files · 4624 lines"]
-    n_tests["tests<br/>288 files · 44597 lines"]
+    n_tests["tests<br/>289 files · 44753 lines"]
   end
   n_dfs -->|"6 files"| n_dfs_core
   n_dfs -->|"2 files"| n_dfs_modules_ai

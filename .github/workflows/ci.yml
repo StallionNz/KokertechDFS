@@ -252,6 +252,12 @@ jobs:
       - name: Generated module reference is current
         run: uv run python scripts/gen_modules_reference.py --check
 
+      # The map's source of truth is the import graph, which moves on almost
+      # every commit — so a stale copy confidently describes a layout the
+      # repository no longer has, in a document people read to find their way.
+      - name: Generated repository graph map is current
+        run: uv run python scripts/gen_repo_graph_map.py --check
+
       # The third generated artifact (AGENTS.md rule 6). The GUI builds every form
       # from this catalogue, so drift here means operators are shown fields the
       # engine no longer accepts. Guarded last of the three: it was the one whose
