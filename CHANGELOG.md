@@ -40,6 +40,14 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **An exploitation result is no longer exported as a chain-of-custody exhibit.**
+  The GUI chose its report template with `"chain_summary" in result or
+  "evidence_count" in result`, and every exploitation result serialises an
+  `evidence_count`, so exporting an exploit run produced a document titled
+  "Chain of Custody" that claimed N ledger entries, listed none, and reported
+  `verification: unknown` — an assertion of custody over nothing. The template
+  is now selected on `chain_summary`, the field only the custody path writes;
+  an exploit result renders as the executive report it is.
 - **Switching project shows the case the switch left active.** `switch_project`
   assigned `self._active_case` directly instead of going through
   `_apply_active_case`, so after "New Project" the status bar, the record

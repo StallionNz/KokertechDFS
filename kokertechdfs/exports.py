@@ -143,7 +143,11 @@ def export_result(
         case_dir=Path(case_dir) if case_dir is not None else None,
     )
     templates = Path(template_root) if template_root is not None else _default_template_root()
-    is_chain_report = "chain_summary" in result or "evidence_count" in result
+    # Only a custody result gets the custody exhibit. ``evidence_count`` is a
+    # field every exploitation result carries, so keying the choice on it filed
+    # an exploit run as a chain-of-custody record that claimed entries and
+    # listed none (scan F-20).
+    is_chain_report = "chain_summary" in result
     template = templates / ("chain_of_custody.html" if is_chain_report else "executive_report.html")
     if is_chain_report:
         context = {"report_title": "Chain of Custody", **_chain_report_context(result)}
