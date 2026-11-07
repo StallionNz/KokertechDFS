@@ -9,7 +9,7 @@ Structural map of this repository, generated from the tree: Python imports parse
 with `ast`, Rust `use` edges matched by regex. Counts are files and non-blank,
 non-comment lines.
 
-- **Python**: 649 modules under `dfs`, `dfs_headless_cli`, `kokertechdfs`, `tests`, `scripts` · 128,635 lines
+- **Python**: 649 modules under `dfs`, `dfs_headless_cli`, `kokertechdfs`, `tests`, `scripts` · 128,653 lines
 - **Rust**: 111 files in `dfs-core`, `dfs-tui` · 23,022 lines
 - **Skipped** (build output, vendored tooling, historical scans): `.agents`, `.git`, `.scratch`, `.venv`, `.venv-312`, `__pycache__`, `build`, `dfs_core.egg-info`, `dist`, `kokertechdfs.egg-info`, `node_modules`, `target`, `_audit*`, `_xray_scan`
 
@@ -17,7 +17,7 @@ non-comment lines.
 
 | Area | Files | Lines | Test files importing it |
 | --- | --- | --- | --- |
-| `tests` | 289 | 44,753 | 11 |
+| `tests` | 289 | 44,771 | 11 |
 | `dfs_headless_cli` | 54 | 18,861 | 52 |
 | `dfs-tui` | 93 | 18,678 | 0 |
 | `dfs.modules.exploitation` | 45 | 12,278 | 34 |
@@ -78,7 +78,7 @@ flowchart LR
   end
   subgraph harness["Tests and scripts"]
     n_scripts["scripts<br/>19 files · 4624 lines"]
-    n_tests["tests<br/>289 files · 44753 lines"]
+    n_tests["tests<br/>289 files · 44771 lines"]
   end
   n_dfs -->|"6 files"| n_dfs_core
   n_dfs -->|"2 files"| n_dfs_modules_ai

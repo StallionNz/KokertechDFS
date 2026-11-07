@@ -117,7 +117,7 @@ widget. Re-quote a total only from a run of the command, never by adding the
 number of tests a change appears to introduce, and never by repeating an older
 figure.
 
-Verified 2026-10-28 on Python 3.12.10 with the command above: **2,189 passed,
+Verified 2026-11-07 on Python 3.12.10 with the command above: **2,463 passed,
 4 skipped, 12 deselected (the `integration` marker), exit 0.**
 
 It was red earlier the same day, and the reason is worth keeping. pytest died with
@@ -130,7 +130,21 @@ the cause, not the pollers: the eight GUI modules that reproduced it ran 6/6 cle
 with `gc.disable()` and died 6/6 with it enabled. A PySide6 wrapper freed by the
 cyclic collector on a worker thread deletes its C++ object off the thread that
 owns it, and the next `processEvents` walks the freed widget.
-`tests/gui/conftest.py` now collects on the event-loop thread after every test
-(`_free_qt_garbage_on_the_event_loop_thread`), so that garbage cannot survive
-into the next test's worker. Quote totals only from a run of the command, never by
-adding the number of tests a change appears to introduce.
+`tests/gui/conftest.py` answers that by collecting on the event-loop thread
+(`_free_qt_garbage_once_on_the_event_loop_thread`), so that garbage cannot be
+freed by the next test's worker. Quote totals only from a run of the command,
+never by adding the number of tests a change appears to introduce.
+
+Collecting after *every* test turned out to be red in a second way, and the
+reason is worth keeping too. On 2026-11-07 the same gate died with `Windows fatal
+exception: code 0xc0000374` (heap corruption) at 11–16% of the run, inside the
+teardown `gc.collect()`, at a different test each time. Bisected under 3.12.10:
+`pytest tests/gui` passed, `pytest tests/gui tests/unit -m gui` passed, `pytest
+tests -m gui` died 3/3, and `PYTHONMALLOC=debug` reported nothing — the corrupt
+block is C++ heap, freed through a PySide6 wrapper, and the extraction is what
+tips it. Disabling the collector for the run and collecting once at the end
+passed that same set, so the fixture now does exactly that: `gc.disable()` for
+the session, one `gc.collect()` on the event-loop thread after the last test.
+Explicit `gc.collect()` calls in tests still run. What this does not settle is
+*which* object graph is freed when the heap notices; the deferral removes the
+crash, and it is recorded as a deferral, not as a fixed lifetime bug.

@@ -19,24 +19,45 @@ from typing import Any
 import pytest
 
 
-@pytest.fixture(autouse=True)
-def _free_qt_garbage_on_the_event_loop_thread(qapp) -> Iterator[None]:
-    """Free a test's leftover Qt objects on the GUI thread, not in a worker.
+@pytest.fixture(scope="session", autouse=True)
+def _free_qt_garbage_once_on_the_event_loop_thread(qapp) -> Iterator[None]:
+    """Free the run's leftover Qt objects once, on the GUI thread, at the end.
 
-    Python's cyclic collector runs during allocation, and in these tests the
-    allocator is often a background thread: the device poller and the record
-    verifier both build rows there. A PySide6 wrapper freed on that thread
-    deletes its C++ object off the thread that owns it, and the next
-    ``processEvents`` walks a widget Qt has already destroyed — an access
-    violation that kills the interpreter, not a test failure.
+    Two measured failures shape this fixture, and they pull in opposite
+    directions.
 
-    Measured on Python 3.12.10 with the eight GUI modules that reproduce it:
-    6/6 runs died with the collector on, 0/6 with it disabled. Collecting at
-    teardown keeps the same garbage from surviving into the next test, where a
-    worker thread would be the one to free it. The collector stays enabled; only
-    the thread that runs it is chosen here.
+    **Why collection cannot be left automatic.** Python's cyclic collector runs
+    during allocation, and in these tests the allocator is often a background
+    thread: the device poller and the record verifier both build rows there. A
+    PySide6 wrapper freed on that thread deletes its C++ object off the thread
+    that owns it, and the next ``processEvents`` walks a widget Qt has already
+    destroyed — an access violation that kills the interpreter, not a test.
+    Measured on 3.12.10 with the eight GUI modules that reproduce it: 6/6 runs
+    died with the collector on, 0/6 with it disabled.
+
+    **Why it cannot be collected after every test either.** That was this
+    fixture's previous shape, and on 3.12.10 it still killed the run: the
+    whole-tree GUI set died with ``0xC0000374`` (Windows heap corruption) inside
+    the teardown ``gc.collect()``, at whichever test happened to allocate when
+    the heap noticed, so it moved between runs and read as flakiness. Bisected:
+    ``pytest tests/gui`` passed, ``pytest tests/gui tests/unit -m gui`` passed,
+    ``pytest tests -m gui`` died 3/3 — the collection a module imports is what
+    tips it. Disabling the collector for the run and collecting once at the end
+    passed that same full set, and the same evidence frees cleanly there.
+
+    So the collector is off for the session and runs once, on the GUI thread,
+    after the last test: neither a worker thread nor a mid-run collection ever
+    frees a Qt wrapper. Explicit ``gc.collect()`` calls in tests still work.
+
+    What this does *not* establish: which object graph is being freed when the
+    heap notices, so the underlying lifetime bug is still open. Deferring the
+    free is what removes the crash, and the deferral is honest about being one.
     """
+    was_enabled = gc.isenabled()
+    gc.disable()
     yield
+    if was_enabled:
+        gc.enable()
     qapp.processEvents()
     gc.collect()
     qapp.processEvents()
