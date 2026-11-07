@@ -156,6 +156,15 @@ execution order: each is a one-to-three-commit fix whose acceptance is a test
 that must fail first. The remaining 20 options in §8.4 are still advice in the
 report, not planned work; F-14 (rank 5) was taken on request after F-11 landed.
 
+Three of those options were taken on request on 2026-11-08 and fixed without a
+track, each with a test that was red first: F-20, a result carrying
+`evidence_count` exported as a chain-of-custody document listing none
+(`f6c4206`); F-21, closing a window during a bundle export joining the thread
+with a bare `wait(5000)` and nothing painting (`e80c85c`); and F-8, a set but
+unresolvable `DFS_WORDLIST_ROOT` skipping the sandbox check entirely
+(`312e77a`). They are named here so the report cannot be read as saying they
+are still open.
+
 | Finding | Track | Type | Severity |
 |---|---|---|---|
 | F-4 | [The signing key is not for everyone](./tracks/the_signing_key_is_not_for_everyone_20261105/) | bugfix | high |
