@@ -26,6 +26,7 @@
 - [Overview](#overview)
 - [Operator & User Manual (`docs/USER_MANUAL.md`)](docs/USER_MANUAL.md)
 - [Generated Module Reference (`docs/MODULES_REFERENCE.md`)](docs/MODULES_REFERENCE.md)
+- [Generated Repository Graph Map (`docs/REPO_GRAPH_MAP.md`)](docs/REPO_GRAPH_MAP.md)
 - [Architecture & Tech Stack](#architecture--tech-stack)
 - [Operator Interfaces](#operator-interfaces)
   - [1. Desktop GUI (`kokertechdfs`)](#1-desktop-gui-kokertechdfs)
