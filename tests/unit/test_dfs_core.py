@@ -35,6 +35,41 @@ def test_dictionary_attack(tmp_path) -> None:
     assert found == "secret"
 
 
+def test_dictionary_attack_refuses_an_unresolvable_wordlist_root(tmp_path, monkeypatch) -> None:
+    """A root that cannot be resolved is a refusal, not a disabled check (F-8).
+
+    ``validate_wordlist`` used to canonicalise both sides inside one ``if let
+    (Ok, Ok)``, so a typo'd or unmounted ``DFS_WORDLIST_ROOT`` skipped the
+    containment test entirely and accepted any regular file — the
+    misconfiguration looked exactly like the secure case.
+    """
+    dfs_core = pytest.importorskip("dfs.dfs_core")
+    wl = tmp_path / "wordlist.txt"
+    wl.write_text("secret\n", encoding="utf-8")
+    target = dfs_core.sha256_hex(b"secret")
+
+    monkeypatch.setenv("DFS_WORDLIST_ROOT", str(tmp_path / "not-mounted"))
+    with pytest.raises(ValueError, match="wordlist root cannot be resolved"):
+        dfs_core.dictionary_attack(target, "sha256", str(wl))
+
+
+def test_dictionary_attack_refuses_a_wordlist_outside_the_root(tmp_path, monkeypatch) -> None:
+    dfs_core = pytest.importorskip("dfs.dfs_core")
+    root = tmp_path / "allowed"
+    root.mkdir()
+    wl = tmp_path / "outside.txt"
+    wl.write_text("secret\n", encoding="utf-8")
+    target = dfs_core.sha256_hex(b"secret")
+
+    monkeypatch.setenv("DFS_WORDLIST_ROOT", str(root))
+    with pytest.raises(ValueError, match="outside allowed root"):
+        dfs_core.dictionary_attack(target, "sha256", str(wl))
+
+    inside = root / "inside.txt"
+    inside.write_text("secret\n", encoding="utf-8")
+    assert dfs_core.dictionary_attack(target, "sha256", str(inside)) == "secret"
+
+
 def test_dictionary_attack_rules(tmp_path) -> None:
     dfs_core = pytest.importorskip("dfs.dfs_core")
     if not hasattr(dfs_core, "dictionary_attack_rules"):

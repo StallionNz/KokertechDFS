@@ -40,6 +40,17 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **The wordlist sandbox fails closed when its root cannot be resolved.**
+  `validate_wordlist` tested containment inside one `if let (Ok(abs),
+  Ok(root_abs))`, so a `DFS_WORDLIST_ROOT` with a typo, an unmounted path or a
+  permission error skipped the check entirely and accepted any regular file —
+  the misconfiguration was indistinguishable from the secure case, which is
+  the signature of a guard that cannot fail. A root that is set but cannot be
+  resolved is now a refusal (`wordlist root cannot be resolved`), and a file
+  that cannot be resolved inside it is refused too, matching
+  `dfs/core/path_safety.py`. A file inside a resolvable root still opens as
+  before; both entry points (`dictionary_attack`, `dictionary_attack_rules`)
+  share the check.
 - **Closing a window during a bundle export no longer freezes the shell.**
   `closeEvent` cancelled the export and then joined its thread with a bare
   `worker.wait(5000)`, so a cancel that only lands between artifacts — one

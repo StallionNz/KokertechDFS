@@ -6,7 +6,6 @@ use ring::digest;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::path::PathBuf;
 
 fn pow10(len: u32) -> Option<u64> {
     let mut acc: u64 = 1;
@@ -36,14 +35,26 @@ fn digest_for_algo(algo: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     }
 }
 
-fn validate_wordlist(path: &str) -> PyResult<File> {
+/// Refuse a wordlist the configured root does not contain.
+///
+/// *root* is ``DFS_WORDLIST_ROOT`` when it is set. A root that is set but
+/// cannot be resolved is a refusal, not a skipped check: the old
+/// ``if let (Ok(abs), Ok(root_abs))`` fell through on either failure, so a
+/// typo, an unmounted path or a permission error silently disabled the
+/// confinement the variable exists to provide — the misconfigured case looked
+/// exactly like the secure one. ``dfs/core/path_safety.py`` treats an
+/// unresolvable base the same way.
+fn validate_wordlist_in(path: &str, root: Option<&str>) -> PyResult<File> {
     let p = Path::new(path);
-    if let Ok(root) = std::env::var("DFS_WORDLIST_ROOT") {
-        let root = PathBuf::from(root);
-        if let (Ok(abs), Ok(root_abs)) = (p.canonicalize(), root.canonicalize()) {
-            if !abs.starts_with(&root_abs) {
-                return Err(PyValueError::new_err("wordlist path outside allowed root"));
-            }
+    if let Some(root) = root {
+        let root_abs = Path::new(root)
+            .canonicalize()
+            .map_err(|e| PyValueError::new_err(format!("wordlist root cannot be resolved: {e}")))?;
+        let abs = p
+            .canonicalize()
+            .map_err(|e| PyValueError::new_err(format!("wordlist path cannot be resolved: {e}")))?;
+        if !abs.starts_with(&root_abs) {
+            return Err(PyValueError::new_err("wordlist path outside allowed root"));
         }
     }
     let meta = p
@@ -56,6 +67,11 @@ fn validate_wordlist(path: &str) -> PyResult<File> {
         return Err(PyValueError::new_err("wordlist exceeds size limit"));
     }
     File::open(p).map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+fn validate_wordlist(path: &str) -> PyResult<File> {
+    let root = std::env::var("DFS_WORDLIST_ROOT").ok();
+    validate_wordlist_in(path, root.as_deref())
 }
 
 #[pyfunction]
@@ -251,7 +267,8 @@ pub fn bruteforce_android_pin_sha1(
 mod tests {
     use super::{
         bruteforce_android_pin_sha1, bruteforce_numeric_pin, dictionary_attack,
-        dictionary_attack_rules, max_wordlist_bytes, DEFAULT_MAX_WORDLIST_BYTES,
+        dictionary_attack_rules, max_wordlist_bytes, validate_wordlist_in,
+        DEFAULT_MAX_WORDLIST_BYTES,
     };
     use ring::digest;
     use std::fs;
@@ -363,6 +380,41 @@ mod tests {
         let err =
             pyo3::Python::attach(|py| bruteforce_numeric_pin(py, "00", "sha1", 13).unwrap_err());
         assert!(format!("{err}").contains("length"));
+    }
+
+    #[test]
+    fn test_wordlist_root_is_enforced_and_a_broken_root_refuses() {
+        // The containment check used to be ``if let (Ok(abs), Ok(root_abs))``,
+        // so a root that failed to canonicalise — a typo, an unmounted path, a
+        // permission error — skipped the check entirely and accepted any file.
+        // The secure case and the misconfigured case must not look alike.
+        let path = temp_wordlist("alpha\n");
+        let path_text = path.to_str().unwrap().to_string();
+        let parent = path.parent().unwrap().to_str().unwrap().to_string();
+
+        assert!(
+            validate_wordlist_in(&path_text, Some(&parent)).is_ok(),
+            "a file inside the configured root must be accepted"
+        );
+
+        let other = std::env::temp_dir().join("dfs_wordlist_other_root");
+        fs::create_dir_all(&other).unwrap();
+        let outside = validate_wordlist_in(&path_text, Some(other.to_str().unwrap())).unwrap_err();
+        assert!(
+            format!("{outside}").contains("outside allowed root"),
+            "{outside}"
+        );
+
+        let missing = other.join("not-mounted");
+        let unresolvable =
+            validate_wordlist_in(&path_text, Some(missing.to_str().unwrap())).unwrap_err();
+        assert!(
+            format!("{unresolvable}").contains("wordlist root"),
+            "a set-but-unresolvable root must refuse, not disable the check: {unresolvable}"
+        );
+
+        fs::remove_file(path).ok();
+        fs::remove_dir_all(other).ok();
     }
 
     #[test]
