@@ -92,6 +92,45 @@ def test_sign_report_file_failure_and_unavailable(monkeypatch, tmp_path: pathlib
     assert custody.sign_report_file(report)["status"] == "unavailable"
 
 
+def test_a_missing_evidence_file_is_named_not_sealed(tmp_path: pathlib.Path) -> None:
+    """A recorded hash whose bytes are gone must not read as a checked entry."""
+    gone = tmp_path / "vanished.json"  # never written
+    evidence = [EvidenceItem(name="sms", path=str(gone), sha256="d" * 64)]
+
+    payload = build_chain_of_custody_payload(
+        case_id="C4", examiner="Examiner", notes=None, evidence=evidence
+    )
+
+    entry = payload["entries"][0]
+    assert entry["integrity_status"] == "missing"
+    # The acquisition hash stays: it records what was collected, now labelled.
+    assert entry["sha256"] == "d" * 64
+    assert payload["verification"]["missing_count"] == 1
+    assert payload["verification"]["missing_entries"] == ["sms"]
+
+    text = generate_chain_of_custody(
+        case_id="C4", examiner="Examiner", notes=None, evidence=evidence
+    )
+    assert "Integrity status: missing" in text
+    assert "Missing evidence files: 1 (sms)" in text
+
+
+def test_a_present_file_keeps_the_status_the_inventory_gave_it(tmp_path: pathlib.Path) -> None:
+    """An entry the inventory already classified is not relabelled from the path alone."""
+    present = tmp_path / "evidence.bin"
+    present.write_bytes(b"bytes")
+
+    payload = build_chain_of_custody_payload(
+        case_id="C5",
+        examiner="Examiner",
+        notes=None,
+        evidence=[EvidenceItem(name="x", path=str(present), integrity_status="modified")],
+    )
+
+    assert payload["entries"][0]["integrity_status"] == "modified"
+    assert payload["verification"]["missing_count"] == 0
+
+
 def test_chain_of_custody_builds_hash_chain_payload() -> None:
     payload = build_chain_of_custody_payload(
         case_id="C3",

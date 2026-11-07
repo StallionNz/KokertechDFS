@@ -40,6 +40,19 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A chain-of-custody exhibit names the evidence that is no longer there.** The
+  exhibit's seal read "Cryptographically Verified" from the ledger's linkage
+  check alone, and `_resolved_evidence` kept a vanished file's recorded SHA-256
+  with no status, so a recipient was shown a hash and an all-clear for bytes
+  that were not in front of them — the linkage was genuine, the inference it
+  invited was not. An entry whose file is absent is now labelled `missing` (an
+  entry the evidence inventory already classified keeps the status it was
+  given), the payload's `verification` carries `missing_count` and
+  `missing_entries`, and the text exhibit prints `Missing evidence files: N
+  (names)`. The seal is worded "Ledger Linkage Verified" and says the check
+  covers the ledger's own chain rather than the bytes the entries name; when
+  entries are missing it drops to the muted seal and lists them in the warning
+  colour, beside a red `missing` badge on the affected row.
 - **A rollback journal is carved as records, not as one byte run.** A journal is
   framing around page images — a 28-byte header, then `[page number:4][page
   image][checksum:4]` per record — and the recovery scan read the whole file as a

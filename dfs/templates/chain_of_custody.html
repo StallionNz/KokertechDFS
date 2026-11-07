@@ -17,18 +17,24 @@
 
     <!-- Custody Verification Seal -->
     {% set is_verified = (verification and verification.status == 'verified') %}
-    <div class="integrity-seal {% if not is_verified %}tampered{% endif %}" id="chain-custody-verification-seal">
+    {% set missing_count = (verification.missing_count if verification and verification.missing_count else 0) %}
+    <div class="integrity-seal {% if not is_verified %}tampered{% elif missing_count %}muted{% endif %}" id="chain-custody-verification-seal">
       <div class="seal-icon">{% if is_verified %}🛡️{% else %}⚠️{% endif %}</div>
       <div class="seal-details">
-        <h3>Chain of Custody Ledger: {% if is_verified %}Cryptographically Verified{% else %}Verification Warning / Error{% endif %}</h3>
+        <h3>Chain of Custody Ledger: {% if is_verified %}Ledger Linkage Verified{% else %}Verification Warning / Error{% endif %}</h3>
         <p>
           Status: 
           {% if is_verified %}
-          <strong style="color: #10b981;">VERIFIED: Cryptographic linkage of all ledger block hashes holds intact.</strong>
+          <strong style="color: #10b981;">VERIFIED: every recorded entry hash links to the entry before it. This check covers the ledger's own chain, not the bytes of the files the entries name.</strong>
           {% else %}
           <strong style="color: #ef4444;">WARNING: Mismatched or unverified custody hashes detected.</strong>
           {% endif %}
         </p>
+        {% if missing_count %}
+        <p style="margin-top: 8px; color: #fca5a5;">
+          {{ missing_count }} evidence {{ 'file is' if missing_count == 1 else 'files are' }} not present in this exhibit: <code>{{ verification.missing_entries | join(', ') }}</code>. The SHA-256 values below are the recorded acquisition hashes; those bytes could not be produced for this exhibit.
+        </p>
+        {% endif %}
         {% if verification and verification.reason %}
         <p style="margin-top: 8px;">Verification Detail: <code>{{ verification.reason }}</code></p>
         {% endif %}
@@ -118,6 +124,8 @@
                   {% set status_badge = 'info' %}
                   {% if entry.integrity_status == 'verified' %}{% set status_badge = 'low' %}{% endif %}
                   {% if entry.integrity_status == 'modified' %}{% set status_badge = 'high' %}{% endif %}
+                  {% if entry.integrity_status == 'missing' %}{% set status_badge = 'high' %}{% endif %}
+                  {% if entry.integrity_status == 'unreadable' %}{% set status_badge = 'high' %}{% endif %}
                   <span class="badge {{ status_badge }}">{{ entry.integrity_status }}</span>
                 </td>
               </tr>

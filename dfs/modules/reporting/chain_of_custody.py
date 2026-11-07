@@ -99,6 +99,10 @@ def generate_chain_of_custody(
     verification = payload.get("verification") or {}
     if isinstance(verification, dict):
         lines.append(f"Chain verification: {verification.get('status', 'unknown')}")
+        missing = verification.get("missing_entries") or []
+        if missing:
+            # The linkage held, but these bytes were not available to check.
+            lines.append(f"Missing evidence files: {len(missing)} ({', '.join(missing)})")
     lines.append("")
     if notes:
         lines.append("Notes:")
@@ -136,21 +140,36 @@ def write_chain_of_custody(text: str, output_path: pathlib.Path) -> None:
 
 
 def verify_chain_of_custody(entries: list[dict[str, Any]]) -> dict[str, Any]:
+    missing = _missing_entries(entries)
     previous_hash = "0" * 64
     for index, entry in enumerate(entries, start=1):
         if str(entry.get("previous_hash") or "") != previous_hash:
-            return {"status": "invalid", "entry_index": index, "reason": "previous-hash-mismatch"}
+            return {
+                "status": "invalid",
+                "entry_index": index,
+                "reason": "previous-hash-mismatch",
+                "missing_count": len(missing),
+                "missing_entries": missing,
+            }
         payload = {key: value for key, value in entry.items() if key != "entry_hash"}
         recalculated = hashlib.sha256(
             json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
         if str(entry.get("entry_hash") or "") != recalculated:
-            return {"status": "invalid", "entry_index": index, "reason": "entry-hash-mismatch"}
+            return {
+                "status": "invalid",
+                "entry_index": index,
+                "reason": "entry-hash-mismatch",
+                "missing_count": len(missing),
+                "missing_entries": missing,
+            }
         previous_hash = recalculated
     return {
         "status": "verified",
         "entry_count": len(entries),
         "chain_head_sha256": previous_hash if entries else None,
+        "missing_count": len(missing),
+        "missing_entries": missing,
     }
 
 
@@ -314,10 +333,25 @@ def sign_report_file(
     }
 
 
+def _missing_entries(entries: list[dict[str, Any]]) -> list[str]:
+    """Name every ledger entry whose named file is not present.
+
+    The chain check is about the ledger's own linkage. Whether the bytes an
+    entry describes can still be produced is a different question, and this is
+    the list that keeps the two from being read as one.
+    """
+    return [
+        str(entry.get("name") or entry.get("path") or "unnamed")
+        for entry in entries
+        if str(entry.get("integrity_status") or "").lower() == "missing"
+    ]
+
+
 def _resolved_evidence(item: EvidenceItem) -> EvidenceItem:
     sha256 = item.sha256
     path = pathlib.Path(item.path)
     size_bytes = item.size_bytes
+    integrity_status = item.integrity_status
     if path.exists() and path.is_file():
         if sha256 is None:
             try:
@@ -329,4 +363,14 @@ def _resolved_evidence(item: EvidenceItem) -> EvidenceItem:
                 size_bytes = path.stat().st_size
             except OSError:
                 size_bytes = None
-    return dataclasses.replace(item, sha256=sha256, size_bytes=size_bytes)
+    elif not path.exists() and integrity_status is None:
+        # A recorded hash for bytes that are not here is still a record of what
+        # was collected; the entries table must say the file is gone, so the
+        # exhibit's seal cannot be read as "these bytes were checked".
+        integrity_status = "missing"
+    return dataclasses.replace(
+        item,
+        sha256=sha256,
+        size_bytes=size_bytes,
+        integrity_status=integrity_status,
+    )

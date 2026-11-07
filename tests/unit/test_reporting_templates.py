@@ -92,3 +92,40 @@ def test_render_chain_of_custody_template() -> None:
     )
     assert "Chain head SHA256" in html
     assert "sms" in html
+
+
+def test_chain_of_custody_seal_names_a_missing_file() -> None:
+    """The seal says what it checked, and names an entry whose bytes are absent."""
+    base = pathlib.Path(__file__).resolve().parents[2] / "dfs" / "templates"
+    html = render_html_report(
+        base / "chain_of_custody.html",
+        {
+            "report_title": "Chain of Custody",
+            "case_id": "CASE1",
+            "examiner": "Examiner",
+            "generated_at": "now",
+            "entry_count": 1,
+            "chain_head_sha256": "a" * 64,
+            "verification": {
+                "status": "verified",
+                "missing_count": 1,
+                "missing_entries": ["sms"],
+            },
+            "entries": [
+                {
+                    "name": "sms",
+                    "path": "/tmp/sms.json",
+                    "sha256": "b" * 64,
+                    "integrity_status": "missing",
+                    "previous_hash": "0" * 64,
+                    "entry_hash": "c" * 64,
+                }
+            ],
+        },
+    )
+
+    # The seal describes the linkage it actually checked, not the evidence.
+    assert "Ledger Linkage Verified" in html
+    assert "Cryptographically Verified" not in html
+    assert "1 evidence file is not present in this exhibit" in html
+    assert "<code>sms</code>" in html
