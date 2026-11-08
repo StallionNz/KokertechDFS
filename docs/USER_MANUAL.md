@@ -676,6 +676,27 @@ dfs --cli apk analyze "./apks/target_banking.apk" \
   --case-dir "/cases/CASE-2026-001"
 ```
 
+#### 8. What the report shows of an APK analysis
+Every registered analysis of a package (`apk analyze`, `apk vulnerability`,
+`apk permissions`, `apk scan`, decompile) is merged into one card per package in
+the report, keyed on the package name rather than on the artifact. The card list
+stops at five packages, and a case holding more says where it stops, under the
+APK heading:
+
+```
+showing 5 of 6 packages (1 beyond the display cap)
+```
+
+That sentence appears only when the case holds more packages than the page
+renders; five or fewer prints nothing. The figures behind it —
+`apk_summary.package_count`, `package_shown` and `package_hidden_count` in the
+report context — count every merged package, not the rendered cards. Unlike the
+traffic section, the APK section has no CSV export: a package beyond the cap is
+counted and named by its hidden count, but its detail is not rendered and not
+downloadable from the report. When every package's detail has to be in the
+deliverable, run the `dfs apk` commands above per package and attach their
+documents, rather than relying on the consolidated page.
+
 ---
 
 ### 4.7 Dynamic Runtime Instrumentation (`dfs runtime`)
