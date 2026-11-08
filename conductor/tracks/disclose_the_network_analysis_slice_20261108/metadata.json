@@ -1,0 +1,9 @@
+{
+  "track_id": "disclose_the_network_analysis_slice_20261108",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-11-08T00:00:00Z",
+  "updated_at": "2026-11-08T00:00:00Z",
+  "description": "The report caps its traffic and APK analyses at five and computes the rollup from the capped list, so the counts and sums describe the page while the keys read as case-wide, and a parse failure beyond the cap never reaches the acquisition section.",
+  "notes": "Scaffolded from finding F-16 in SCAN_REPORT_Dfs_20261105.md (Pass A; rank 22 of 25 in section 8.4). The scan advises extending disclose_every_forensics_cap instead of creating a track; that plan holds 19 unticked tasks, and check_track_registry.py derives a set's state from checkboxes, so a partially ticked plan is 'in progress' — a state no heading claim can express, while 'open of N' is reserved for sets without a human gate. Filed separately so the registry can state both sets truthfully; the cap track remains the owner of the five ceilings it lists."
+}

@@ -40,6 +40,18 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **The report's traffic and APK rollups describe the case, not the page.**
+  `_traffic_sections` capped its analyses at five and then computed
+  `analysis_count`, `request_count`, `host_count` and `total_packets` from the
+  capped list, so a case with twenty capture analyses reported 5 and summed five
+  of them under keys that read as case-wide — with no truncation flag beside
+  them. The rollup now describes every parsed analysis, with `analysis_shown`,
+  `analysis_hidden_count` and `analyses_truncated` beside the totals, and the
+  executive report prints `showing 5 of 20 analyses (15 beyond the display cap)`
+  where the cards stop. The APK section sliced the same way and now carries the
+  equivalent `apk_summary`. `summarize_acquisition` was handed the sliced lists,
+  so a capture that failed to parse sat outside the acquisition section whenever
+  five healthier analyses sorted above it; it now walks the whole set.
 - **A failure on the status line outlasts the next announcement.** The status
   bar kept one label for messages and errors, and `set_message` wrote it as
   readily as `set_error` did, so the durable failure the 2026-10-31 fix

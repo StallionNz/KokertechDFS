@@ -3067,3 +3067,138 @@ def test_executive_report_csv_export_print_rules_and_escaping() -> None:
     assert "'\\ufeff' + lines.join('\\r\\n')" in html
     # The CSV bar renders only from client data, no network calls.
     assert "fetch(" not in html.split("function csvCell")[1].split("function copyReportJson")[0]
+
+
+# --- Scan F-16: the rollup must describe the case, not the page it renders ---
+
+
+def _register_numbered_traffic_analysis(case_dir: pathlib.Path, index: int, payload: dict) -> None:
+    """Register one traffic analysis under its own file name.
+
+    The shared helper writes the same path each time, which the store refuses as
+    a duplicate; this one keeps six analyses six analyses.
+    """
+    import json
+
+    out = case_dir / "derived" / f"network_analysis_{index}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(payload), encoding="utf-8")
+    register_case_artifact(
+        case_dir=case_dir,
+        path=out,
+        category="network-analysis",
+        source_command="network analyze",
+        input_paths=[f"evidence/capture_{index}.pcap"],
+    )
+
+
+def _executive_html(context: dict) -> str:
+    template_root = pathlib.Path(__file__).resolve().parents[2] / "dfs" / "templates"
+    return render_html_report(template_root / "executive_report.html", context)
+
+
+def test_the_traffic_rollup_counts_every_analysis_not_the_shown_page(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Six analyses must report six, and sum six.
+
+    The rollup was computed after ``analyses[:5]``, so a twenty-capture case
+    reported ``analysis_count: 5`` and totals for five of them under keys that
+    read as case-wide, with no truncation flag beside them (scan F-16).
+    """
+    case_dir = tmp_path / "case"
+    create_case_workspace(case_dir=case_dir, case_id="CASE-SLICE", examiner="ex", title="t")
+    for index in range(6):
+        _register_numbered_traffic_analysis(case_dir, index, _traffic_analysis_payload())
+
+    context = build_report_context(case_id="CASE-SLICE", artifacts=[], case_dir=case_dir)
+    summary = context["traffic_summary"]
+
+    assert len(context["traffic_analyses"]) == 5, "the page still stops at the display cap"
+    assert summary["analysis_count"] == 6, "the count describes the page, not the case"
+    assert summary["request_count"] == 72, "the sum describes the page, not the case"
+    assert summary["total_packets"] == 6 * 4821
+    assert summary["analysis_shown"] == 5
+    assert summary["analysis_hidden_count"] == 1
+    assert summary["analyses_truncated"] is True
+
+
+def test_the_report_says_where_the_traffic_cards_stop(tmp_path: pathlib.Path) -> None:
+    case_dir = tmp_path / "case"
+    create_case_workspace(case_dir=case_dir, case_id="CASE-SLICE", examiner="ex", title="t")
+    for index in range(6):
+        _register_numbered_traffic_analysis(case_dir, index, _traffic_analysis_payload())
+
+    context = build_report_context(case_id="CASE-SLICE", artifacts=[], case_dir=case_dir)
+
+    assert "showing 5 of 6 analyses" in _executive_html(context)
+
+
+def test_a_case_under_the_cap_says_nothing_about_a_cap(tmp_path: pathlib.Path) -> None:
+    case_dir = tmp_path / "case"
+    create_case_workspace(case_dir=case_dir, case_id="CASE-ONE", examiner="ex", title="t")
+    _register_numbered_traffic_analysis(case_dir, 0, _traffic_analysis_payload())
+
+    context = build_report_context(case_id="CASE-ONE", artifacts=[], case_dir=case_dir)
+
+    assert "beyond the display cap" not in _executive_html(context)
+
+
+def test_the_apk_rollup_counts_every_package_not_the_shown_page(
+    tmp_path: pathlib.Path,
+) -> None:
+    case_dir = tmp_path / "case"
+    create_case_workspace(case_dir=case_dir, case_id="CASE-APK-SLICE", examiner="ex", title="t")
+    for index in range(6):
+        payload = _apk_analysis_payload()
+        # The rollup keys on the payload's top-level package, not the manifest.
+        payload["package"] = f"com.example.app{index}"
+        payload["manifest"]["package"] = f"com.example.app{index}"
+        _register_apk_artifact(
+            case_dir,
+            payload,
+            category="apk-analysis",
+            source_command="apk analyze",
+            name=f"analysis_{index}.json",
+        )
+
+    context = build_report_context(case_id="CASE-APK-SLICE", artifacts=[], case_dir=case_dir)
+    summary = context["apk_summary"]
+
+    assert len(context["apk_analyses"]) == 5
+    assert summary["package_count"] == 6
+    assert summary["package_shown"] == 5
+    assert summary["package_hidden_count"] == 1
+    assert summary["packages_truncated"] is True
+    assert "showing 5 of 6 packages" in _executive_html(context)
+
+
+def test_a_failed_analysis_beyond_the_cap_reaches_the_acquisition_section(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A cap on the page must not cap the "sources we could not read" list.
+
+    ``summarize_acquisition`` was handed the sliced list, so a capture that
+    failed to parse sat outside the acquisition section whenever five healthier
+    analyses sorted above it (scan F-16).
+    """
+    case_dir = tmp_path / "case"
+    create_case_workspace(case_dir=case_dir, case_id="CASE-FAILED", examiner="ex", title="t")
+    for index in range(6):
+        _register_numbered_traffic_analysis(
+            case_dir,
+            index,
+            {
+                "status": "failed",
+                "error": "capture truncated",
+                "input_path": f"evidence/capture_{index}.pcap",
+            },
+        )
+
+    context = build_report_context(case_id="CASE-FAILED", artifacts=[], case_dir=case_dir)
+    acquisition = context["acquisition"]
+
+    assert acquisition["failed_total"] == 6, "the acquisition count stopped at the display cap"
+    sources = " ".join(str(failure["source"]) for failure in acquisition["failures"])
+    for index in range(6):
+        assert f"capture_{index}.pcap" in sources

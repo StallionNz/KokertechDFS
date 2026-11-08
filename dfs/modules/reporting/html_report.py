@@ -1703,6 +1703,7 @@ def _prepare_context(context: dict[str, Any]) -> dict[str, Any]:
     prepared.setdefault("traffic_captures", [])
     prepared.setdefault("traffic_summary", {})
     prepared.setdefault("apk_analyses", [])
+    prepared.setdefault("apk_summary", {})
     prepared.setdefault("comparison", None)
     prepared.setdefault("inventory_items", 0)
     prepared.setdefault("payload_data_rows", 0)

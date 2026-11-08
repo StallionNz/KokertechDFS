@@ -158,8 +158,20 @@ def build_report_context(
     runtime_session_replays = (
         _runtime_session_replays(case_dir, manifest) if case_dir and manifest else []
     )
-    traffic_analyses, traffic_captures, traffic_summary = _traffic_sections(evidence_inventory)
-    apk_analyses = _apk_analyses(evidence_inventory)
+    (
+        traffic_analyses,
+        all_traffic_analyses,
+        traffic_captures,
+        traffic_summary,
+    ) = _traffic_sections(evidence_inventory)
+    all_apk_analyses = _apk_analyses(evidence_inventory)
+    apk_analyses = all_apk_analyses[:_APK_LIMIT]
+    apk_summary = {
+        "package_count": len(all_apk_analyses),
+        "package_shown": len(apk_analyses),
+        "package_hidden_count": len(all_apk_analyses) - len(apk_analyses),
+        "packages_truncated": len(all_apk_analyses) > len(apk_analyses),
+    }
 
     # Acquisition completeness (scan findings F-4, F-6): a source that could not be
     # read has to appear here, or a partly-read case exports as a clean result.
@@ -170,8 +182,8 @@ def build_report_context(
         {
             "artifacts": artifacts,
             "evidence": evidence_inventory,
-            "traffic_analyses": traffic_analyses,
-            "apk_analyses": apk_analyses,
+            "traffic_analyses": all_traffic_analyses,
+            "apk_analyses": all_apk_analyses,
         }
     )
     acquisition_details = [
@@ -217,6 +229,7 @@ def build_report_context(
         "traffic_captures": traffic_captures,
         "traffic_summary": traffic_summary,
         "apk_analyses": apk_analyses,
+        "apk_summary": apk_summary,
         "highlights": highlights,
         "artifacts": normalized_artifacts,
         "artifact_preview_rows": [row for row in preview_source[:25] if isinstance(row, dict)],
@@ -586,13 +599,19 @@ def _traffic_analysis_payload(artifact_row: dict[str, Any]) -> dict[str, Any] | 
 
 def _traffic_sections(
     evidence_inventory: Sequence[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
-    """Split the inventory into traffic analyses, raw captures, and a rollup.
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """Split the inventory into a traffic page, the traffic population, captures, a rollup.
 
     Analyses are parsed from registered ``network-analysis`` /
     ``network-api-discovery`` JSON artifacts (the parsed, report-ready form of
     a capture). Raw ``network-capture`` artifacts are listed separately so
     examiners can see captures that were never analysed.
+
+    The first value is the page the report renders, capped at
+    ``_TRAFFIC_ANALYSIS_LIMIT``; the second is every parsed analysis. The rollup
+    sums the population, not the page — a count computed after the slice read as
+    case-wide while describing five analyses, and a failed capture beyond the cap
+    never reached the acquisition section (scan F-16).
     """
     analyses: list[dict[str, Any]] = []
     captures: list[dict[str, Any]] = []
@@ -614,9 +633,13 @@ def _traffic_sections(
                 }
             )
     analyses.sort(key=lambda item: str(item.get("created_at_utc") or ""), reverse=True)
-    analyses = analyses[:_TRAFFIC_ANALYSIS_LIMIT]
+    shown = analyses[:_TRAFFIC_ANALYSIS_LIMIT]
     summary = {
+        # Every analysis the case holds, beside how many of them the page shows.
         "analysis_count": len(analyses),
+        "analysis_shown": len(shown),
+        "analysis_hidden_count": len(analyses) - len(shown),
+        "analyses_truncated": len(analyses) > len(shown),
         "capture_count": len(captures),
         "request_count": sum(int(item["metrics"]["request_count"] or 0) for item in analyses),
         "response_count": sum(int(item["metrics"]["response_count"] or 0) for item in analyses),
@@ -630,7 +653,7 @@ def _traffic_sections(
             if item["metrics"]["total_packets"] is not None
         ),
     }
-    return analyses, captures, summary
+    return shown, analyses, captures, summary
 
 
 _APK_ANALYSIS_CATEGORIES = {
@@ -930,7 +953,9 @@ def _apk_analyses(evidence_inventory: Sequence[dict[str, Any]]) -> list[dict[str
         return int(item["permission_risk"]["score"])
 
     analyses.sort(key=lambda item: (-_risk_rank(item), str(item["package"])))
-    return analyses[:_APK_LIMIT]
+    # The caller slices for display; the acquisition section needs every package,
+    # or a scan that failed outside the page is never reported (scan F-16).
+    return analyses
 
 
 _COMPARISON_METRIC_KEYS = (

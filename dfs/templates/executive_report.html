@@ -1064,6 +1064,9 @@
         <div class="card">
           <h2>MITM / HTTP Traffic Analysis</h2>
           <p class="muted" style="margin-bottom: 15px;">HTTP requests and responses, TLS certificate-bound surfaces, DNS, and connection data parsed from registered network analysis artifacts.</p>
+          {% if traffic_summary.analyses_truncated %}
+          <p class="muted" style="margin-bottom: 15px;" id="traffic-display-cap">showing {{ traffic_summary.analysis_shown }} of {{ traffic_summary.analysis_count }} analyses ({{ traffic_summary.analysis_hidden_count }} beyond the display cap)</p>
+          {% endif %}
           <div class="csv-actions">
             <button class="btn btn-csv" type="button" data-csv-table="network-traffic" onclick="downloadCsv('network-traffic')" title="Download the network traffic analyses as CSV">
               Download CSV
@@ -1250,6 +1253,9 @@
         <div class="card">
           <h2>APK Analysis Results</h2>
           <p class="muted" style="margin-bottom: 15px;">Manifest details, permission risk, signing certificates, and decompiled-string previews merged from registered APK analysis artifacts.</p>
+          {% if apk_summary.packages_truncated %}
+          <p class="muted" style="margin-bottom: 15px;" id="apk-display-cap">showing {{ apk_summary.package_shown }} of {{ apk_summary.package_count }} packages ({{ apk_summary.package_hidden_count }} beyond the display cap)</p>
+          {% endif %}
           {% if apk_analyses %}
             {% for apk in apk_analyses %}
             <div class="traffic-card">
