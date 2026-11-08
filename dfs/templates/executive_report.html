@@ -1064,6 +1064,14 @@
         <div class="card">
           <h2>MITM / HTTP Traffic Analysis</h2>
           <p class="muted" style="margin-bottom: 15px;">HTTP requests and responses, TLS certificate-bound surfaces, DNS, and connection data parsed from registered network analysis artifacts.</p>
+          {% if traffic_skipped %}
+          <div class="terminal-block" id="traffic-skipped" style="margin-bottom: 15px;">
+            <div class="terminal-line info">[!] {{ traffic_skipped | length }} registered network analysis artifact(s) could not be read and are not counted below:</div>
+            {% for item in traffic_skipped %}
+            <div class="terminal-line info">&nbsp;&nbsp;{{ item.path }} &mdash; {{ item.reason }}</div>
+            {% endfor %}
+          </div>
+          {% endif %}
           {% if traffic_summary.analyses_truncated %}
           <p class="muted" style="margin-bottom: 15px;" id="traffic-display-cap">showing {{ traffic_summary.analysis_shown }} of {{ traffic_summary.analysis_count }} analyses ({{ traffic_summary.analysis_hidden_count }} beyond the display cap)</p>
           {% endif %}
@@ -1237,7 +1245,9 @@
           {% else %}
           <div class="terminal-block">
             <div class="terminal-line info">[*] Target Case ID: {{ case_id }}</div>
+            {% if not traffic_skipped %}
             <div class="terminal-line info">[*] No network traffic analyses are registered in this case.</div>
+            {% endif %}
             <div class="terminal-line info">[*] Run <strong>network analyze</strong> on a capture (e.g. from <strong>network capture</strong>) to populate this tab.</div>
             <div class="terminal-line success">[+] HTTP requests/responses, TLS surfaces, DNS, and connection tables will render here automatically.</div>
           </div>
@@ -1255,6 +1265,14 @@
           <p class="muted" style="margin-bottom: 15px;">Manifest details, permission risk, signing certificates, and decompiled-string previews merged from registered APK analysis artifacts.</p>
           {% if apk_summary.packages_truncated %}
           <p class="muted" style="margin-bottom: 15px;" id="apk-display-cap">showing {{ apk_summary.package_shown }} of {{ apk_summary.package_count }} packages ({{ apk_summary.package_hidden_count }} beyond the display cap)</p>
+          {% endif %}
+          {% if apk_skipped %}
+          <div class="terminal-block" id="apk-skipped" style="margin-bottom: 15px;">
+            <div class="terminal-line info">[!] {{ apk_skipped | length }} registered APK analysis artifact(s) could not be read:</div>
+            {% for item in apk_skipped %}
+            <div class="terminal-line info">&nbsp;&nbsp;{{ item.path }} &mdash; {{ item.reason }}</div>
+            {% endfor %}
+          </div>
           {% endif %}
           {% if apk_analyses %}
             {% for apk in apk_analyses %}
@@ -1500,7 +1518,9 @@
           {% else %}
           <div class="terminal-block">
             <div class="terminal-line info">[*] Target Case ID: {{ case_id }}</div>
+            {% if not apk_skipped %}
             <div class="terminal-line info">[*] No APK analyses are registered in this case.</div>
+            {% endif %}
             <div class="terminal-line info">[*] Run <strong>apk analyze</strong> or <strong>apk vulnerability</strong> on an APK to populate this tab.</div>
             <div class="terminal-line success">[+] Manifest, permissions, certificates, and strings previews will render here automatically.</div>
           </div>

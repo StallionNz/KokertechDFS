@@ -163,8 +163,9 @@ def build_report_context(
         all_traffic_analyses,
         traffic_captures,
         traffic_summary,
+        traffic_skipped,
     ) = _traffic_sections(evidence_inventory)
-    all_apk_analyses = _apk_analyses(evidence_inventory)
+    all_apk_analyses, apk_skipped = _apk_analyses(evidence_inventory)
     apk_analyses = all_apk_analyses[:_APK_LIMIT]
     # One flat row per merged package, for the report's CSV export: the export
     # carries every package while the page renders five of them.
@@ -174,6 +175,7 @@ def build_report_context(
         "package_shown": len(apk_analyses),
         "package_hidden_count": len(all_apk_analyses) - len(apk_analyses),
         "packages_truncated": len(all_apk_analyses) > len(apk_analyses),
+        "skipped_count": len(apk_skipped),
     }
 
     # Acquisition completeness (scan findings F-4, F-6): a source that could not be
@@ -235,7 +237,9 @@ def build_report_context(
         "all_traffic_analyses": all_traffic_analyses,
         "traffic_captures": traffic_captures,
         "traffic_summary": traffic_summary,
+        "traffic_skipped": traffic_skipped,
         "apk_analyses": apk_analyses,
+        "apk_skipped": apk_skipped,
         "apk_analysis_rows": apk_analysis_rows,
         "apk_summary": apk_summary,
         "highlights": highlights,
@@ -501,19 +505,62 @@ def _traffic_parse_failures(data: dict[str, Any]) -> list[dict[str, str]]:
     ]
 
 
-def _traffic_analysis_payload(artifact_row: dict[str, Any]) -> dict[str, Any] | None:
-    """Load and normalize one registered network-analysis JSON artifact."""
-    path = pathlib.Path(str(artifact_row.get("absolute_path") or artifact_row.get("path") or ""))
-    if not path.is_file():
-        return None
+def _load_analysis_json(
+    artifact_row: dict[str, Any],
+    *,
+    size_limit: int,
+) -> tuple[dict[str, Any] | None, dict[str, str] | None]:
+    """Read one registered analysis JSON, or say why it was not read.
+
+    A report must not turn a skipped read into "nothing was registered"
+    (rule 4), so every caller gets either the parsed object or a row naming
+    the artifact and the reason. The template renders that row beside the
+    section instead of the empty-state sentence.
+
+    Args:
+        artifact_row: One evidence-inventory row.
+        size_limit: Largest file this report will parse.
+
+    Returns:
+        ``(data, None)`` when the file parsed, else ``(None, skip)`` where
+        ``skip`` carries ``artifact_id``, ``path``, ``category`` and ``reason``.
+    """
+    raw_path = str(artifact_row.get("absolute_path") or artifact_row.get("path") or "")
+    path = pathlib.Path(raw_path)
+    skip = {
+        "artifact_id": str(artifact_row.get("artifact_id") or ""),
+        "path": str(artifact_row.get("path") or raw_path or "unknown"),
+        "category": str(artifact_row.get("category") or ""),
+        "reason": "",
+    }
+    if not raw_path or not path.is_file():
+        skip["reason"] = "the file is missing"
+        return None, skip
     try:
-        if path.stat().st_size > _TRAFFIC_JSON_SIZE_LIMIT:
-            return None
+        if path.stat().st_size > size_limit:
+            skip["reason"] = f"it is larger than the {size_limit // (1024 * 1024)} MiB report cap"
+            return None, skip
         data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return None
+    except Exception as exc:
+        skip["reason"] = f"it could not be read ({type(exc).__name__})"
+        return None, skip
     if not isinstance(data, dict):
-        return None
+        skip["reason"] = "it does not contain a JSON object"
+        return None, skip
+    return data, None
+
+
+def _traffic_analysis_payload(
+    artifact_row: dict[str, Any],
+) -> tuple[dict[str, Any] | None, dict[str, str] | None]:
+    """Load and normalize one registered network-analysis JSON artifact.
+
+    Returns the normalized payload, or ``None`` plus the reason the row was
+    skipped, so the tab can name it rather than print "none registered".
+    """
+    data, skipped = _load_analysis_json(artifact_row, size_limit=_TRAFFIC_JSON_SIZE_LIMIT)
+    if data is None:
+        return None, skipped
 
     http = data.get("http") if isinstance(data.get("http"), dict) else {}
     requests = [item for item in http.get("requests") or [] if isinstance(item, dict)]
@@ -602,13 +649,19 @@ def _traffic_analysis_payload(artifact_row: dict[str, Any]) -> dict[str, Any] | 
         "endpoints": _dict_rows(data.get("endpoints"))[:25],
         "endpoint_groups": _dict_rows(data.get("endpoint_groups"))[:10],
         "review_notes": [str(item) for item in data.get("review_notes") or [] if str(item)],
-    }
+    }, None
 
 
 def _traffic_sections(
     evidence_inventory: Sequence[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
-    """Split the inventory into a traffic page, the traffic population, captures, a rollup.
+) -> tuple[
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    dict[str, Any],
+    list[dict[str, str]],
+]:
+    """Split the inventory into a traffic page, population, captures, a rollup, skips.
 
     Analyses are parsed from registered ``network-analysis`` /
     ``network-api-discovery`` JSON artifacts (the parsed, report-ready form of
@@ -619,16 +672,21 @@ def _traffic_sections(
     ``_TRAFFIC_ANALYSIS_LIMIT``; the second is every parsed analysis. The rollup
     sums the population, not the page — a count computed after the slice read as
     case-wide while describing five analyses, and a failed capture beyond the cap
-    never reached the acquisition section (scan F-16).
+    never reached the acquisition section (scan F-16). The fifth value names
+    every analysis artifact that was registered but not parsed, with its
+    reason, so the report can say that instead of "none registered".
     """
     analyses: list[dict[str, Any]] = []
     captures: list[dict[str, Any]] = []
+    skipped: list[dict[str, str]] = []
     for row in evidence_inventory:
         category = str(row.get("category") or "")
         if category in _TRAFFIC_ANALYSIS_CATEGORIES:
-            payload = _traffic_analysis_payload(row)
+            payload, skip = _traffic_analysis_payload(row)
             if payload is not None:
                 analyses.append(payload)
+            elif skip is not None:
+                skipped.append(skip)
         elif category == _TRAFFIC_CAPTURE_CATEGORY:
             captures.append(
                 {
@@ -649,6 +707,7 @@ def _traffic_sections(
         "analysis_hidden_count": len(analyses) - len(shown),
         "analyses_truncated": len(analyses) > len(shown),
         "capture_count": len(captures),
+        "skipped_count": len(skipped),
         "request_count": sum(int(item["metrics"]["request_count"] or 0) for item in analyses),
         "response_count": sum(int(item["metrics"]["response_count"] or 0) for item in analyses),
         "host_count": sum(int(item["metrics"]["host_count"] or 0) for item in analyses),
@@ -661,7 +720,7 @@ def _traffic_sections(
             if item["metrics"]["total_packets"] is not None
         ),
     }
-    return shown, analyses, captures, summary
+    return shown, analyses, captures, summary, skipped
 
 
 _APK_ANALYSIS_CATEGORIES = {
@@ -696,17 +755,11 @@ _APK_STRING_STAT_LABELS = (
 )
 
 
-def _load_json_artifact(artifact_row: dict[str, Any]) -> dict[str, Any] | None:
-    path = pathlib.Path(str(artifact_row.get("absolute_path") or artifact_row.get("path") or ""))
-    if not path.is_file():
-        return None
-    try:
-        if path.stat().st_size > _APK_JSON_SIZE_LIMIT:
-            return None
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return None
-    return data if isinstance(data, dict) else None
+def _load_json_artifact(
+    artifact_row: dict[str, Any],
+) -> tuple[dict[str, Any] | None, dict[str, str] | None]:
+    """Load one registered APK analysis, or say why it was not loaded."""
+    return _load_analysis_json(artifact_row, size_limit=_APK_JSON_SIZE_LIMIT)
 
 
 def _first_non_empty(*values: Any) -> Any:
@@ -755,21 +808,28 @@ def _apk_flag_rows(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def _apk_analyses(evidence_inventory: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+def _apk_analyses(
+    evidence_inventory: Sequence[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     """Merge registered APK analysis artifacts into per-package cards.
 
     Each package is a merge of whatever is available across ``apk analyze``,
     ``apk vulnerability``, ``apk permissions``, ``apk scan``, and decompile
     artifacts: manifest, permissions (with risk), signing/certificates,
-    decompiled-string previews, findings, CVEs, and YARA matches.
+    decompiled-string previews, findings, CVEs, and YARA matches. The second
+    value names every artifact that was registered but could not be read, so
+    the tab can name it instead of printing "none registered".
     """
     by_package: dict[str, dict[str, Any]] = {}
+    skipped: list[dict[str, str]] = []
     for row in evidence_inventory:
         category = str(row.get("category") or "")
         if category not in _APK_ANALYSIS_CATEGORIES:
             continue
-        payload = _load_json_artifact(row)
+        payload, skip = _load_json_artifact(row)
         if payload is None:
+            if skip is not None:
+                skipped.append(skip)
             continue
         package = str(payload.get("package") or "unknown")
         entry = by_package.setdefault(
@@ -963,7 +1023,7 @@ def _apk_analyses(evidence_inventory: Sequence[dict[str, Any]]) -> list[dict[str
     analyses.sort(key=lambda item: (-_risk_rank(item), str(item["package"])))
     # The caller slices for display; the acquisition section needs every package,
     # or a scan that failed outside the page is never reported (scan F-16).
-    return analyses
+    return analyses, skipped
 
 
 def _apk_csv_row(analysis: dict[str, Any]) -> dict[str, Any]:

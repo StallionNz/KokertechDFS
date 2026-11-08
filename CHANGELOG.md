@@ -40,6 +40,15 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A report names the analyses it could not read.** The traffic and APK tabs
+  turned a missing, oversized (over the 4 MiB parse cap) or malformed analysis
+  JSON into the same empty state as a case with nothing registered, so a report
+  could print "No APK analyses are registered" while a registered analysis was
+  sitting in the case with a matching hash. Both loaders now return either the
+  parsed object or the artifact and the reason it was skipped; `traffic_skipped`
+  and `apk_skipped` carry those rows into the report, `skipped_count` goes into
+  each summary, and the tabs list every skipped path with its reason instead of
+  the empty-state sentence.
 - **A timeline event no longer wears the acquisition time.** `forensics timeline`
   dated an untimed media, location, Wi-Fi or Bluetooth record from the mtime of
   the JSON copy it read, so a record with no time of its own sorted as the newest

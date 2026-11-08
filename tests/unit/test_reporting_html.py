@@ -2405,6 +2405,79 @@ def test_executive_report_apk_tab_empty_state(tmp_path: pathlib.Path) -> None:
     assert "No APK analyses are registered" in html
 
 
+def test_apk_tab_names_an_analysis_over_the_report_cap(tmp_path: pathlib.Path) -> None:
+    """An analysis too large to parse is named, not reported as absent."""
+    case_dir = tmp_path / "case"
+    create_case_workspace(
+        case_dir=case_dir, case_id="CASE-APK-CAP", examiner="Examiner", title="APK cap"
+    )
+    payload = _apk_analysis_payload()
+    payload["padding"] = "x" * (4 * 1024 * 1024 + 1024)
+    _register_apk_artifact(
+        case_dir,
+        payload,
+        category="apk-analysis",
+        source_command="apk analyze",
+        name="oversize_analysis.json",
+    )
+
+    context = build_report_context(case_id="CASE-APK-CAP", artifacts=[], case_dir=case_dir)
+    html = _executive_html(context)
+
+    assert context["apk_analyses"] == []
+    assert context["apk_summary"]["skipped_count"] == 1
+    assert "oversize_analysis.json" in context["apk_skipped"][0]["path"]
+    assert "oversize_analysis.json" in html
+    assert "larger than the 4 MiB report cap" in html
+    assert "No APK analyses are registered" not in html
+
+
+def test_apk_tab_names_an_unreadable_analysis(tmp_path: pathlib.Path) -> None:
+    """A registered APK analysis that cannot be parsed is named with its reason."""
+    case_dir = tmp_path / "case"
+    create_case_workspace(
+        case_dir=case_dir, case_id="CASE-APK-BROKEN", examiner="Examiner", title="APK broken"
+    )
+    out = case_dir / "derived" / "broken_apk.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("{ not json", encoding="utf-8")
+    register_case_artifact(
+        case_dir=case_dir, path=out, category="apk-analysis", source_command="apk analyze"
+    )
+
+    context = build_report_context(case_id="CASE-APK-BROKEN", artifacts=[], case_dir=case_dir)
+    html = _executive_html(context)
+
+    assert context["apk_summary"]["skipped_count"] == 1
+    assert "broken_apk.json" in html
+    assert "could not be read" in html
+    assert "No APK analyses are registered" not in html
+
+
+def test_traffic_tab_names_an_unreadable_analysis(tmp_path: pathlib.Path) -> None:
+    """A registered traffic analysis that cannot be parsed is named, not dropped."""
+    case_dir = tmp_path / "case"
+    create_case_workspace(
+        case_dir=case_dir, case_id="CASE-NET-BROKEN", examiner="Examiner", title="net broken"
+    )
+    out = case_dir / "derived" / "broken_network.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("{ not json", encoding="utf-8")
+    register_case_artifact(
+        case_dir=case_dir, path=out, category="network-analysis", source_command="network analyze"
+    )
+
+    context = build_report_context(case_id="CASE-NET-BROKEN", artifacts=[], case_dir=case_dir)
+    html = _executive_html(context)
+
+    assert context["traffic_summary"]["skipped_count"] == 1
+    assert context["traffic_summary"]["analysis_count"] == 0
+    assert "broken_network.json" in context["traffic_skipped"][0]["path"]
+    assert "broken_network.json" in html
+    assert "could not be read" in html
+    assert "No network traffic analyses are registered" not in html
+
+
 def _register_simple(case_dir: pathlib.Path, name: str, content: str) -> None:
     path = case_dir / "evidence" / name
     path.write_text(content, encoding="utf-8")
