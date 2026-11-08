@@ -13,6 +13,11 @@ from dfs.core.sqlite_io import open_evidence_db
 _LAVA_JSON_NAMES = ("_lava_data.json", "lava_data.json")
 _LAVA_DB_NAMES = ("_lava_artifacts.db", "lava_artifacts.db")
 
+#: Files ALEAPP writes about the export itself rather than about the phone. The
+#: app-data sweep skips them by name so an import's own bookkeeping is not
+#: previewed as case evidence.
+ALEAPP_METADATA_FILENAMES = (*_LAVA_JSON_NAMES, *_LAVA_DB_NAMES)
+
 
 def looks_like_aleapp_output(input_dir: pathlib.Path) -> bool:
     # One traversal answers both markers and avoids a separate recursive scan.

@@ -40,6 +40,19 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **One stray `.tsv` no longer hides the rest of a dump.** `forensics parse`
+  and `analyze evidence` read either the ALEAPP import or the registered
+  parsers, never both, chosen by a guess that calls any directory holding any
+  `.tsv` an ALEAPP export. A dump with `sms.json`, `contacts.json` and one
+  unrelated `.tsv` therefore reported the TSV's single artifact as the whole
+  directory: both Android families were missing from `artifacts` and from
+  `failed_files`, and a truncated `sms.json` beside them produced a clean run.
+  `parse_app_data_artifacts` short-circuited on the same guess, so the dump's
+  unregistered JSON, XML and protobufs vanished too. Both channels now run, the
+  parse summary adds `registry_artifact_count` beside `aleapp_imported_count` so
+  `artifact_count` is explained rather than asserted, and an ALEAPP export's own
+  metadata (`_lava_data.json`, `_lava_artifacts.db`) is skipped by name instead
+  of suppressing the app-data sweep.
 - **The traffic CSV carries every analysis, not the five the page renders.**
   The report's export payload was built from the display list, so the executive
   report's "Download CSV" serialised five rows for a six-analysis case. The

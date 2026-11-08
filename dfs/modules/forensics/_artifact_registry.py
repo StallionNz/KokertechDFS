@@ -8,7 +8,7 @@ from typing import Any
 
 from defusedxml.ElementTree import ParseError, fromstring
 
-from dfs.modules.forensics.aleapp_compat import looks_like_aleapp_output
+from dfs.modules.forensics.aleapp_compat import ALEAPP_METADATA_FILENAMES
 from dfs.modules.forensics.parsers import (
     decode_protobuf_file,
     parse_accounts_artifacts,
@@ -139,17 +139,23 @@ def iter_registered_artifacts(
 def parse_app_data_artifacts(
     input_dir: pathlib.Path, *, scan_info: dict[str, Any] | None = None
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Read the unregistered JSON/XML and protobuf files in a dump.
+
+    This sweep used to return nothing at all when the directory looked like an
+    ALEAPP export, so one ``.tsv`` (or a LAVA marker) also hid every app-data
+    and protobuf file from ``app_data`` and ``protobuf_files``. Only the files
+    ALEAPP writes about its own export are skipped now; everything else the
+    caps allow is read, and a dump that is an ALEAPP export is still a dump.
+    """
     app_data: list[dict[str, Any]] = []
     protobufs: list[dict[str, Any]] = []
-    if looks_like_aleapp_output(input_dir):
-        return app_data, protobufs
     registered_names = {
         name for spec in REGISTRY for name in spec.filenames if "*" not in name and "?" not in name
     }
     for path in sorted(input_dir.rglob("*")):
         if not path.is_file():
             continue
-        if path.name in registered_names:
+        if path.name in registered_names or path.name in ALEAPP_METADATA_FILENAMES:
             continue
         size = path.stat().st_size
         is_app_data = path.suffix.lower() in {".xml", ".json"}

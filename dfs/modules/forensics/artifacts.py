@@ -60,17 +60,31 @@ class ForensicsParseReport:
     aleapp_import: dict[str, Any] = dataclasses.field(default_factory=dict)
 
 
+_ALEAPP_PARSER_PREFIX = "aleapp:"
+
+
 def parse_directory_as_aleapp(
     input_dir: pathlib.Path, *, failed_files: list[dict[str, str]] | None = None
 ) -> list[AleappArtifact]:
+    """Return the ALEAPP import's artifacts and the registered parsers' artifacts.
+
+    The ALEAPP guess decides whether an export is imported. It does not decide
+    whether the dump's own files are read: this used to return the first channel
+    that produced a row (``imported.get("artifacts") or iter_registered_artifacts``),
+    so one unrelated ``.tsv`` anywhere in a directory suppressed every registered
+    parser in it — SMS and contacts left ``artifacts`` and ``failed_files``
+    together. Both channels run now. The import comes first so a family both
+    recognise keeps the export's records as the primary artifact.
+    """
     imported = (
         import_aleapp_artifacts(input_dir)
         if looks_like_aleapp_output(input_dir)
         else {"artifacts": []}
     )
-    rows = imported.get("artifacts") or iter_registered_artifacts(
-        input_dir, failed_files=failed_files
-    )
+    rows = [
+        *(imported.get("artifacts") or []),
+        *iter_registered_artifacts(input_dir, failed_files=failed_files),
+    ]
     return [
         AleappArtifact(
             artifact_name=item["artifact_name"],
@@ -123,6 +137,12 @@ def parse_forensics_directory(input_dir: pathlib.Path) -> ForensicsParseReport:
         "aleapp_compatible": bool(aleapp_import),
         "aleapp_imported_count": int(
             (aleapp_import.get("summary") or {}).get("artifact_count") or 0
+        ),
+        # artifact_count is the sum of the two channels; naming them keeps the
+        # total from reading as one channel's findings (F-1 in
+        # SCAN_REPORT_Dfs_20261105.md).
+        "registry_artifact_count": sum(
+            1 for artifact in artifacts if not artifact.parser_id.startswith(_ALEAPP_PARSER_PREFIX)
         ),
     }
     return ForensicsParseReport(

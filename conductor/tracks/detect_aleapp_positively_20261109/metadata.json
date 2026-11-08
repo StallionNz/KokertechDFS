@@ -1,0 +1,9 @@
+{
+  "track_id": "detect_aleapp_positively_20261109",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-11-09T00:00:00Z",
+  "updated_at": "2026-11-09T00:00:00Z",
+  "description": "parse_directory_as_aleapp reads the ALEAPP import or the registered parsers, never both, and any single .tsv in a dump selects the import; parse_app_data_artifacts short-circuits on the same guess, so SMS and contacts artifacts, app data, protobufs and their decode failures all disappear from a dump that holds one unrelated TSV.",
+  "notes": "Scaffolded from finding F-1 in SCAN_REPORT_Dfs_20261105.md (rank 12 of 25 in section 8.4), taken as the next open high-severity row after F-16. Deviation recorded in spec.md: the report proposes positive ALEAPP detection, and this track instead unions the two channels in parse_directory_as_aleapp and removes the second short-circuit in parse_app_data_artifacts. Positive detection fixes this fixture but reads an unfamiliar ALEAPP export as not-ALEAPP and drops its rows, which is the same silence with the sign flipped; the report's Pass C also requires that .tsv support is never removed. looks_like_aleapp_output keeps deciding whether the ALEAPP import runs and whether forensics import-aleapp accepts a directory."
+}
