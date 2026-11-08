@@ -1076,6 +1076,26 @@ or unreadable evidence says so in `artifacts[].status`, `verdict` and
 `advisory`, and exits 2 — it does not fail to write, and it does not read as a
 clean one.
 
+#### 7. Where a long section stops
+
+Two report sections render a fixed number of cards and say so, rather than
+passing a sample off as the whole case: network traffic analyses stop at five,
+and APK packages stop at five. A case that holds more prints one muted line
+under the section heading; a case that fits prints nothing at all:
+
+```
+showing 5 of 20 analyses (15 beyond the display cap)
+showing 5 of 6 packages (1 beyond the display cap)
+```
+
+The figures behind those lines describe the case, not the five cards: the
+traffic rollup in the report payload sums every parsed analysis, `apk_summary`
+counts every merged package, and a capture that failed to parse still reaches
+the acquisition-completeness section. The whole sets are exportable — the technical
+report lists and downloads every analysis and every package — so the cap
+shortens the page, never the evidence. The two commands whose output those
+sections render are documented in §4.10 (`dfs network`) and §4.6 (`dfs apk`).
+
 ---
 
 ### 4.14 Machine Learning & Anomaly Detection (`dfs ai`)
