@@ -1674,6 +1674,9 @@
           category: analysis.category_label || analysis.category,
           source_command: analysis.source_command,
           capture_path: analysis.input_path || analysis.path,
+          // A capture that failed to parse is an outcome, not an empty capture.
+          status: analysis.status,
+          error: analysis.error,
         };
         Object.keys(metrics).forEach((key) => {
           row['metric_' + key] = metrics[key];
@@ -2160,7 +2163,8 @@
         integrity: integrity.summary || {},
         integrity_advisory: integrity.advisory,
         runtime_sessions: (data.runtime_sessions || []).map(s => pickFields(s, ['id', 'name', 'status', 'event_count'])),
-        traffic_analyses: (data.traffic_analyses || []).map(t => pickFields(t, ['id', 'packets', 'http_requests', 'http_responses', 'dns_queries', 'connections'])),
+        // The export payload carries every analysis; the prompt stays bounded.
+        traffic_analyses: (data.traffic_analyses || []).slice(0, 20).map(t => pickFields(t, ['id', 'packets', 'http_requests', 'http_responses', 'dns_queries', 'connections'])),
         apk_analyses: (data.apk_analyses || []).map(a => pickFields(a, ['id', 'package_name', 'risk_level', 'risk_score'])),
       };
     }

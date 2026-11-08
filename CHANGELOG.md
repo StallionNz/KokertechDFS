@@ -40,6 +40,16 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **The traffic CSV carries every analysis, not the five the page renders.**
+  The report's export payload was built from the display list, so the executive
+  report's "Download CSV" serialised five rows for a six-analysis case. The
+  technical report was worse off: it dispatched a `network-traffic` CSV builder
+  that no button ever called, so its analyses could not be exported at all. The
+  payload now carries the whole population, the technical report lists every
+  analysis with its parse outcome and offers it as CSV, and the CSV row names
+  `status` and `error` so a capture that failed to parse is not exported as an
+  empty one. The AI summary prompt slices to 20 analyses, so a large case grows
+  the download without growing the prompt.
 - **The report's traffic and APK rollups describe the case, not the page.**
   `_traffic_sections` capped its analyses at five and then computed
   `analysis_count`, `request_count`, `host_count` and `total_packets` from the

@@ -365,6 +365,61 @@
         </div>
         {% endif %}
 
+        <!-- Network Traffic Analyses: the whole population, not the page cap -->
+        {% if all_traffic_analyses %}
+        <div class="card">
+          <h2>Network Traffic Analyses ({{ traffic_summary.get('analysis_count', all_traffic_analyses | length) }})</h2>
+          <p class="muted" style="margin-bottom: 20px;">
+            Every analysis this case holds is listed here and included in the CSV download.
+            {% if traffic_summary.get('analyses_truncated') %}
+            The executive summary page renders only {{ traffic_summary.get('analysis_shown', 0) }} of them.
+            {% endif %}
+          </p>
+          <div class="csv-actions">
+            <button class="btn btn-csv" type="button" data-csv-table="network-traffic" onclick="downloadCsv('network-traffic')" title="Download every network traffic analysis as CSV">
+              Download CSV
+            </button>
+          </div>
+          <div style="overflow-x: auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Artifact</th>
+                  <th>Category</th>
+                  <th>Capture</th>
+                  <th>Status</th>
+                  <th>Packets</th>
+                  <th>HTTP requests</th>
+                  <th>DNS queries</th>
+                  <th>Hosts</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for analysis in all_traffic_analyses %}
+                {% set metrics = analysis.get('metrics') or {} %}
+                <tr class="traffic-analysis-row">
+                  <td><code>{{ analysis.get('artifact_id') or 'n/a' }}</code></td>
+                  <td>{{ analysis.get('category_label') or analysis.get('category') or 'n/a' }}</td>
+                  <td><code style="word-break: break-all;">{{ analysis.get('input_path') or analysis.get('path') or 'n/a' }}</code></td>
+                  <td>
+                    {% set traffic_status = analysis.get('status') or 'ok' %}
+                    <span class="badge {% if traffic_status == 'failed' %}critical{% elif traffic_status == 'empty' %}info{% else %}low{% endif %}">{{ traffic_status }}</span>
+                    {% if analysis.get('error') %}
+                    <div class="artifact-desc" title="{{ analysis.get('error') }}">{{ analysis.get('error') }}</div>
+                    {% endif %}
+                  </td>
+                  <td>{{ metrics.get('total_packets') if metrics.get('total_packets') is not none else 'n/a' }}</td>
+                  <td>{{ metrics.get('request_count', 0) }}</td>
+                  <td>{{ metrics.get('dns_query_count', 0) }}</td>
+                  <td>{{ metrics.get('host_count', 0) }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        {% endif %}
+
         <!-- Raw Artifact Preview Rows (Jinja backward-compatible) -->
         {% if artifact_preview_rows %}
         <div class="card">
@@ -698,6 +753,9 @@
           category: analysis.category_label || analysis.category,
           source_command: analysis.source_command,
           capture_path: analysis.input_path || analysis.path,
+          // A capture that failed to parse is an outcome, not an empty capture.
+          status: analysis.status,
+          error: analysis.error,
         };
         Object.keys(metrics).forEach((key) => {
           row['metric_' + key] = metrics[key];
@@ -1124,7 +1182,8 @@
         integrity: integrity.summary || {},
         integrity_advisory: integrity.advisory,
         runtime_sessions: (data.runtime_sessions || []).map(s => pickFields(s, ['id', 'name', 'status', 'event_count'])),
-        traffic_analyses: (data.traffic_analyses || []).map(t => pickFields(t, ['id', 'packets', 'http_requests', 'http_responses', 'dns_queries', 'connections'])),
+        // The export payload carries every analysis; the prompt stays bounded.
+        traffic_analyses: (data.traffic_analyses || []).slice(0, 20).map(t => pickFields(t, ['id', 'packets', 'http_requests', 'http_responses', 'dns_queries', 'connections'])),
         apk_analyses: (data.apk_analyses || []).map(a => pickFields(a, ['id', 'package_name', 'risk_level', 'risk_score'])),
       };
     }

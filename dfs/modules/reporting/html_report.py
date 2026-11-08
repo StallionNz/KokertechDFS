@@ -1700,6 +1700,10 @@ def _prepare_context(context: dict[str, Any]) -> dict[str, Any]:
     prepared.setdefault("runtime_sessions", 0)
     prepared.setdefault("runtime_session_replays", [])
     prepared.setdefault("traffic_analyses", [])
+    # ``traffic_analyses`` is the page slice; ``all_traffic_analyses`` is the
+    # population the export carries. A caller that predates the split supplies
+    # only the slice, which is then the most complete set available.
+    prepared.setdefault("all_traffic_analyses", list(prepared.get("traffic_analyses") or []))
     prepared.setdefault("traffic_captures", [])
     prepared.setdefault("traffic_summary", {})
     prepared.setdefault("apk_analyses", [])
@@ -1789,7 +1793,10 @@ def _prepare_context(context: dict[str, Any]) -> dict[str, Any]:
             "evidence_inventory": prepared.get("evidence_inventory") or [],
             "integrity": prepared.get("integrity") or {},
             "runtime_sessions": prepared.get("runtime_session_replays") or [],
-            "traffic_analyses": prepared.get("traffic_analyses") or [],
+            # The export is the dataset, not the display cap: a CSV or JSON
+            # download must describe every analysis the case holds. The APK
+            # list stays page-sized because no export reads it.
+            "traffic_analyses": prepared.get("all_traffic_analyses") or [],
             "apk_analyses": prepared.get("apk_analyses") or [],
         }
         if comparison and comparison.get("enabled"):

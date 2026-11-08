@@ -226,6 +226,10 @@ def build_report_context(
         "case_dir": str(case_dir) if case_dir else None,
         "runtime_session_replays": runtime_session_replays,
         "traffic_analyses": traffic_analyses,
+        # The dataset behind the page: every parsed analysis, not the five the
+        # report renders. The export payload (and the CSV built from it) reads
+        # this, so a download describes the case rather than the page.
+        "all_traffic_analyses": all_traffic_analyses,
         "traffic_captures": traffic_captures,
         "traffic_summary": traffic_summary,
         "apk_analyses": apk_analyses,

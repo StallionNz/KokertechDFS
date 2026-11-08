@@ -50,12 +50,14 @@ stays the owner of the five ceilings it lists.
 ## Scope
 
 **In:** `dfs/modules/reporting/context.py` (`_traffic_sections`, `_apk_analyses`,
-`build_report_context`), `dfs/templates/executive_report.html` (the two section headings),
-and `tests/unit/test_reporting_html.py`.
+`build_report_context`), `dfs/modules/reporting/html_report.py` (the export payload),
+`dfs/templates/executive_report.html` (the two section headings and the CSV row),
+`dfs/templates/technical_report.html` (the traffic CSV, added on request after this track
+landed — see R5), and `tests/unit/test_reporting_html.py`.
 
 **Out:** raising either cap; the five ceilings the open cap track owns (ALEAPP, carving,
-timeline, HTTP extraction, the 100-row inventory); the technical template's CSV, which
-iterates whatever the display list holds and is a separate question about export scope.
+timeline, HTTP extraction, the 100-row inventory); an APK CSV, which no surface offers and
+no export reads.
 
 ## Requirements
 
@@ -68,6 +70,11 @@ iterates whatever the display list holds and is a separate question about export
   acquisition receives every merged package.
 - **R4 (F-16d):** the executive report prints `showing 5 of 20 analyses (15 beyond the
   display cap)` and the APK equivalent when the page is short, and nothing when it is not.
+- **R5 (added on request):** the CSV a report offers serialises the population, not the
+  page. `report_export_data["traffic_analyses"]` carries every analysis, a caller that
+  supplies only the slice still gets its slice, the technical report lists all analyses and
+  offers them as `network-traffic` CSV, and each CSV row carries `status` and `error` so a
+  capture that failed to parse is not exported as an empty one.
 
 ## Acceptance criteria
 
@@ -85,11 +92,19 @@ iterates whatever the display list holds and is a separate question about export
   tests/unit/test_network_parser_status.py -q` and `tests/gui` are green, with
   `ruff check`, `ruff format --check` and `ty check` at exit 0.
 - [x] `CHANGELOG.md` `## [Unreleased]` records the change.
+- [x] R5: a six-analysis case's `report_export_data["traffic_analyses"]` holds six rows
+  (failed first with five), the technical report renders the `network-traffic` download
+  button and six analysis rows (failed first with neither), and the CSV builder names
+  `status` and `error` (failed first).
 
 ## Limitations recorded
 
 - The five ceilings named by `disclose_every_forensics_cap` are untouched; this track only
   makes the two report slices honest about themselves.
+- R5 embeds every analysis payload in the exported HTML. The report already embeds the
+  whole evidence inventory and finding list unbounded, so this follows that precedent; a
+  case with hundreds of captures will produce a correspondingly large page, and an APK
+  CSV (which would add the heaviest payloads) was deliberately not built.
 - `analysis_count` keeps its name and changes meaning from "shown" to "total". Every
   in-tree reader was checked; a third-party consumer that read it as a page size would now
   see a larger number, which is the number it always claimed to be.

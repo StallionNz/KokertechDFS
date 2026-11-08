@@ -50,6 +50,23 @@
 - [x] Task: Run `scripts/check_track_registry.py`, `scripts/check_doc_paths.py` and
       `scripts/gen_repo_graph_map.py --check`. Observed: citations ok, the registry
       agrees with the plans, and the graph map was regenerated after the edits.
+## Phase 5: The CSV exports the population (R5, added on request)
+
+- [x] Task: Assert a six-analysis case's `report_export_data["traffic_analyses"]` holds
+      six rows. Observed failing: five — the payload was built from the display list.
+- [x] Task: Assert the technical report carries the `network-traffic` download button and
+      lists every analysis. Observed failing: no such button, and the CSV builder it
+      dispatched was unreachable — no button called `downloadCsv('network-traffic')`.
+- [x] Task: Assert the CSV row builder names `status` and `error`, so a capture that failed
+      to parse is not exported as an empty one. Observed failing: neither column existed.
+- [x] Task: Return `all_traffic_analyses` from `build_report_context`, default it in
+      `_prepare_context` (a caller supplying only the slice keeps its slice), and build the
+      export payload from it. Cap the AI summary prompt at 20 analyses in both templates.
+- [x] Task: Run `pytest tests/unit/test_reporting_html.py tests/unit/test_network_parser_status.py`
+      `tests/unit/test_report_partial_acquisition.py tests/unit/test_reporting_templates.py`
+      `tests/unit/test_report_cli.py -q`, then `ruff check`, `ruff format --check` and
+      `ty check` on the changed files.
+
 - [ ] Task: Conductor - User Manual Verification 'Disclose the network-analysis slice'
       (Protocol in workflow.md)
 

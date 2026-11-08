@@ -3202,3 +3202,72 @@ def test_a_failed_analysis_beyond_the_cap_reaches_the_acquisition_section(
     sources = " ".join(str(failure["source"]) for failure in acquisition["failures"])
     for index in range(6):
         assert f"capture_{index}.pcap" in sources
+
+
+# --- The CSV export must carry the analyses the page does not render ---
+
+
+def _technical_html(context: dict) -> str:
+    template_root = pathlib.Path(__file__).resolve().parents[2] / "dfs" / "templates"
+    return render_html_report(template_root / "technical_report.html", context)
+
+
+def test_the_traffic_csv_export_carries_every_analysis(tmp_path: pathlib.Path) -> None:
+    """The export payload is the dataset; the five cards are only the page.
+
+    ``report_export_data`` was built from ``prepared["traffic_analyses"]``, the
+    list already sliced to the display cap, so the CSV a report offers
+    serialised five analyses while the case held six.
+    """
+    case_dir = tmp_path / "case"
+    create_case_workspace(case_dir=case_dir, case_id="CASE-CSV", examiner="ex", title="t")
+    for index in range(6):
+        _register_numbered_traffic_analysis(case_dir, index, _traffic_analysis_payload())
+
+    context = build_report_context(case_id="CASE-CSV", artifacts=[], case_dir=case_dir)
+    export = _prepare_context(context)["report_export_data"]
+
+    assert len(export["traffic_analyses"]) == 6, (
+        "the CSV export still stops at the five cards the page renders"
+    )
+
+
+def test_the_technical_report_lists_and_exports_every_traffic_analysis(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The technical report could not download its traffic analyses at all.
+
+    Its CSV builder was dispatched for ``network-traffic`` but no button called
+    it, and the rows it reads were capped anyway. The page now lists every
+    analysis and offers them as CSV.
+    """
+    case_dir = tmp_path / "case"
+    create_case_workspace(case_dir=case_dir, case_id="CASE-CSV-TECH", examiner="ex", title="t")
+    for index in range(6):
+        _register_numbered_traffic_analysis(case_dir, index, _traffic_analysis_payload())
+
+    context = build_report_context(case_id="CASE-CSV-TECH", artifacts=[], case_dir=case_dir)
+    html = _technical_html(context)
+
+    assert 'data-csv-table="network-traffic"' in html
+    assert "Network Traffic Analyses (6)" in html
+    assert html.count('class="traffic-analysis-row"') == 6, (
+        "the technical page lists only the display-capped analyses"
+    )
+
+
+def test_the_traffic_csv_export_names_a_capture_that_failed_to_parse(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A failed parse is an outcome, so the CSV row must state it, not look empty."""
+    case_dir = tmp_path / "case"
+    create_case_workspace(case_dir=case_dir, case_id="CASE-CSV-FAIL", examiner="ex", title="t")
+    _register_numbered_traffic_analysis(
+        case_dir, 0, {"status": "failed", "error": "capture truncated"}
+    )
+
+    context = build_report_context(case_id="CASE-CSV-FAIL", artifacts=[], case_dir=case_dir)
+    html = _technical_html(context)
+
+    assert "status: analysis.status" in html
+    assert "error: analysis.error" in html
