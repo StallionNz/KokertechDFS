@@ -40,6 +40,17 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A timeline event no longer wears the acquisition time.** `forensics timeline`
+  dated an untimed media, location, Wi-Fi or Bluetooth record from the mtime of
+  the JSON copy it read, so a record with no time of its own sorted as the newest
+  observation in the case — and was counted in `undated_items` as well, once as a
+  dated event and once as undated. That fallback is gone: such a record now
+  appears only under undated items, with their count and truncation fields. Each
+  event gains `ts_source`, `observed` for a time the record carried and
+  `filename` for a media time parsed from the file name (the one inference kept,
+  because it is the evidence's own metadata), and `summary` carries
+  `ts_source_counts` and `inferred_ts_count`. Both the CLI and the TUI timeline
+  message name how many timestamps were inferred.
 - **One stray `.tsv` no longer hides the rest of a dump.** `forensics parse`
   and `analyze evidence` read either the ALEAPP import or the registered
   parsers, never both, chosen by a guess that calls any directory holding any

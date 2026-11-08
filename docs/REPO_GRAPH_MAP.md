@@ -9,7 +9,7 @@ Structural map of this repository, generated from the tree: Python imports parse
 with `ast`, Rust `use` edges matched by regex. Counts are files and non-blank,
 non-comment lines.
 
-- **Python**: 651 modules under `dfs`, `dfs_headless_cli`, `kokertechdfs`, `tests`, `scripts` · 129,470 lines
+- **Python**: 651 modules under `dfs`, `dfs_headless_cli`, `kokertechdfs`, `tests`, `scripts` · 129,503 lines
 - **Rust**: 111 files in `dfs-core`, `dfs-tui` · 23,067 lines
 - **Skipped** (build output, vendored tooling, historical scans): `.agents`, `.git`, `.scratch`, `.venv`, `.venv-312`, `__pycache__`, `build`, `dfs_core.egg-info`, `dist`, `kokertechdfs.egg-info`, `node_modules`, `target`, `_audit*`, `_xray_scan`
 
@@ -17,8 +17,8 @@ non-comment lines.
 
 | Area | Files | Lines | Test files importing it |
 | --- | --- | --- | --- |
-| `tests` | 291 | 45,379 | 11 |
-| `dfs_headless_cli` | 54 | 18,861 | 52 |
+| `tests` | 291 | 45,443 | 11 |
+| `dfs_headless_cli` | 54 | 18,870 | 52 |
 | `dfs-tui` | 93 | 18,678 | 0 |
 | `dfs.modules.exploitation` | 45 | 12,278 | 34 |
 | `kokertechdfs` | 46 | 10,815 | 60 |
@@ -26,7 +26,7 @@ non-comment lines.
 | `scripts` | 19 | 4,624 | 0 |
 | `dfs-core` | 18 | 4,389 | 0 |
 | `dfs.modules.reporting` | 10 | 4,316 | 19 |
-| `dfs.modules.forensics` | 18 | 3,211 | 17 |
+| `dfs.modules.forensics` | 18 | 3,171 | 17 |
 | `dfs_headless_cli.exploit` | 9 | 3,125 | 6 |
 | `dfs.modules.apk` | 17 | 3,094 | 16 |
 | `dfs.modules.security` | 17 | 2,565 | 9 |
@@ -57,7 +57,7 @@ flowchart LR
     n_dfs_modules_crypto_wallet["dfs.modules.crypto_wallet<br/>3 files · 2513 lines"]
     n_dfs_modules_exploitation["dfs.modules.exploitation<br/>45 files · 12278 lines"]
     n_dfs_modules_extraction["dfs.modules.extraction<br/>15 files · 2186 lines"]
-    n_dfs_modules_forensics["dfs.modules.forensics<br/>18 files · 3211 lines"]
+    n_dfs_modules_forensics["dfs.modules.forensics<br/>18 files · 3171 lines"]
     n_dfs_modules_intelligence["dfs.modules.intelligence<br/>8 files · 1225 lines"]
     n_dfs_modules_network["dfs.modules.network<br/>8 files · 1118 lines"]
     n_dfs_modules_reporting["dfs.modules.reporting<br/>10 files · 4316 lines"]
@@ -65,7 +65,7 @@ flowchart LR
     n_dfs_modules_security["dfs.modules.security<br/>17 files · 2565 lines"]
   end
   subgraph cli["Headless CLI (dfs_headless_cli/)"]
-    n_dfs_headless_cli["dfs_headless_cli<br/>54 files · 18861 lines"]
+    n_dfs_headless_cli["dfs_headless_cli<br/>54 files · 18870 lines"]
     n_dfs_headless_cli_actions["dfs_headless_cli.actions<br/>2 files · 577 lines"]
     n_dfs_headless_cli_exploit["dfs_headless_cli.exploit<br/>9 files · 3125 lines"]
   end
@@ -78,7 +78,7 @@ flowchart LR
   end
   subgraph harness["Tests and scripts"]
     n_scripts["scripts<br/>19 files · 4624 lines"]
-    n_tests["tests<br/>291 files · 45379 lines"]
+    n_tests["tests<br/>291 files · 45443 lines"]
   end
   n_dfs -->|"6 files"| n_dfs_core
   n_dfs -->|"2 files"| n_dfs_modules_ai

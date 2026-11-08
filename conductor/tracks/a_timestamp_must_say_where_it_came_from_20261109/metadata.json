@@ -1,0 +1,9 @@
+{
+  "track_id": "a_timestamp_must_say_where_it_came_from_20261109",
+  "type": "bugfix",
+  "status": "active",
+  "created_at": "2026-11-09T00:00:00Z",
+  "updated_at": "2026-11-09T00:00:00Z",
+  "description": "build_timeline_report dates untimed media, location, Wi-Fi and Bluetooth records from the mtime of the JSON copy it reads, so acquisition or export time sorts as the newest observation, TimelineEvent cannot say the time was inferred, and the same record is counted in undated_items as well.",
+  "notes": "Scaffolded from finding F-2 in SCAN_REPORT_Dfs_20261105.md (rank 13 of 25 in section 8.4), the next open high-severity row after F-1. The scan offers two remedies, drop the fallback or add ts_source; this track drops the mtime because a labelled invented time still sorts as evidence, and adds ts_source for the one inference that survives, a media time parsed from the evidence's own file name. Both timeline surfaces name the inferred count."
+}

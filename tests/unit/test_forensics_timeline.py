@@ -393,3 +393,76 @@ def test_build_timeline_report_handles_phase_one_forensics_sources(tmp_path: pat
     assert report["event_count"] == 5
     assert report["summary"]["source_counts"]["accounts"] == 1
     assert report["summary"]["source_counts"]["notifications"] == 1
+
+
+def test_an_untimed_wifi_record_is_undated_not_dated_by_its_copy(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The JSON copy's mtime is when it was written here, not when the phone saw it.
+
+    ``build_timeline_report`` dated an untimed media, location, Wi-Fi or
+    Bluetooth record from ``fallback_file_ts_ms(path)`` — the mtime of the file
+    the timeline reads, which the case wrote during acquisition. The record then
+    sorted as the newest observation in the case, and it was counted a second
+    time in ``undated_items``.
+    """
+    wifi = _write_json(tmp_path / "wifi_history.json", [{"ssid": "CorpWifi"}])
+
+    report = build_timeline_report(wifi_history_path=wifi)
+
+    assert report["event_count"] == 0
+    assert report["undated_item_count"] == 1
+    assert report["sources"][0]["undated_count"] == 1
+    assert report["sources"][0]["status"] == "ok"
+
+
+def test_an_untimed_media_record_is_undated(tmp_path: pathlib.Path) -> None:
+    """No field and no file-name time means no observed time, not acquisition time."""
+    media = _write_json(tmp_path / "media.json", [{"path": "/sdcard/photo.jpg"}])
+
+    report = build_timeline_report(media_path=media)
+
+    assert report["event_count"] == 0
+    assert report["undated_item_count"] == 1
+
+
+def test_a_media_time_from_the_file_name_says_so(tmp_path: pathlib.Path) -> None:
+    """The file name is the evidence's own metadata, so it is kept — and named."""
+    media = _write_json(tmp_path / "media.json", [{"path": "/sdcard/DCIM/IMG_20240203_040506.jpg"}])
+
+    report = build_timeline_report(media_path=media)
+
+    event = report["events"][0]
+    assert event["ts_source"] == "filename"
+    assert event["ts_ms"] == 1706933106000  # 2024-02-03T04:05:06Z
+
+
+def test_an_observed_timestamp_says_observed(tmp_path: pathlib.Path) -> None:
+    """The default has to be the honest one, or every record reads as inferred."""
+    sms = _write_json(tmp_path / "sms.json", [{"date_ms": 1_700_000_000_000, "body": "hi"}])
+
+    report = build_timeline_report(sms_path=sms)
+
+    assert report["events"][0]["ts_source"] == "observed"
+
+
+def test_the_summary_counts_the_inferred_timestamps(tmp_path: pathlib.Path) -> None:
+    """A case-level count is what a reader needs; the per-event key is the detail."""
+    sms = _write_json(tmp_path / "sms.json", [{"date_ms": 1_700_000_000_000, "body": "hi"}])
+    media = _write_json(tmp_path / "media.json", [{"path": "/sdcard/DCIM/IMG_20240203_040506.jpg"}])
+
+    report = build_timeline_report(sms_path=sms, media_path=media)
+
+    assert report["summary"]["ts_source_counts"] == {"observed": 1, "filename": 1}
+    assert report["summary"]["inferred_ts_count"] == 1
+
+
+def test_an_all_observed_timeline_reports_no_inferred_timestamp(
+    tmp_path: pathlib.Path,
+) -> None:
+    sms = _write_json(tmp_path / "sms.json", [{"date_ms": 1_700_000_000_000, "body": "hi"}])
+
+    report = build_timeline_report(sms_path=sms)
+
+    assert report["summary"]["ts_source_counts"] == {"observed": 1}
+    assert report["summary"]["inferred_ts_count"] == 0

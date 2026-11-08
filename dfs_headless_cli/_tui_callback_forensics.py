@@ -310,6 +310,10 @@ def handle(app: Any, action: str, params: dict[str, Any], *, cb: Any) -> dict[st
             described += f"; {failed_sources} failed source(s)"
         if payload.get("manifest_error"):
             described += f"; manifest error: {payload['manifest_error']}"
+        # A file-name timestamp sorts like an observed one; name the inference.
+        inferred = int((payload.get("summary") or {}).get("inferred_ts_count") or 0)
+        if inferred:
+            described += f"; {inferred} timestamp(s) inferred from media file names"
         # The undated list is a sample too: naming only its count reads as the list.
         if payload.get("undated_truncated"):
             described += (

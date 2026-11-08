@@ -137,7 +137,7 @@ events.
 | F-5, F-6, F-14 | [Disclose every cap the analyses apply](./tracks/disclose_every_forensics_cap_20261031/) | bugfix | medium |
 | F-8, F-16 | [Narrow the event-chain claim, then anchor the record outside the case](./tracks/narrow_the_event_chain_claim_and_anchor_it_outside_20261031/) | refactor | medium |
 
-### 2026-11-05 scan — 7 awaiting manual verification
+### 2026-11-05 scan — 8 awaiting manual verification
 
 These four are the top of `SCAN_REPORT_Dfs_20261105.md` §8.4, scaffolded on
 request on 2026-11-05. That scan profiled all 1,230 tracked files and read about
@@ -146,7 +146,7 @@ The set is separate from every set above for the same reason the 2026-10-31 one
 is: a different tree at a different commit (`60d9fc1`), and reranking one scan's
 claims against another's would compare different evidence.
 
-All seven have landed and carry only their manual-verification checkpoints
+All eight have landed and carry only their manual-verification checkpoints
 unticked. The fifth, from ranks 21 and 25 of the same table, was scaffolded and
 implemented on 2026-11-08 after a survey of what §8.4 still had open; F-25 rides
 with F-24 because the durable error slot is what makes a startup failure visible
@@ -162,7 +162,13 @@ parsers, so one unrelated `.tsv` in a dump suppressed every registered parser,
 and `parse_app_data_artifacts` short-circuited on the same guess. Both channels
 run now and `summary.registry_artifact_count` names the registry's share of
 `artifact_count`; the spec records why the report's "positive detection" remedy
-was not taken.
+was not taken. The eighth, F-2 (rank 13), followed on the same day:
+`build_timeline_report` dated an untimed media, location, Wi-Fi or Bluetooth
+record from the mtime of the JSON copy it read, so acquisition time sorted as the
+newest observation in the case and the record was counted in `undated_items` as
+well. That fallback is gone, `TimelineEvent.ts_source` names the one inference
+left — a media time parsed from the evidence's own file name — and both timeline
+surfaces print how many times were inferred.
 
 The report's rank 1 — `dfs analyze evidence` dropping the `failed_files` list,
 F-5 — was fixed on 2026-11-05 (`09f97d0`) before this scaffold, so it is not a
@@ -190,6 +196,7 @@ are still open.
 | F-24, F-25 | [A failure must survive the next message](./tracks/an_error_must_survive_the_next_message_20261108/) | bugfix | medium |
 | F-16 | [Disclose the network-analysis slice](./tracks/disclose_the_network_analysis_slice_20261108/) | bugfix | medium |
 | F-1 | [Detect ALEAPP positively](./tracks/detect_aleapp_positively_20261109/) | bugfix | high |
+| F-2 | [A timestamp must say where it came from](./tracks/a_timestamp_must_say_where_it_came_from_20261109/) | bugfix | high |
 
 ---
 

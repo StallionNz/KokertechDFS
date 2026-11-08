@@ -83,15 +83,6 @@ def media_filename_ts_ms(path_value: str | None) -> int | None:
     return int(parsed.timestamp() * 1000)
 
 
-def fallback_file_ts_ms(path: pathlib.Path | None) -> int | None:
-    if path is None or not path.exists():
-        return None
-    try:
-        return int(path.stat().st_mtime * 1000)
-    except OSError:
-        return None
-
-
 def family_from_category_or_name(category: str | None, path: pathlib.Path) -> str:
     category_l = (category or "").lower()
     name_l = path.name.lower()

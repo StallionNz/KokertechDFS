@@ -9,7 +9,6 @@ from dfs.modules.forensics._timeline_helpers import (
     coerce_ts_ms,
     discover_case_timeline_sources,
     ensure_dict_list,
-    fallback_file_ts_ms,
     family_from_category_or_name,
     load_json_payload,
     media_filename_ts_ms,
@@ -34,6 +33,11 @@ class TimelineEvent:
     source_file: str | None = None
     artifact_family: str | None = None
     artifact_id: str | None = None
+    #: Where ``ts_ms`` came from: ``observed`` when the record carried its own
+    #: time, ``filename`` when a media file's name supplied it. A record with
+    #: neither is not given the copy's mtime — it is returned in
+    #: ``undated_items`` instead (F-2 in SCAN_REPORT_Dfs_20261105.md).
+    ts_source: str = "observed"
 
 
 def build_timeline(
@@ -54,70 +58,46 @@ def build_timeline(
     events: list[TimelineEvent] = []
     events.extend(
         _timeline_events_for_family(
-            "sms", ensure_dict_list(sms), source_file=None, artifact_id=None, fallback_ts_ms=None
+            "sms", ensure_dict_list(sms), source_file=None, artifact_id=None
         )
     )
     events.extend(
         _timeline_events_for_family(
-            "call_logs",
-            ensure_dict_list(call_logs),
-            source_file=None,
-            artifact_id=None,
-            fallback_ts_ms=None,
+            "call_logs", ensure_dict_list(call_logs), source_file=None, artifact_id=None
+        )
+    )
+    events.extend(
+        _timeline_events_for_family("browser", browser, source_file=None, artifact_id=None)
+    )
+    events.extend(
+        _timeline_events_for_family("messaging", messaging, source_file=None, artifact_id=None)
+    )
+    events.extend(_timeline_events_for_family("media", media, source_file=None, artifact_id=None))
+    events.extend(
+        _timeline_events_for_family("location", location, source_file=None, artifact_id=None)
+    )
+    events.extend(
+        _timeline_events_for_family("accounts", accounts, source_file=None, artifact_id=None)
+    )
+    events.extend(
+        _timeline_events_for_family("app_usage", app_usage, source_file=None, artifact_id=None)
+    )
+    events.extend(
+        _timeline_events_for_family(
+            "wifi_history", wifi_history, source_file=None, artifact_id=None
+        )
+    )
+    events.extend(
+        _timeline_events_for_family("bluetooth", bluetooth, source_file=None, artifact_id=None)
+    )
+    events.extend(
+        _timeline_events_for_family(
+            "notifications", notifications, source_file=None, artifact_id=None
         )
     )
     events.extend(
         _timeline_events_for_family(
-            "browser", browser, source_file=None, artifact_id=None, fallback_ts_ms=None
-        )
-    )
-    events.extend(
-        _timeline_events_for_family(
-            "messaging", messaging, source_file=None, artifact_id=None, fallback_ts_ms=None
-        )
-    )
-    events.extend(
-        _timeline_events_for_family(
-            "media", media, source_file=None, artifact_id=None, fallback_ts_ms=None
-        )
-    )
-    events.extend(
-        _timeline_events_for_family(
-            "location", location, source_file=None, artifact_id=None, fallback_ts_ms=None
-        )
-    )
-    events.extend(
-        _timeline_events_for_family(
-            "accounts", accounts, source_file=None, artifact_id=None, fallback_ts_ms=None
-        )
-    )
-    events.extend(
-        _timeline_events_for_family(
-            "app_usage", app_usage, source_file=None, artifact_id=None, fallback_ts_ms=None
-        )
-    )
-    events.extend(
-        _timeline_events_for_family(
-            "wifi_history", wifi_history, source_file=None, artifact_id=None, fallback_ts_ms=None
-        )
-    )
-    events.extend(
-        _timeline_events_for_family(
-            "bluetooth", bluetooth, source_file=None, artifact_id=None, fallback_ts_ms=None
-        )
-    )
-    events.extend(
-        _timeline_events_for_family(
-            "notifications", notifications, source_file=None, artifact_id=None, fallback_ts_ms=None
-        )
-    )
-    events.extend(
-        _timeline_events_for_family(
-            "parsed_artifacts",
-            parsed_artifacts,
-            source_file=None,
-            artifact_id=None,
-            fallback_ts_ms=None,
+            "parsed_artifacts", parsed_artifacts, source_file=None, artifact_id=None
         )
     )
     events.sort(key=lambda item: item.ts_ms)
@@ -216,7 +196,6 @@ def build_timeline_report(
                 payload,
                 source_file=str(path),
                 artifact_id=source.artifact_id,
-                fallback_ts_ms=fallback_file_ts_ms(path),
             )
         except (OSError, UnicodeError, ValueError, TypeError) as exc:
             family_events, family_undated = [], []
@@ -263,9 +242,14 @@ def build_timeline_report(
     undated_hidden_count = undated_total - len(undated_sample)
     source_counts: dict[str, int] = {}
     kind_counts: dict[str, int] = {}
+    ts_source_counts: dict[str, int] = {}
     for event in events:
         source_counts[event.source] = source_counts.get(event.source, 0) + 1
         kind_counts[event.kind] = kind_counts.get(event.kind, 0) + 1
+        ts_source_counts[event.ts_source] = ts_source_counts.get(event.ts_source, 0) + 1
+    inferred_ts_count = sum(
+        count for source, count in ts_source_counts.items() if source != "observed"
+    )
     return {
         "case_dir": str(case_dir) if case_dir is not None else None,
         "manifest_error": manifest_error,
@@ -287,6 +271,10 @@ def build_timeline_report(
             "last_ts_ms": events[-1].ts_ms if events else None,
             "source_counts": source_counts,
             "kind_counts": kind_counts,
+            # An inferred time sorts like an observed one, so the timeline says
+            # how many of each it returned (F-2 in SCAN_REPORT_Dfs_20261105.md).
+            "ts_source_counts": ts_source_counts,
+            "inferred_ts_count": inferred_ts_count,
         },
         "events": [dataclasses.asdict(event) for event in events],
         "undated_items": undated_sample,
@@ -333,14 +321,12 @@ def _timeline_rows_from_payload(
     *,
     source_file: str | None,
     artifact_id: str | None,
-    fallback_ts_ms: int | None,
 ) -> tuple[list[TimelineEvent], list[dict[str, Any]]]:
     events = _timeline_events_for_family(
         family,
         payload,
         source_file=source_file,
         artifact_id=artifact_id,
-        fallback_ts_ms=fallback_ts_ms,
     )
     undated = _undated_rows_for_family(family, payload, source_file=source_file)
     return events, undated
@@ -352,7 +338,6 @@ def _timeline_events_for_family(
     *,
     source_file: str | None,
     artifact_id: str | None,
-    fallback_ts_ms: int | None,
 ) -> list[TimelineEvent]:
     out: list[TimelineEvent] = []
     for record in _records_for_family(family, payload):
@@ -361,7 +346,6 @@ def _timeline_events_for_family(
             record,
             source_file=source_file,
             artifact_id=artifact_id,
-            fallback_ts_ms=fallback_ts_ms,
         )
         if event is not None:
             out.append(event)
@@ -373,12 +357,7 @@ def _undated_rows_for_family(
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for record in _records_for_family(family, payload):
-        if (
-            _event_for_record(
-                family, record, source_file=source_file, artifact_id=None, fallback_ts_ms=None
-            )
-            is not None
-        ):
+        if _event_for_record(family, record, source_file=source_file, artifact_id=None) is not None:
             continue
         out.append(
             {
@@ -444,7 +423,6 @@ def _event_for_record(
     *,
     source_file: str | None,
     artifact_id: str | None,
-    fallback_ts_ms: int | None,
 ) -> TimelineEvent | None:
     effective_family = family
     if family == "parsed_artifacts":
@@ -549,12 +527,12 @@ def _event_for_record(
         ts_ms = coerce_ts_ms(
             record.get("timestamp_ms") or record.get("date_ms"), field_name="timestamp_ms"
         )
+        ts_source = "observed"
         if ts_ms is None:
             ts_ms = media_filename_ts_ms(record.get("path"))
-        if ts_ms is None:
-            ts_ms = fallback_ts_ms
-        if ts_ms is None:
-            return None
+            if ts_ms is None:
+                return None
+            ts_source = "filename"
         return TimelineEvent(
             ts_ms=ts_ms,
             source="media",
@@ -564,13 +542,12 @@ def _event_for_record(
             source_file=source_file,
             artifact_family=family,
             artifact_id=artifact_id,
+            ts_source=ts_source,
         )
     if effective_family == "location":
         ts_ms = coerce_ts_ms(
             record.get("captured_at_ms") or record.get("timestamp_ms"), field_name="captured_at_ms"
         )
-        if ts_ms is None:
-            ts_ms = fallback_ts_ms
         if ts_ms is None:
             return None
         section = str(record.get("_section") or "snapshot")
@@ -632,8 +609,6 @@ def _event_for_record(
             field_name="timestamp_ms",
         )
         if ts_ms is None:
-            ts_ms = fallback_ts_ms
-        if ts_ms is None:
             return None
         return TimelineEvent(
             ts_ms=ts_ms,
@@ -650,8 +625,6 @@ def _event_for_record(
             record.get("last_seen_ms") or record.get("LastSeen") or record.get("timestamp_ms"),
             field_name="timestamp_ms",
         )
-        if ts_ms is None:
-            ts_ms = fallback_ts_ms
         if ts_ms is None:
             return None
         return TimelineEvent(

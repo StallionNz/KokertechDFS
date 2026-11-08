@@ -375,6 +375,14 @@ def timeline_cmd(
             f"{payload.get('undated_item_count')} items "
             f"({payload.get('undated_hidden_count')} omitted)"
         )
+    # A media time parsed from the file name looks like any other event time on
+    # the page, so the run says how many were inferred (F-2, 2026-11-05 scan).
+    inferred = int((payload.get("summary") or {}).get("inferred_ts_count") or 0)
+    if inferred:
+        console.print(
+            f"Timestamps inferred from media file names: {inferred} of "
+            f"{payload.get('event_count')} event(s)"
+        )
     output, derived = _resolve_forensics_output(
         output, case_dir, area="derived", filename="timeline.json"
     )
