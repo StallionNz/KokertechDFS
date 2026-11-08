@@ -56,8 +56,8 @@ stays the owner of the five ceilings it lists.
 landed — see R5), and `tests/unit/test_reporting_html.py`.
 
 **Out:** raising either cap; the five ceilings the open cap track owns (ALEAPP, carving,
-timeline, HTTP extraction, the 100-row inventory); an APK CSV, which no surface offers and
-no export reads.
+timeline, HTTP extraction, the 100-row inventory); an APK CSV in the executive report (the
+technical report is the surface that carries it, per R6).
 
 ## Requirements
 
@@ -75,6 +75,13 @@ no export reads.
   supplies only the slice still gets its slice, the technical report lists all analyses and
   offers them as `network-traffic` CSV, and each CSV row carries `status` and `error` so a
   capture that failed to parse is not exported as an empty one.
+- **R6 (added on request):** the APK section exports every merged package too.
+  `build_report_context` returns `apk_analysis_rows`, one flat row per package (risk level
+  and score, permission score, permissions, manifest flags, exported components, findings,
+  YARA matches, signing verdict, contributing artifacts); the export payload carries them
+  under the same key; the technical report lists them and offers an `apk-analyses` CSV. The
+  rows are flattened in Python because the card payloads — manifest, findings, string
+  previews — are exactly what the display cap exists to keep off the page.
 
 ## Acceptance criteria
 
@@ -96,6 +103,10 @@ no export reads.
   (failed first with five), the technical report renders the `network-traffic` download
   button and six analysis rows (failed first with neither), and the CSV builder names
   `status` and `error` (failed first).
+- [x] R6: a six-package case's `report_export_data["apk_analysis_rows"]` holds six rows
+  (failed first with a `KeyError`), one row carries the scores and flags the card shows,
+  and the technical report renders the `apk-analyses` button with six package rows (failed
+  first with neither).
 
 ## Limitations recorded
 
@@ -103,8 +114,11 @@ no export reads.
   makes the two report slices honest about themselves.
 - R5 embeds every analysis payload in the exported HTML. The report already embeds the
   whole evidence inventory and finding list unbounded, so this follows that precedent; a
-  case with hundreds of captures will produce a correspondingly large page, and an APK
-  CSV (which would add the heaviest payloads) was deliberately not built.
+  case with hundreds of captures will produce a correspondingly large page.
+- R6 deliberately does not do the same for APK: those card payloads are the heaviest thing
+  in the report, so the export carries flat rows and a download therefore has the summary
+  columns, not the full manifest or finding text. An examiner who needs that text runs the
+  per-package `dfs apk` commands, as the user manual says.
 - `analysis_count` keeps its name and changes meaning from "shown" to "total". Every
   in-tree reader was checked; a third-party consumer that read it as a page size would now
   see a larger number, which is the number it always claimed to be.

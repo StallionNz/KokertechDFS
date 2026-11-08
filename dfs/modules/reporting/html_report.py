@@ -1707,6 +1707,8 @@ def _prepare_context(context: dict[str, Any]) -> dict[str, Any]:
     prepared.setdefault("traffic_captures", [])
     prepared.setdefault("traffic_summary", {})
     prepared.setdefault("apk_analyses", [])
+    # Flat rows for the APK CSV: every merged package, not the rendered five.
+    prepared.setdefault("apk_analysis_rows", [])
     prepared.setdefault("apk_summary", {})
     prepared.setdefault("comparison", None)
     prepared.setdefault("inventory_items", 0)
@@ -1794,10 +1796,13 @@ def _prepare_context(context: dict[str, Any]) -> dict[str, Any]:
             "integrity": prepared.get("integrity") or {},
             "runtime_sessions": prepared.get("runtime_session_replays") or [],
             # The export is the dataset, not the display cap: a CSV or JSON
-            # download must describe every analysis the case holds. The APK
-            # list stays page-sized because no export reads it.
+            # download must describe every analysis the case holds. The traffic
+            # list is carried whole; the heavier APK cards stay page-sized for
+            # the AI summary and the complete package set travels in the flat
+            # ``apk_analysis_rows`` beside them.
             "traffic_analyses": prepared.get("all_traffic_analyses") or [],
             "apk_analyses": prepared.get("apk_analyses") or [],
+            "apk_analysis_rows": prepared.get("apk_analysis_rows") or [],
         }
         if comparison and comparison.get("enabled"):
             export_data["comparison"] = comparison

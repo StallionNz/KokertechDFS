@@ -166,6 +166,9 @@ def build_report_context(
     ) = _traffic_sections(evidence_inventory)
     all_apk_analyses = _apk_analyses(evidence_inventory)
     apk_analyses = all_apk_analyses[:_APK_LIMIT]
+    # One flat row per merged package, for the report's CSV export: the export
+    # carries every package while the page renders five of them.
+    apk_analysis_rows = [_apk_csv_row(item) for item in all_apk_analyses]
     apk_summary = {
         "package_count": len(all_apk_analyses),
         "package_shown": len(apk_analyses),
@@ -233,6 +236,7 @@ def build_report_context(
         "traffic_captures": traffic_captures,
         "traffic_summary": traffic_summary,
         "apk_analyses": apk_analyses,
+        "apk_analysis_rows": apk_analysis_rows,
         "apk_summary": apk_summary,
         "highlights": highlights,
         "artifacts": normalized_artifacts,
@@ -960,6 +964,53 @@ def _apk_analyses(evidence_inventory: Sequence[dict[str, Any]]) -> list[dict[str
     # The caller slices for display; the acquisition section needs every package,
     # or a scan that failed outside the page is never reported (scan F-16).
     return analyses
+
+
+def _apk_csv_row(analysis: dict[str, Any]) -> dict[str, Any]:
+    """Flatten one merged package card into a CSV row.
+
+    The card carries the manifest, every finding and the whole string-analysis
+    preview, which is why the page caps it at five. A CSV needs the columns an
+    examiner filters on, so the export row is built here: every package is
+    exported without embedding a payload the page never renders.
+    """
+    flags = {
+        str(row.get("label")): row.get("enabled")
+        for row in analysis.get("flags") or []
+        if isinstance(row, dict)
+    }
+    sdk_value = analysis.get("sdk")
+    sdk = sdk_value if isinstance(sdk_value, dict) else {}
+    permission_value = analysis.get("permission_risk")
+    permission_risk = permission_value if isinstance(permission_value, dict) else {}
+    signing_value = analysis.get("signing_view")
+    signing = signing_value if isinstance(signing_value, dict) else {}
+    strict_value = signing.get("strict_verification")
+    strict = strict_value if isinstance(strict_value, dict) else {}
+    artifacts = [item for item in analysis.get("artifacts") or [] if isinstance(item, dict)]
+    return {
+        "package": analysis.get("package"),
+        "app_name": analysis.get("app_name"),
+        "version_name": analysis.get("version_name"),
+        "version_code": analysis.get("version_code"),
+        "min_sdk": sdk.get("min"),
+        "target_sdk": sdk.get("target"),
+        "risk_level": analysis.get("risk_level"),
+        "risk_score": analysis.get("risk_score"),
+        "permission_score": permission_risk.get("score"),
+        "permissions": list(analysis.get("permissions") or []),
+        "exported_components": analysis.get("exported_total"),
+        "browsable_deeplinks": analysis.get("browsable_deeplink_total"),
+        "debuggable": flags.get("Debuggable"),
+        "allow_backup": flags.get("AllowBackup"),
+        "cleartext_traffic": flags.get("Cleartext traffic"),
+        "findings": len(analysis.get("findings") or []),
+        "scan_matches": len(analysis.get("scan_matches") or []),
+        "strict_verification": strict.get("status"),
+        "artifacts": "; ".join(
+            f"{item.get('artifact_id')} ({item.get('category')})" for item in artifacts
+        ),
+    }
 
 
 _COMPARISON_METRIC_KEYS = (

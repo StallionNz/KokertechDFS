@@ -50,6 +50,15 @@ completes (see `conductor/workflow.md`).
   `status` and `error` so a capture that failed to parse is not exported as an
   empty one. The AI summary prompt slices to 20 analyses, so a large case grows
   the download without growing the prompt.
+- **A package past the APK display cap is exportable, not only counted.** The
+  APK section capped its cards at five and offered no CSV, so a sixth package
+  was named by a hidden count and reachable nowhere else in the report. The
+  technical report now carries an **APK Analyses** table and `Download CSV`
+  listing every merged package — risk level and score, permission score,
+  exported components, findings, YARA matches, signing verdict — one row per
+  package. Each row is built as flat columns in `context._apk_csv_row` rather
+  than by embedding the full card payloads the page never renders, so a case
+  with many packages does not bloat the report the way the card list would.
 - **The report's traffic and APK rollups describe the case, not the page.**
   `_traffic_sections` capped its analyses at five and then computed
   `analysis_count`, `request_count`, `host_count` and `total_packets` from the

@@ -3271,3 +3271,84 @@ def test_the_traffic_csv_export_names_a_capture_that_failed_to_parse(
 
     assert "status: analysis.status" in html
     assert "error: analysis.error" in html
+
+
+# --- The APK CSV export must carry the packages the page does not render ---
+
+
+def _register_six_apk_packages(case_dir: pathlib.Path) -> None:
+    """Six distinct packages, so the merge keeps six cards rather than one."""
+    for index in range(6):
+        payload = _apk_analysis_payload()
+        payload["package"] = f"com.example.app{index}"
+        payload["manifest"]["package"] = f"com.example.app{index}"
+        _register_apk_artifact(
+            case_dir,
+            payload,
+            category="apk-analysis",
+            source_command="apk analyze",
+            name=f"analysis_{index}.json",
+        )
+
+
+def test_the_apk_csv_export_carries_every_package(tmp_path: pathlib.Path) -> None:
+    """The APK section had no export at all, so a six-package case hid one.
+
+    The cards stop at five and say so; the export payload carried the same five
+    and offered no CSV, so the sixth package's figures were counted nowhere a
+    reader could reach.
+    """
+    case_dir = tmp_path / "case"
+    create_case_workspace(case_dir=case_dir, case_id="CASE-APK-CSV", examiner="ex", title="t")
+    _register_six_apk_packages(case_dir)
+
+    context = build_report_context(case_id="CASE-APK-CSV", artifacts=[], case_dir=case_dir)
+    rows = _prepare_context(context)["report_export_data"]["apk_analysis_rows"]
+
+    assert sorted(row["package"] for row in rows) == [
+        f"com.example.app{index}" for index in range(6)
+    ]
+
+
+def test_the_apk_csv_row_carries_the_figures_the_cards_show(tmp_path: pathlib.Path) -> None:
+    """A CSV row is the card, flattened: scores, manifest flags and the verdict."""
+    case_dir = tmp_path / "case"
+    create_case_workspace(case_dir=case_dir, case_id="CASE-APK-ROW", examiner="ex", title="t")
+    _register_apk_artifact(
+        case_dir,
+        _apk_analysis_payload(),
+        category="apk-analysis",
+        source_command="apk analyze",
+        name="analysis.json",
+    )
+
+    context = build_report_context(case_id="CASE-APK-ROW", artifacts=[], case_dir=case_dir)
+    row = _prepare_context(context)["report_export_data"]["apk_analysis_rows"][0]
+
+    assert row["package"] == "com.example.app"
+    assert row["risk_level"] == "high"
+    assert row["risk_score"] == 64
+    assert row["permission_score"] == 19
+    assert row["exported_components"] == 2
+    assert row["debuggable"] is False
+    assert row["allow_backup"] is True
+    assert row["cleartext_traffic"] is True
+    assert row["strict_verification"] == "warn"
+    assert row["findings"] == 2
+
+
+def test_the_technical_report_lists_and_exports_every_apk_package(
+    tmp_path: pathlib.Path,
+) -> None:
+    case_dir = tmp_path / "case"
+    create_case_workspace(case_dir=case_dir, case_id="CASE-APK-TECH", examiner="ex", title="t")
+    _register_six_apk_packages(case_dir)
+
+    context = build_report_context(case_id="CASE-APK-TECH", artifacts=[], case_dir=case_dir)
+    html = _technical_html(context)
+
+    assert 'data-csv-table="apk-analyses"' in html
+    assert "APK Analyses (6)" in html
+    assert html.count('class="apk-analysis-row"') == 6, (
+        "the technical page lists only the display-capped packages"
+    )

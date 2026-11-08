@@ -420,6 +420,58 @@
         </div>
         {% endif %}
 
+        <!-- APK Analyses: every merged package, not the page cap -->
+        {% if apk_analysis_rows %}
+        <div class="card">
+          <h2>APK Analyses ({{ apk_summary.get('package_count', apk_analysis_rows | length) }})</h2>
+          <p class="muted" style="margin-bottom: 20px;">
+            Every package this case holds is listed here and included in the CSV download.
+            {% if apk_summary.get('packages_truncated') %}
+            The executive summary page renders only {{ apk_summary.get('package_shown', 0) }} of them.
+            {% endif %}
+          </p>
+          <div class="csv-actions">
+            <button class="btn btn-csv" type="button" data-csv-table="apk-analyses" onclick="downloadCsv('apk-analyses')" title="Download every APK analysis package as CSV">
+              Download CSV
+            </button>
+          </div>
+          <div style="overflow-x: auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Package</th>
+                  <th>Version</th>
+                  <th>Risk</th>
+                  <th>Permission score</th>
+                  <th>Exported components</th>
+                  <th>Findings</th>
+                  <th>YARA matches</th>
+                  <th>Signing</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in apk_analysis_rows %}
+                <tr class="apk-analysis-row">
+                  <td><code>{{ row.get('package') or 'n/a' }}</code>{% if row.get('app_name') %}<div class="artifact-desc">{{ row.get('app_name') }}</div>{% endif %}</td>
+                  <td>{{ row.get('version_name') or 'n/a' }}{% if row.get('version_code') %} ({{ row.get('version_code') }}){% endif %}</td>
+                  <td>
+                    {% set risk = row.get('risk_level') or 'unknown' %}
+                    <span class="badge {% if risk == 'critical' %}critical{% elif risk == 'high' %}high{% elif risk == 'medium' %}medium{% elif risk == 'low' %}low{% else %}info{% endif %}">{{ risk }}</span>
+                    {% if row.get('risk_score') is not none %} <span class="muted">{{ row.get('risk_score') }}</span>{% endif %}
+                  </td>
+                  <td>{{ row.get('permission_score') if row.get('permission_score') is not none else 'n/a' }}</td>
+                  <td>{{ row.get('exported_components') if row.get('exported_components') is not none else 'n/a' }}</td>
+                  <td>{{ row.get('findings') }}</td>
+                  <td>{{ row.get('scan_matches') }}</td>
+                  <td>{{ row.get('strict_verification') or 'n/a' }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        {% endif %}
+
         <!-- Raw Artifact Preview Rows (Jinja backward-compatible) -->
         {% if artifact_preview_rows %}
         <div class="card">
@@ -765,10 +817,17 @@
       return rows;
     }
 
+    function buildApkCsvRows() {
+      // The flat rows are built server-side so every package is exported without
+      // embedding the full card payloads the page never renders.
+      return (REPORT_EXPORT_DATA.apk_analysis_rows || []).map((row) => Object.assign({}, row));
+    }
+
     function buildCsvRows(table) {
       if (table === 'evidence-inventory') return buildEvidenceInventoryCsvRows();
       if (table === 'findings') return buildFindingsCsvRows();
       if (table === 'network-traffic') return buildNetworkTrafficCsvRows();
+      if (table === 'apk-analyses') return buildApkCsvRows();
       return [];
     }
 

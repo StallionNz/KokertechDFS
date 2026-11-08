@@ -67,6 +67,21 @@
       `tests/unit/test_report_cli.py -q`, then `ruff check`, `ruff format --check` and
       `ty check` on the changed files.
 
+## Phase 6: The APK packages export too (R6, added on request)
+
+- [x] Task: Assert a six-package case's `report_export_data["apk_analysis_rows"]` holds
+      all six. Observed failing: `KeyError: 'apk_analysis_rows'` — no export existed.
+- [x] Task: Assert one row carries the figures the card shows: risk level and score,
+      permission score, exported components, manifest flags, signing verdict, findings.
+- [x] Task: Assert the technical report renders the `apk-analyses` button with six package
+      rows. Observed failing: neither existed.
+- [x] Task: Flatten each merged package in `context._apk_csv_row` (the card payload is what
+      the cap exists to keep off the page), return `apk_analysis_rows` from
+      `build_report_context`, default and export it in `_prepare_context`, and add the
+      **APK Analyses** card, builder and dispatch to the technical template.
+- [x] Task: Correct `docs/USER_MANUAL.md` §4.6, which had just said the APK section has no
+      CSV export.
+
 - [ ] Task: Conductor - User Manual Verification 'Disclose the network-analysis slice'
       (Protocol in workflow.md)
 
