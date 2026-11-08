@@ -841,6 +841,28 @@ dfs --cli network api-discovery "/cases/CASE-2026-001/evidence/live_capture.pcap
   --case-dir "/cases/CASE-2026-001"
 ```
 
+#### 4. What the report shows of a capture analysis
+
+Each registered analysis (from `network summarize` or `network api-discovery`)
+becomes a card in the report. The card list stops at five, so a case that holds
+more says where it stops, under the traffic heading:
+
+```
+showing 5 of 20 analyses (15 beyond the display cap)
+```
+
+That sentence appears only when the page is short of the case; a case with five
+analyses or fewer prints nothing. It describes the page, not the data: the
+case-wide traffic figures in the report payload (`traffic_summary` — analysis
+count, request and response totals, hosts, TLS server names, packets) are summed
+over every analysis, and `report generate --format json` writes them beside the
+five rendered cards. A capture that failed to parse is named in the report's
+acquisition-completeness section however far down the list it sorts. For the whole
+set, the technical report's **Network Traffic Analyses** table lists every
+analysis and its `Download CSV` writes them all; the executive report's traffic CSV
+downloads the same complete set, and each row carries `status` and `error` so a
+failed parse is not exported as an empty capture.
+
 ---
 
 ### 4.11 Cryptocurrency Wallet Forensics (`dfs crypto_wallet`)
