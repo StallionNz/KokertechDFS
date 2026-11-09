@@ -647,6 +647,17 @@ def case_lineage_graph(
     }
 
 
+def _skipped_link_row(
+    case_dir: pathlib.Path, source_path: pathlib.Path, reason: str
+) -> dict[str, str]:
+    """Name a link the bundle refused, by the path an examiner can inspect."""
+    try:
+        relative = str(source_path.relative_to(case_dir)).replace("\\", "/")
+    except ValueError:
+        relative = str(source_path).replace("\\", "/")
+    return {"path": relative, "target": str(source_path.resolve()), "reason": reason}
+
+
 def _add_path_to_zip(
     archive: zipfile.ZipFile,
     *,
@@ -655,11 +666,24 @@ def _add_path_to_zip(
     case_dir: pathlib.Path,
     written_arc_names: set[str],
     included_paths: set[str],
+    skipped_links: list[dict[str, str]],
 ) -> None:
+    # A link is not evidence: following it ships bytes from outside the case
+    # under a case-internal name, which is the same defect the registered
+    # artifact check below refuses. Record it and move on.
+    if source_path.is_symlink():
+        skipped_links.append(_skipped_link_row(case_dir, source_path, "symlink"))
+        return
     if not source_path.exists():
+        return
+    if not artifact_is_inside_case(case_dir, source_path):
+        skipped_links.append(_skipped_link_row(case_dir, source_path, "outside-case"))
         return
     if source_path.is_dir():
         for child in sorted(source_path.rglob("*")):
+            if child.is_symlink():
+                skipped_links.append(_skipped_link_row(case_dir, child, "symlink"))
+                continue
             if child.is_file():
                 _add_path_to_zip(
                     archive,
@@ -668,6 +692,7 @@ def _add_path_to_zip(
                     case_dir=case_dir,
                     written_arc_names=written_arc_names,
                     included_paths=included_paths,
+                    skipped_links=skipped_links,
                 )
         return
 
@@ -763,6 +788,7 @@ def export_case_bundle(
 
     written_arc_names: set[str] = set()
     included_paths: set[str] = set()
+    skipped_links: list[dict[str, str]] = []
     included_artifact_ids: list[str] = []
     missing_registered_artifacts: list[dict[str, str]] = []
     outside_registered_artifacts: list[dict[str, str]] = []
@@ -776,6 +802,7 @@ def export_case_bundle(
                 case_dir=case_dir,
                 written_arc_names=written_arc_names,
                 included_paths=included_paths,
+                skipped_links=skipped_links,
             )
 
         if include_registered_artifacts:
@@ -809,6 +836,7 @@ def export_case_bundle(
                     case_dir=case_dir,
                     written_arc_names=written_arc_names,
                     included_paths=included_paths,
+                    skipped_links=skipped_links,
                 )
                 included_artifact_ids.append(artifact.artifact_id)
                 if progress is not None:
@@ -833,6 +861,7 @@ def export_case_bundle(
             "selected_artifact_count": len(selected_artifacts),
             "total_artifact_count": len(manifest.artifacts),
             "included_paths": sorted(included_paths),
+            "skipped_links": skipped_links,
             "included_artifact_ids": sorted(set(included_artifact_ids)),
             "missing_registered_artifacts": missing_registered_artifacts,
             "outside_registered_artifacts": outside_registered_artifacts,

@@ -40,6 +40,12 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **A case bundle no longer follows a symlink out of the case.** The `logs/`
+  and `reports/` walk wrote every entry for which `is_file()` was true, which
+  includes a symlink, so a link planted in `logs/` shipped the target's bytes
+  under a case-internal name while registered artifacts were already refused
+  for the same condition. Links are now skipped and named in `skipped_links`
+  in `export_metadata.json`.
 - **Runtime memory search and heap dumps close their Frida session.** Both
   helpers spawned the app, loaded a script and returned without unloading the
   script or detaching, so a timed-out `Memory.scanSync` kept running on the
