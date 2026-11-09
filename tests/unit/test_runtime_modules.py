@@ -351,3 +351,78 @@ def test_a_heap_dump_path_with_a_quote_is_a_valid_js_string(monkeypatch) -> None
 
     assert json.dumps(path) in seen["source"]
     assert "dumpHprofData('C:" not in seen["source"]
+
+
+def _cleanup_manager(monkeypatch, *, send_payload=None, fail_load: bool = False):
+    """Fake manager that records teardown of the session and script."""
+    from dfs.modules.runtime import memory as mem_mod
+
+    state = {"detached": 0, "unloaded": 0}
+
+    class _Session:
+        def detach(self) -> None:
+            state["detached"] += 1
+
+    class _Script:
+        def on(self, _event, handler) -> None:
+            if send_payload is not None:
+                handler(send_payload, None)
+
+        def unload(self) -> None:
+            state["unloaded"] += 1
+
+    class _Mgr:
+        def __init__(self, device_id=None) -> None:
+            _ = device_id
+
+        def spawn_and_attach(self, _app_id: str):
+            return 0, _Session(), None
+
+        def load_script(self, _session, _source, on_message=None):
+            if fail_load:
+                raise RuntimeError("load failed")
+            return _Script()
+
+    monkeypatch.setattr(mem_mod, "FridaManager", _Mgr)
+    return state
+
+
+def test_memory_search_detaches_the_session_after_a_timeout(monkeypatch) -> None:
+    """The scan must not keep running on the device after the call returns."""
+    from dfs.modules.runtime import memory as mem_mod
+
+    state = _cleanup_manager(monkeypatch)
+
+    payload = json.loads(mem_mod.memory_search("app", "abc", timeout_s=0.0))
+
+    assert payload["timed_out"] is True
+    assert state == {"detached": 1, "unloaded": 1}
+
+
+def test_heap_dump_detaches_the_session(monkeypatch) -> None:
+    from dfs.modules.runtime import memory as mem_mod
+
+    state = _cleanup_manager(
+        monkeypatch,
+        send_payload={
+            "type": "send",
+            "payload": json.dumps({"ok": True, "output_path": "/tmp/x"}),
+        },
+    )
+
+    json.loads(mem_mod.heap_dump("app", "/tmp/x"))
+
+    assert state == {"detached": 1, "unloaded": 1}
+
+
+def test_memory_search_detaches_when_the_script_cannot_load(monkeypatch) -> None:
+    import pytest
+
+    from dfs.modules.runtime import memory as mem_mod
+
+    state = _cleanup_manager(monkeypatch, fail_load=True)
+
+    with pytest.raises(RuntimeError, match="load failed"):
+        mem_mod.memory_search("app", "abc")
+
+    assert state == {"detached": 1, "unloaded": 0}

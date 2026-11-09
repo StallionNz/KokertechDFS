@@ -40,6 +40,11 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **Runtime memory search and heap dumps close their Frida session.** Both
+  helpers spawned the app, loaded a script and returned without unloading the
+  script or detaching, so a timed-out `Memory.scanSync` kept running on the
+  device and every call leaked a session. They now unload and detach in a
+  `finally`, including when the script fails to load.
 - **Browser extraction no longer reports an unreadable database as an empty
   one.** Chrome downloads, cookies and saved logins, and all three Firefox
   extractors returned `[]` when every candidate path failed to pull or parse,

@@ -11,6 +11,27 @@ from dfs.modules.runtime.frida_manager import FridaManager
 log = get_logger()
 
 
+def _close_frida_script(script: Any, session: Any) -> None:
+    """Unload the script and detach, so the device stops running it.
+
+    A search or dump that times out must not leave an agent scanning memory on
+    the device, and the session it attached must not outlive the call.
+    """
+    if script is not None:
+        try:
+            unload = getattr(script, "unload", None)
+            if callable(unload):
+                unload()
+        except Exception:
+            log.debug("frida_script_unload_failed", exc_info=True)
+    try:
+        detach = getattr(session, "detach", None)
+        if callable(detach):
+            detach()
+    except Exception:
+        log.debug("frida_session_detach_failed", exc_info=True)
+
+
 def memory_search(
     app_id: str,
     pattern: str,
@@ -73,10 +94,14 @@ setImmediate(function() {{
     }
     done = threading.Event()
 
-    script = mgr.load_script(session, script_source, on_message=on_message)
-    if pending_resume is not None:
-        pending_resume()
-    completed = done.wait(timeout=timeout_s)
+    script: Any = None
+    try:
+        script = mgr.load_script(session, script_source, on_message=on_message)
+        if pending_resume is not None:
+            pending_resume()
+        completed = done.wait(timeout=timeout_s)
+    finally:
+        _close_frida_script(script, session)
     raw_hits = out.get("hits")
     hits = [str(item) for item in raw_hits] if isinstance(raw_hits, list) else []
     out.update(
@@ -142,10 +167,14 @@ Java.perform(function() {{
                 except Exception:
                     log.warning("frida_message_parse_failed", exc_info=True)
 
-    script = mgr.load_script(session, script_source, on_message=on_message)
-    if pending_resume is not None:
-        pending_resume()
-    completed = done.wait(timeout=timeout_s)
+    script: Any = None
+    try:
+        script = mgr.load_script(session, script_source, on_message=on_message)
+        if pending_resume is not None:
+            pending_resume()
+        completed = done.wait(timeout=timeout_s)
+    finally:
+        _close_frida_script(script, session)
     status = "pass" if completed and out.get("ok") else ("warn" if not completed else "fail")
     out.update(
         {
