@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import lzma
 import os
 import pathlib
@@ -122,7 +123,13 @@ class FridaBooster:
         dest_path = cache_root / f"frida-server-{version}-{arch}"
 
         if dest_path.exists() and dest_path.stat().st_size > 1000000:
-            _require_file_sha256(dest_path, expected_sha256)
+            try:
+                _require_file_sha256(dest_path, expected_sha256)
+            except DeviceError:
+                # A cached binary that fails its digest would fail every retry for
+                # the 30-day cache window; drop it so the next call re-downloads.
+                dest_path.unlink(missing_ok=True)
+                raise
             return dest_path
 
         self._execution_gateway.authorize_external_http(
@@ -142,11 +149,21 @@ class FridaBooster:
                 raise DeviceError("Empty payload received from Frida release URL.")
 
             log.info("booster_decompressing_frida_server", version=version, arch=arch)
-            decompressed = lzma.decompress(xz_data)
+            decompressed = _decompress_bounded(xz_data, max_bytes=_MAX_SERVER_BYTES)
+
+            expected = expected_sha256.strip().lower()
+            if not re.fullmatch(r"[a-f0-9]{64}", expected):
+                raise DeviceError(
+                    "Expected frida-server SHA-256 must be a 64-character hex digest."
+                )
+            actual = hashlib.sha256(decompressed).hexdigest()
+            if actual != expected:
+                raise DeviceError(
+                    f"frida-server SHA-256 mismatch: expected {expected}, got {actual}"
+                )
 
             dest_path.write_bytes(decompressed)
             os.chmod(dest_path, 0o755)  # nosec B103 - frida-server binary must be executable
-            _require_file_sha256(dest_path, expected_sha256)
             return dest_path
         except Exception as e:
             raise DeviceError(f"Failed to fetch/decompress frida-server release: {e}") from e
@@ -270,6 +287,21 @@ class FridaBooster:
 
         log.warning("booster_remediation_unverified", serial=self._serial)
         return False
+
+
+#: A frida-server binary is tens of megabytes; this bound stops an archive that
+#: declares a multi-gigabyte output from being expanded before the digest check.
+_MAX_SERVER_BYTES = 256 * 1024 * 1024
+
+
+def _decompress_bounded(data: bytes, *, max_bytes: int) -> bytes:
+    decompressor = lzma.LZMADecompressor()
+    out = decompressor.decompress(data, max_length=max_bytes + 1)
+    if len(out) > max_bytes or not decompressor.eof:
+        raise DeviceError(
+            f"frida-server archive expands beyond {max_bytes} bytes; refusing to expand it"
+        )
+    return out
 
 
 def _require_file_sha256(path: pathlib.Path, expected_sha256: str) -> None:

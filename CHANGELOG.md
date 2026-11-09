@@ -40,6 +40,13 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **frida-server archives are size-capped and verified before they are
+  cached.** `lzma.decompress` allocated from the archive's own header before
+  the pinned digest was compared, so a poisoned or corrupted download could
+  exhaust memory first, and a mismatched binary stayed in the 30-day cache. The
+  expansion is now bounded to 256 MiB, the bytes are hashed before anything is
+  written, and a cached binary that fails its digest is deleted so the next
+  call re-downloads.
 - **Media extraction reads only the EXIF header of a JPEG.** The media loop
   called `read_bytes()` on every pulled `.jpg` to parse metadata that ends at
   the start-of-scan marker, so peak memory tracked the largest single image
