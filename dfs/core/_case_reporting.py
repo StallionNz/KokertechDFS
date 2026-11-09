@@ -5,6 +5,7 @@ import datetime as dt
 import json
 import pathlib
 import sqlite3
+import threading
 import zipfile
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
@@ -175,10 +176,15 @@ def case_evidence_inventory(
     case_dir: pathlib.Path,
     *,
     artifacts: Sequence[CaseArtifact] | None = None,
+    cancel: threading.Event | None = None,
 ) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
 
     for artifact in list(artifacts or load_case_manifest(case_dir).artifacts):
+        if cancel is not None and cancel.is_set():
+            # Hashing a large case takes minutes and the dialog that asked for
+            # this report may be gone, so the work has to stop between files.
+            raise ExportCancelled("case integrity report cancelled")
         artifact_path = _resolve_case_artifact_path(case_dir, artifact)
         exists = artifact_path.exists()
         current_sha256: str | None = None
@@ -308,6 +314,7 @@ def case_integrity_report(
     artifacts: Sequence[CaseArtifact] | None = None,
     _manifest: Any | None = None,
     _inventory: Sequence[dict[str, Any]] | None = None,
+    cancel: threading.Event | None = None,
 ) -> dict[str, Any]:
     manifest = _manifest or load_case_manifest(case_dir)
     selected_artifacts = list(artifacts or manifest.artifacts)
@@ -316,7 +323,7 @@ def case_integrity_report(
     inventory = (
         list(_inventory)
         if _inventory is not None
-        else case_evidence_inventory(case_dir, artifacts=selected_artifacts)
+        else case_evidence_inventory(case_dir, artifacts=selected_artifacts, cancel=cancel)
     )
     status_counts = Counter(row["status"] for row in inventory)
     category_counts = Counter(row["category"] for row in inventory)

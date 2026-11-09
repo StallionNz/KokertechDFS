@@ -59,7 +59,9 @@ ARTIFACT_ROW_CAP = 500
 _INTEGRITY_DRAIN_MS = 25
 
 
-def _compute_integrity_report(case_dir: Path, results: queue.Queue) -> None:
+def _compute_integrity_report(
+    case_dir: Path, results: queue.Queue, cancel: threading.Event
+) -> None:
     """Worker body: hash the evidence and report through *results*.
 
     Deliberately a module function rather than a method: see
@@ -69,7 +71,7 @@ def _compute_integrity_report(case_dir: Path, results: queue.Queue) -> None:
     try:
         from dfs.core.case import case_integrity_report
 
-        report = case_integrity_report(case_dir)
+        report = case_integrity_report(case_dir, cancel=cancel)
     except Exception as exc:
         # The check knows nothing about this case: keep that fact, and the
         # reason, instead of collapsing it into the shape of a clean case.
@@ -131,6 +133,7 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
         self._integrity_error = ""
         self._integrity_results: queue.Queue[tuple[str, dict[str, Any], str]] = queue.Queue()
         self._integrity_thread: threading.Thread | None = None
+        self._cancel = threading.Event()
         self._closed = False
         self._drain = QTimer(self)
         self._drain.setInterval(_INTEGRITY_DRAIN_MS)
@@ -187,7 +190,7 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
         """
         thread = threading.Thread(
             target=_compute_integrity_report,
-            args=(self._case_dir, self._integrity_results),
+            args=(self._case_dir, self._integrity_results, self._cancel),
             name="dfs-manifest-integrity",
             daemon=True,
         )
@@ -210,8 +213,9 @@ class ManifestViewerDialog(FadeInDialogMixin, QDialog):
             self._render_integrity_content()
 
     def stop(self, *, timeout_s: float = 2.0) -> None:
-        """Stop delivering and join a report that is still being computed."""
+        """Cancel the remaining hashing, stop delivering, and join the worker."""
         self._closed = True
+        self._cancel.set()
         self._drain.stop()
         thread = self._integrity_thread
         if thread is not None and thread.is_alive():

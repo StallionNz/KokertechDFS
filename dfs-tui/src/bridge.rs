@@ -150,3 +150,17 @@ fn to_pyobject(py: Python<'_>, value: &Value) -> Py<PyAny> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deep_json_is_rejected_before_conversion() {
+        // `to_pyobject` only converts request params, which the TUI builds
+        // itself; an action's result JSON stays a string. Input deeper than
+        // this never reaches the converter because serde_json refuses it.
+        let deep = format!("{}0{}", "[".repeat(10_000), "]".repeat(10_000));
+        assert!(serde_json::from_str::<Value>(&deep).is_err());
+    }
+}

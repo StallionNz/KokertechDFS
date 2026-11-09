@@ -40,6 +40,11 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **Closing the manifest viewer cancels its integrity hashing.** `stop()` set a
+  flag and joined for two seconds, but nothing told the worker to stop, so a
+  closed dialog kept re-hashing a multi-gigabyte case on a daemon thread. The
+  dialog now passes a cancellation event into `case_integrity_report`, which
+  checks it between artifacts and raises `ExportCancelled`.
 - **The TUI restores the terminal on failed startup and on panic.** Raw mode
   and the alternate screen were entered before signal-handler registration, and
   only the normal path restored them, so a registration error returned or a

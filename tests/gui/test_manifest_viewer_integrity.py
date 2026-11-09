@@ -95,7 +95,7 @@ def test_the_dialog_opens_before_the_integrity_report_finishes(
     started = threading.Event()
     release = threading.Event()
 
-    def _slow(case_dir):
+    def _slow(case_dir, cancel=None):
         started.set()
         # Blocks until the test has inspected the dialog it was constructed for.
         release.wait(5.0)
@@ -117,7 +117,9 @@ def test_the_dialog_opens_before_the_integrity_report_finishes(
 
 
 def test_a_computed_report_still_renders_the_numeric_table(qapp, tracked, monkeypatch, tmp_path):
-    monkeypatch.setattr("dfs.core.case.case_integrity_report", lambda case_dir: _report())
+    monkeypatch.setattr(
+        "dfs.core.case.case_integrity_report", lambda case_dir, cancel=None: _report()
+    )
 
     dialog = tracked(ManifestViewerDialog(case_dir=_case_dir(tmp_path)))
     assert _wait_for(qapp, lambda: dialog._integrity_state == "ok")
@@ -135,7 +137,7 @@ def test_a_computed_report_still_renders_the_numeric_table(qapp, tracked, monkey
 
 
 def test_a_report_that_raised_is_rendered_as_unavailable(qapp, tracked, monkeypatch, tmp_path):
-    def _boom(case_dir):
+    def _boom(case_dir, cancel=None):
         raise RuntimeError("manifest is locked by another process")
 
     monkeypatch.setattr("dfs.core.case.case_integrity_report", _boom)
@@ -156,7 +158,7 @@ def test_a_report_that_raised_is_rendered_as_unavailable(qapp, tracked, monkeypa
 def test_no_manifest_is_reported_as_not_loaded_without_computing_a_report(
     qapp, tracked, monkeypatch, tmp_path
 ):
-    def _must_not_run(case_dir):
+    def _must_not_run(case_dir, cancel=None):
         raise AssertionError("the integrity report must not be computed without a manifest")
 
     monkeypatch.setattr("dfs.core.case.case_integrity_report", _must_not_run)
@@ -173,7 +175,7 @@ def test_no_manifest_is_reported_as_not_loaded_without_computing_a_report(
 
 
 def test_a_corrupt_manifest_is_unreadable_not_an_empty_case(qapp, tracked, monkeypatch, tmp_path):
-    def _must_not_run(case_dir):
+    def _must_not_run(case_dir, cancel=None):
         raise AssertionError("an unreadable manifest has no report to compute")
 
     monkeypatch.setattr("dfs.core.case.case_integrity_report", _must_not_run)
@@ -192,7 +194,9 @@ def test_a_corrupt_manifest_is_unreadable_not_an_empty_case(qapp, tracked, monke
 
 def test_the_artifact_table_is_capped_with_a_visible_count(qapp, tracked, monkeypatch, tmp_path):
     artifacts = [{"artifact_id": f"a-{i:04d}", "category": "evidence"} for i in range(600)]
-    monkeypatch.setattr("dfs.core.case.case_integrity_report", lambda case_dir: _report())
+    monkeypatch.setattr(
+        "dfs.core.case.case_integrity_report", lambda case_dir, cancel=None: _report()
+    )
 
     dialog = tracked(ManifestViewerDialog(case_dir=_case_dir(tmp_path, artifacts=artifacts)))
 
@@ -204,7 +208,7 @@ def test_the_artifact_table_is_capped_with_a_visible_count(qapp, tracked, monkey
 def test_the_integrity_tab_names_the_case_record_verdict(qapp, tracked, monkeypatch, tmp_path):
     report = _report()
     report["summary"].update({"custody_chain_status": "verified", "case_record_status": "invalid"})
-    monkeypatch.setattr("dfs.core.case.case_integrity_report", lambda case_dir: report)
+    monkeypatch.setattr("dfs.core.case.case_integrity_report", lambda case_dir, cancel=None: report)
 
     dialog = tracked(ManifestViewerDialog(case_dir=_case_dir(tmp_path)))
     assert _wait_for(qapp, lambda: dialog._integrity_state == "ok")
@@ -218,7 +222,7 @@ def test_closing_the_dialog_joins_the_integrity_worker(qapp, tracked, monkeypatc
     release = threading.Event()
     started = threading.Event()
 
-    def _slow(case_dir):
+    def _slow(case_dir, cancel=None):
         started.set()
         release.wait(5.0)
         return _report()
@@ -230,3 +234,26 @@ def test_closing_the_dialog_joins_the_integrity_worker(qapp, tracked, monkeypatc
     dialog.stop(timeout_s=0.01)
     assert dialog._closed is True
     release.set()
+
+
+def test_closing_the_dialog_cancels_the_integrity_worker(qapp, tracked, monkeypatch, tmp_path):
+    """A closed dialog must not leave a daemon thread hashing the case."""
+    started = threading.Event()
+    cancelled = threading.Event()
+
+    def _until_cancelled(case_dir, cancel=None):
+        started.set()
+        assert cancel is not None
+        if cancel.wait(5.0):
+            cancelled.set()
+        raise RuntimeError("case integrity report cancelled")
+
+    monkeypatch.setattr("dfs.core.case.case_integrity_report", _until_cancelled)
+
+    dialog = tracked(ManifestViewerDialog(case_dir=_case_dir(tmp_path)))
+    assert started.wait(2.0)
+    dialog.stop(timeout_s=5.0)
+
+    assert cancelled.is_set(), "closing the dialog must signal the worker to stop"
+    assert dialog._integrity_thread is not None
+    assert not dialog._integrity_thread.is_alive()
