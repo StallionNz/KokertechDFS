@@ -34,7 +34,7 @@ fn register_signal_handlers(cleanup_flag: Arc<AtomicBool>) -> PyResult<()> {
 }
 
 pub fn run_tui(py: Python<'_>, callback: Py<PyAny>, catalog_json: Option<&str>) -> PyResult<()> {
-    let mut terminal = setup_terminal()?;
+    let mut session = TerminalSession::new(setup_terminal()?);
 
     // Register signal handlers for graceful shutdown
     let cleanup_flag = Arc::new(AtomicBool::new(false));
@@ -42,9 +42,66 @@ pub fn run_tui(py: Python<'_>, callback: Py<PyAny>, catalog_json: Option<&str>) 
 
     let mut app = app::App::new_with_catalog_json(callback, catalog_json);
     app.refresh_devices();
-    let res = run_app(py, &mut terminal, &mut app, cleanup_flag);
-    restore_terminal(&mut terminal)?;
+    let res = run_app(py, session.target_mut(), &mut app, cleanup_flag);
+    session.finish()?;
     res.map_err(|e| PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(e.to_string()))
+}
+
+/// Something whose console state must be put back before the process leaves.
+trait Restorable {
+    fn restore(&mut self) -> PyResult<()>;
+}
+
+impl Restorable for Terminal<CrosstermBackend<Stdout>> {
+    fn restore(&mut self) -> PyResult<()> {
+        restore_terminal(self)
+    }
+}
+
+/// Owns the terminal so every early return and unwind restores it.
+///
+/// Raw mode and the alternate screen are entered before the signal handlers are
+/// installed, and a panic anywhere inside the event loop unwinds through this
+/// frame; without the guard the console stays raw and the explanation on the
+/// hidden alternate screen.
+struct TerminalSession<T: Restorable> {
+    target: Option<T>,
+    restored: bool,
+}
+
+impl<T: Restorable> TerminalSession<T> {
+    fn new(target: T) -> Self {
+        Self {
+            target: Some(target),
+            restored: false,
+        }
+    }
+
+    fn target_mut(&mut self) -> &mut T {
+        self.target
+            .as_mut()
+            .expect("terminal target is present until drop")
+    }
+
+    /// Restore once and report the failure; the guard will not retry it.
+    fn finish(&mut self) -> PyResult<()> {
+        self.restored = true;
+        match self.target.as_mut() {
+            Some(target) => target.restore(),
+            None => Ok(()),
+        }
+    }
+}
+
+impl<T: Restorable> Drop for TerminalSession<T> {
+    fn drop(&mut self) {
+        if self.restored {
+            return;
+        }
+        if let Some(mut target) = self.target.take() {
+            let _ = target.restore();
+        }
+    }
 }
 
 fn setup_terminal() -> PyResult<Terminal<CrosstermBackend<Stdout>>> {
@@ -135,5 +192,77 @@ mod crash_recovery_tests {
         // First registration should succeed (not testing actual registration due to signal complexity)
         // This is a placeholder to verify the logic exists
         assert!(!CLEANUP_REGISTERED.load(Ordering::SeqCst));
+    }
+
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    struct FakeTerminal {
+        restores: Rc<Cell<usize>>,
+        fail: bool,
+    }
+
+    impl Restorable for FakeTerminal {
+        fn restore(&mut self) -> PyResult<()> {
+            self.restores.set(self.restores.get() + 1);
+            if self.fail {
+                return Err(PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(
+                    "restore failed",
+                ));
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn test_guard_restores_when_the_body_returns_early() {
+        let restores = Rc::new(Cell::new(0));
+        {
+            let _session = TerminalSession::new(FakeTerminal {
+                restores: restores.clone(),
+                fail: false,
+            });
+        }
+        assert_eq!(restores.get(), 1);
+    }
+
+    #[test]
+    fn test_guard_restores_exactly_once_after_finish() {
+        let restores = Rc::new(Cell::new(0));
+        let mut session = TerminalSession::new(FakeTerminal {
+            restores: restores.clone(),
+            fail: false,
+        });
+        session.finish().expect("restore should succeed");
+        drop(session);
+        assert_eq!(restores.get(), 1);
+    }
+
+    #[test]
+    fn test_guard_restores_during_unwind() {
+        let restores = Rc::new(Cell::new(0));
+        let flag = restores.clone();
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _session = TerminalSession::new(FakeTerminal {
+                restores: flag,
+                fail: false,
+            });
+            panic!("body panicked");
+        }));
+        assert!(outcome.is_err());
+        assert_eq!(restores.get(), 1);
+    }
+
+    #[test]
+    fn test_guard_does_not_retry_a_failed_restore() {
+        let restores = Rc::new(Cell::new(0));
+        {
+            let mut session = TerminalSession::new(FakeTerminal {
+                restores: restores.clone(),
+                fail: true,
+            });
+            assert!(session.finish().is_err());
+        }
+        assert_eq!(restores.get(), 1);
     }
 }

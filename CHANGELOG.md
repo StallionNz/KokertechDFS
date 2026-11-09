@@ -40,6 +40,11 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **The TUI restores the terminal on failed startup and on panic.** Raw mode
+  and the alternate screen were entered before signal-handler registration, and
+  only the normal path restored them, so a registration error returned or a
+  panic in the event loop left the console raw with the explanation hidden.
+  A drop guard now restores the terminal on every early return and unwind.
 - **frida-server archives are size-capped and verified before they are
   cached.** `lzma.decompress` allocated from the archive's own header before
   the pinned digest was compared, so a poisoned or corrupted download could
