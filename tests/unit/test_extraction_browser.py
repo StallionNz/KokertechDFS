@@ -245,7 +245,8 @@ def test_extract_chrome_bookmarks_retries_parse_failures(
     assert any("com.opera.browser" in path for path in attempts)
 
 
-def test_extract_chrome_downloads_returns_empty_on_sqlite_errors(monkeypatch) -> None:
+def test_extract_chrome_downloads_raises_when_every_copy_is_unreadable(monkeypatch) -> None:
+    """A parse failure is not an empty download list."""
     import dfs.modules.extraction._browser_extract_chrome as chrome_extract
 
     monkeypatch.setattr(chrome_extract, "_try_root_pull_file", lambda *_a, **_k: True)
@@ -254,10 +255,28 @@ def test_extract_chrome_downloads_returns_empty_on_sqlite_errors(monkeypatch) ->
         "_parse_chrome_downloads",
         lambda *_a, **_k: (_ for _ in ()).throw(sqlite3.Error("bad db")),
     )
-    rows = extract_chrome_downloads(
-        types.SimpleNamespace(has_root=lambda _serial: True), "SERIAL", browser="brave"
-    )
-    assert rows == []
+    with pytest.raises(DeviceError, match="downloads"):
+        extract_chrome_downloads(
+            types.SimpleNamespace(has_root=lambda _serial: True), "SERIAL", browser="brave"
+        )
+
+
+@pytest.mark.parametrize(
+    ("func", "kwargs", "message"),
+    [
+        (extract_chrome_downloads, {"browser": "brave"}, "downloads"),
+        (extract_chrome_cookies, {}, "cookies"),
+        (extract_chrome_saved_logins, {}, "saved passwords"),
+    ],
+)
+def test_chrome_extractors_raise_when_no_database_can_be_pulled(
+    monkeypatch, func, kwargs, message: str
+) -> None:
+    import dfs.modules.extraction._browser_extract_chrome as chrome_extract
+
+    monkeypatch.setattr(chrome_extract, "_try_root_pull_file", lambda *_a, **_k: False)
+    with pytest.raises(DeviceError, match=message):
+        func(types.SimpleNamespace(has_root=lambda _serial: True), "SERIAL", **kwargs)
 
 
 def test_extract_chrome_cookies_returns_empty_when_no_items(monkeypatch) -> None:
@@ -335,7 +354,8 @@ def test_extract_firefox_history_reads_profile_db(monkeypatch, tmp_path: pathlib
     assert rows[0].url == "https://firefox.example"
 
 
-def test_extract_firefox_bookmarks_ignores_shell_and_sqlite_errors(monkeypatch) -> None:
+def test_extract_firefox_bookmarks_raises_when_shell_and_sqlite_both_fail(monkeypatch) -> None:
+    """A profile that cannot be listed or parsed is unreadable, not empty."""
     import dfs.modules.extraction._browser_extract_firefox as firefox_extract
 
     attempts = {"count": 0}
@@ -354,8 +374,8 @@ def test_extract_firefox_bookmarks_ignores_shell_and_sqlite_errors(monkeypatch) 
     )
     devices = types.SimpleNamespace(has_root=lambda _serial: True, shell=_shell)
 
-    rows = extract_firefox_bookmarks(devices, "SERIAL")
-    assert rows == []
+    with pytest.raises(DeviceError, match="bookmarks"):
+        extract_firefox_bookmarks(devices, "SERIAL")
     assert attempts["count"] >= 2
 
 
@@ -548,3 +568,24 @@ def test_a_complete_schema_reports_no_missing_column(tmp_path: pathlib.Path) -> 
     rows = _parse_chrome_downloads(db, 10)
 
     assert rows[0].missing_columns == ()
+
+
+@pytest.mark.parametrize(
+    ("func", "message"),
+    [
+        (extract_firefox_history, "history"),
+        (extract_firefox_bookmarks, "bookmarks"),
+        (extract_firefox_saved_logins, "saved passwords"),
+    ],
+)
+def test_firefox_extractors_raise_when_no_profile_can_be_read(
+    monkeypatch, func, message: str
+) -> None:
+    """No profile listed or pulled is not the same as an empty profile."""
+    import dfs.modules.extraction._browser_extract_firefox as firefox_extract
+
+    monkeypatch.setattr(firefox_extract, "_try_root_pull_file", lambda *_a, **_k: False)
+    devices = types.SimpleNamespace(has_root=lambda _serial: True, shell=lambda *_a, **_k: "")
+
+    with pytest.raises(DeviceError, match=message):
+        func(devices, "SERIAL")

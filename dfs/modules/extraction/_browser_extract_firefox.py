@@ -26,6 +26,7 @@ def extract_firefox_history(
     if not devices.has_root(serial):
         raise DeviceError("Root required to access Firefox history")
 
+    parsed_any = False
     profile_globs = [
         "/data/data/org.mozilla.firefox/files/mozilla/*.default*",
         "/data/data/org.mozilla.fenix/files/mozilla/*.default*",
@@ -44,11 +45,14 @@ def extract_firefox_history(
                     continue
                 try:
                     items = _parse_firefox_places_history(local, limit)
-                    if items:
-                        return items
                 except sqlite3.Error:
                     continue
-    return []
+                parsed_any = True
+                if items:
+                    return items
+    if parsed_any:
+        return []
+    raise DeviceError("Unable to extract Firefox history")
 
 
 def extract_firefox_bookmarks(
@@ -59,6 +63,7 @@ def extract_firefox_bookmarks(
     if not devices.has_root(serial):
         raise DeviceError("Root required to access Firefox bookmarks")
 
+    parsed_any = False
     profile_globs = [
         "/data/data/org.mozilla.firefox/files/mozilla/*.default*",
         "/data/data/org.mozilla.fenix/files/mozilla/*.default*",
@@ -77,11 +82,14 @@ def extract_firefox_bookmarks(
                     continue
                 try:
                     items = _parse_firefox_places_bookmarks(local, limit)
-                    if items:
-                        return items
                 except sqlite3.Error:
                     continue
-    return []
+                parsed_any = True
+                if items:
+                    return items
+    if parsed_any:
+        return []
+    raise DeviceError("Unable to extract Firefox bookmarks")
 
 
 def extract_firefox_saved_logins(
@@ -92,6 +100,7 @@ def extract_firefox_saved_logins(
     if not devices.has_root(serial):
         raise DeviceError("Root required to access Firefox saved passwords")
 
+    parsed_any = False
     profile_globs = [
         "/data/data/org.mozilla.firefox/files/mozilla/*.default*",
         "/data/data/org.mozilla.fenix/files/mozilla/*.default*",
@@ -110,8 +119,6 @@ def extract_firefox_saved_logins(
                     continue
                 try:
                     items = _parse_firefox_logins(local, limit)
-                    if items:
-                        return items
                 except Exception:
                     log.debug(
                         "firefox_logins_parse_failed",
@@ -120,4 +127,9 @@ def extract_firefox_saved_logins(
                         local_path=str(local),
                     )
                     continue
-    return []
+                parsed_any = True
+                if items:
+                    return items
+    if parsed_any:
+        return []
+    raise DeviceError("Unable to extract Firefox saved passwords")

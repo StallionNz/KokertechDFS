@@ -40,6 +40,13 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **Browser extraction no longer reports an unreadable database as an empty
+  one.** Chrome downloads, cookies and saved logins, and all three Firefox
+  extractors returned `[]` when every candidate path failed to pull or parse,
+  so a locked or unreadable database was indistinguishable from a browser with
+  nothing in it and was written to the case as a zero-row artifact. They now
+  raise `DeviceError`, matching Chrome history and bookmarks; `[]` still means
+  a database was read and its table was empty.
 - **A report names the analyses it could not read.** The traffic and APK tabs
   turned a missing, oversized (over the 4 MiB parse cap) or malformed analysis
   JSON into the same empty state as a case with nothing registered, so a report

@@ -98,6 +98,7 @@ def extract_chrome_downloads(
         raise DeviceError(f"Root required to access {browser.title()} downloads")
 
     candidates = _candidate_paths(browser, "History")
+    parsed_any = False
     with secure_temp_dir(prefix="dfs-browser-") as d:
         for remote in candidates:
             local = d / "History"
@@ -105,11 +106,14 @@ def extract_chrome_downloads(
                 continue
             try:
                 items = _parse_chrome_downloads(local, limit)
-                if items:
-                    return items
             except sqlite3.Error:
                 continue
-    return []
+            parsed_any = True
+            if items:
+                return items
+    if parsed_any:
+        return []
+    raise DeviceError(f"Unable to extract {browser.title()} downloads")
 
 
 def extract_chrome_cookies(
@@ -121,6 +125,7 @@ def extract_chrome_cookies(
         raise DeviceError(f"Root required to access {browser.title()} cookies")
 
     candidates = _candidate_paths(browser, "Cookies")
+    parsed_any = False
     with secure_temp_dir(prefix="dfs-browser-") as d:
         for remote in candidates:
             local = d / "Cookies"
@@ -128,11 +133,14 @@ def extract_chrome_cookies(
                 continue
             try:
                 items = _parse_chrome_cookies(local, limit)
-                if items:
-                    return items
             except sqlite3.Error:
                 continue
-    return []
+            parsed_any = True
+            if items:
+                return items
+    if parsed_any:
+        return []
+    raise DeviceError(f"Unable to extract {browser.title()} cookies")
 
 
 def extract_chrome_saved_logins(
@@ -144,6 +152,7 @@ def extract_chrome_saved_logins(
         raise DeviceError(f"Root required to access {browser.title()} saved passwords")
 
     candidates = _candidate_paths(browser, "Login Data") + _candidate_paths(browser, "Web Data")
+    parsed_any = False
     with secure_temp_dir(prefix="dfs-browser-") as d:
         for remote in candidates:
             local = d / "chrome.sqlite"
@@ -151,8 +160,11 @@ def extract_chrome_saved_logins(
                 continue
             try:
                 items = _parse_chrome_logins(local, limit)
-                if items:
-                    return items
             except sqlite3.Error:
                 continue
-    return []
+            parsed_any = True
+            if items:
+                return items
+    if parsed_any:
+        return []
+    raise DeviceError(f"Unable to extract {browser.title()} saved passwords")
