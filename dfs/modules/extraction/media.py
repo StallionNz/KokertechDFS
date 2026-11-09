@@ -133,6 +133,16 @@ def _parse_exif_gps(jpeg_bytes: bytes) -> tuple[float | None, float | None]:
     return None, None
 
 
+#: EXIF must precede the scan data, and every JPEG metadata segment is capped at
+#: 64 KiB, so a bounded prefix parses real GPS tags without holding the pixels.
+_EXIF_HEADER_BYTES = 256 * 1024
+
+
+def _read_exif_header(path: pathlib.Path) -> bytes:
+    with path.open("rb") as fh:
+        return fh.read(_EXIF_HEADER_BYTES)
+
+
 def extract_media_with_exif(
     devices: DeviceManager, serial: str, limit: int = 50
 ) -> list[MediaFile]:
@@ -202,7 +212,7 @@ def extract_media_with_exif(
             gps_lat = None
             gps_lon = None
             if local.suffix.lower() in {".jpg", ".jpeg"}:
-                gps_lat, gps_lon = _parse_exif_gps(local.read_bytes())
+                gps_lat, gps_lon = _parse_exif_gps(_read_exif_header(local))
             kind = local.suffix.lower().lstrip(".") or None
             out.append(
                 MediaFile(path=remote, size=size, kind=kind, gps_lat=gps_lat, gps_lon=gps_lon)

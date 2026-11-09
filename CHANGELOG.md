@@ -40,6 +40,11 @@ completes (see `conductor/workflow.md`).
 
 ### Fixed
 
+- **Media extraction reads only the EXIF header of a JPEG.** The media loop
+  called `read_bytes()` on every pulled `.jpg` to parse metadata that ends at
+  the start-of-scan marker, so peak memory tracked the largest single image
+  and could fail with `MemoryError` after the expensive pull. The parser now
+  receives a 256 KiB prefix, which covers every 64 KiB EXIF segment.
 - **A case bundle no longer follows a symlink out of the case.** The `logs/`
   and `reports/` walk wrote every entry for which `is_file()` was true, which
   includes a symlink, so a link planted in `logs/` shipped the target's bytes
