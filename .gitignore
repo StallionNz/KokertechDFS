@@ -388,3 +388,17 @@ _xray_scan/
 # second pass of a session). The reports those runs produce are committed under
 # conductor/audits/; everything here is re-derivable from the tree.
 _audit*/
+
+# Secret scan 2026-12-28 (filename scan: no live secret files found outside
+# ignored build/dist/target; these guard against future ones)
+service-account*.json
+*service_account*.json
+auth.json
+token.json
+access_token*
+refresh_token*
+*.ovpn
+*.keytab
+.aws/
+.ssh/
+
