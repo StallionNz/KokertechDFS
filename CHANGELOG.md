@@ -10,6 +10,16 @@ completes (see `conductor/workflow.md`).
 
 ## [Unreleased]
 
+### Fixed
+
+- **CI gates green again.** `ty check` failed on the traffic-analysis payload
+  builder (dict-or-empty narrowing), the packaging job lacked the Qt runtime
+  libraries root `conftest.py` needs at collection, and `cargo deny` reported
+  new advisories in the locked Rust tree. Dependencies updated
+  (`cargo update`, `pyo3` 0.29, `rusqlite` 0.41 / libsqlite3-sys 0.39.1);
+  `deny.toml` now ignores only chrono-unmaintained, a transitive
+  build-dependency via yara-x-proto with no direct use here.
+
 ### Added
 
 - **A generated graph map of the repository.** `docs/REPO_GRAPH_MAP.md` answers

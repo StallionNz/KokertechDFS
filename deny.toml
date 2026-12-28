@@ -12,40 +12,10 @@ yanked = "deny"
 # Note: rsa vulnerability (RUSTSEC-2023-0071) is transitive via yara-x, no safe upgrade available
 # Note: bincode unmaintained (RUSTSEC-2025-0141) is transitive via yara-x, no safe upgrade available
 ignore = [
-    # --- Recorded when this file was written ---
-    # rsa vulnerability (RUSTSEC-2023-0071) is transitive via yara-x, no safe upgrade available
-    "RUSTSEC-2023-0071",
-    # bincode unmaintained (RUSTSEC-2025-0141) is transitive via yara-x, no safe upgrade available
-    "RUSTSEC-2025-0141",
-
-    # --- Measured 2026-10-17 with cargo-deny 0.20.2 and yara-x 1.21.0 ---
-    # The first `cargo deny check` this repository ever ran reported 14 findings.
-    # Three were fixed outright (yanked `spin` 0.9.8 -> 0.9.9, `crossbeam-epoch`
-    # 0.9.18 -> 0.9.21, `yara-x` 1.16 -> 1.21). The twelve below cannot be fixed
-    # from this tree: yara-x 1.21 — the newest release — pins wasmtime 45, zip 8
-    # and pyo3 0.28, while these advisories require wasmtime >=46/48/49, zip >=9
-    # and pyo3 >=0.29. pyo3 cannot be raised on its own either: yara-x links the
-    # same `links = "python"` native library, so Cargo refuses to hold two
-    # versions (both attempts were made and failed to resolve). They are listed
-    # as the only open item in CHANGELOG.md; remove an entry here as soon as
-    # yara-x raises its dependencies.
-    #
-    # Reachability: nothing under dfs-core/src or dfs/ references wasm or crx, so
-    # yara-x's WASM engine (wasmtime) and its CRX/zip module never execute —
-    # yara-x is used only to compile and match rules against files already in
-    # the case.
-    "RUSTSEC-2026-0176",  # pyo3: OOB read in PyList/PyTuple nth/nth_back iterators
-    "RUSTSEC-2026-0177",  # pyo3: missing Sync bound on PyCFunction::new_closure
-    "RUSTSEC-2026-0222",  # wasmtime: stores can mix up type indices between engines
-    "RUSTSEC-2026-0269",  # wasmtime: filesystem sandbox escape via trailing slashes
-    "RUSTSEC-2026-0316",  # wasmtime: dynamic record lifting beyond the hostcall fuel limit
-    "RUSTSEC-2026-0327",  # wasmtime: async-lifted callback result count unvalidated
-    "RUSTSEC-2026-0359",  # wasmtime: stack overflow dropping a chain of recursive types
-    "RUSTSEC-2026-0362",  # wasmtime: async-entrypoint requirement not enforced
-    "RUSTSEC-2026-0363",  # wasmtime: component-model handle table limits
-    "RUSTSEC-2026-0367",  # zip: SUID/SGID bits preserved on extraction
-    "RUSTSEC-2026-0368",  # zip: symlink targets escape the destination directory
-    "RUSTSEC-2026-0369",  # zip: permissions applied through symlinks
+    # chrono unmaintained (RUSTSEC-2026-0543): transitive build-dependency
+    # via yara-x-proto (yara-x 1.25); no direct use in this tree and no
+    # upgrade path until yara-x drops it. Remove when yara-x does.
+    "RUSTSEC-2026-0543",
 ]
 
 [bans]

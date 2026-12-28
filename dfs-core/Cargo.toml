@@ -14,14 +14,14 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 dfs-tui = { path = "../dfs-tui" }
-pyo3 = { version = "0.28", features = ["abi3", "abi3-py312"] }
+pyo3 = { version = "0.29", features = ["abi3", "abi3-py312"] }
 ring = "0.17.14"
 rayon = "1.11"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 hex = "0.4"
 md-5 = "0.10.6"
-rusqlite = { version = "0.39", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }
 goblin = "0.9"
 nom = "8.0"
 regex = "1.12"

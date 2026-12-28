@@ -474,6 +474,10 @@ def _dict_rows(value: Any) -> list[dict[str, Any]]:
     return []
 
 
+def _dict_or_empty(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
 def _traffic_parse_failures(data: dict[str, Any]) -> list[dict[str, str]]:
     """Return acquisition failures recorded by a stored network analysis.
 
@@ -562,13 +566,13 @@ def _traffic_analysis_payload(
     if data is None:
         return None, skipped
 
-    http = data.get("http") if isinstance(data.get("http"), dict) else {}
+    http = _dict_or_empty(data.get("http"))
     requests = [item for item in http.get("requests") or [] if isinstance(item, dict)]
     responses = [item for item in http.get("responses") or [] if isinstance(item, dict)]
-    tls = data.get("tls") if isinstance(data.get("tls"), dict) else {}
-    dns = data.get("dns") if isinstance(data.get("dns"), dict) else {}
-    connections = data.get("connections") if isinstance(data.get("connections"), dict) else {}
-    summary = data.get("summary") if isinstance(data.get("summary"), dict) else {}
+    tls = _dict_or_empty(data.get("tls"))
+    dns = _dict_or_empty(data.get("dns"))
+    connections = _dict_or_empty(data.get("connections"))
+    summary = _dict_or_empty(data.get("summary"))
     category = str(artifact_row.get("category") or data.get("category") or "network-analysis")
     hosts = [str(item) for item in (http.get("hosts") or data.get("hosts") or []) if str(item)]
     return {

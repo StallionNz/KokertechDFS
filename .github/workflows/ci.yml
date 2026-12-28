@@ -225,6 +225,17 @@ jobs:
         with:
           enable-cache: true
 
+      # Same Qt runtime libraries as the python job: root conftest.py imports
+      # PySide6.QtWidgets at collection, so even the docs-guard test below
+      # dies with libEGL.so.1 missing without them (packaging run 52175014646).
+      - name: Qt runtime libraries (offscreen)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libx11-6 libfontconfig1 libfreetype6 \
+            libglib2.0-0t64 libxkbcommon0 libdbus-1-3 zlib1g libzstd1 \
+            libbrotli1 libgssapi-krb5-2
+
       - name: Sync environment
         run: uv sync --locked ${{ env.DFS_SYNC_EXTRAS }}
 
