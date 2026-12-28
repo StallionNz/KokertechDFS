@@ -191,6 +191,9 @@ def _sft03_fixture(root: pathlib.Path, *, journal_mode: str) -> Iterator[pathlib
     con = sqlite3.connect(db)
     try:
         con.execute(f"PRAGMA journal_mode={journal_mode}")
+        # Deleted content must remain recoverable on every SQLite build;
+        # some builds default secure_delete on, zeroing freed cells.
+        con.execute("PRAGMA secure_delete=OFF")
         if journal_mode == "WAL":
             # Keep every frame in the -wal so the sidecar is what holds the work.
             con.execute("PRAGMA wal_autocheckpoint=0")

@@ -130,6 +130,8 @@ LOCAL_ONLY_SUFFIXES = frozenset(
     {
         ".pdb",
         ".pyd",
+        ".so",
+        ".dylib",
         ".pyc",
         ".pyo",
         ".log",

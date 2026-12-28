@@ -7,6 +7,8 @@ import threading
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from dfs.core.case import create_case_workspace, load_case_manifest
 from dfs_headless_cli import runtime
 
@@ -50,6 +52,7 @@ def test_runtime_session_stop_event_finalizes_case_artifacts(tmp_path: Path, mon
     assert {"runtime-script", "runtime-session-log", "runtime-session"} <= categories
 
 
+@pytest.mark.skipif(not hasattr(signal, 'SIGBREAK'), reason='SIGBREAK is Windows-only')
 def test_runtime_session_sigbreak_finalizes_and_restores(tmp_path: Path, monkeypatch) -> None:
     """Ctrl+Break (SIGBREAK) must take the graceful path, not kill the process.
 

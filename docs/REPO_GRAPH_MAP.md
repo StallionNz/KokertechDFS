@@ -9,7 +9,7 @@ Structural map of this repository, generated from the tree: Python imports parse
 with `ast`, Rust `use` edges matched by regex. Counts are files and non-blank,
 non-comment lines.
 
-- **Python**: 654 modules under `dfs`, `dfs_headless_cli`, `kokertechdfs`, `tests`, `scripts` · 130,062 lines
+- **Python**: 654 modules under `dfs`, `dfs_headless_cli`, `kokertechdfs`, `tests`, `scripts` · 130,066 lines
 - **Rust**: 111 files in `dfs-core`, `dfs-tui` · 23,188 lines
 - **Skipped** (build output, vendored tooling, historical scans): `.agents`, `.git`, `.scratch`, `.venv`, `.venv-312`, `__pycache__`, `build`, `dfs_core.egg-info`, `dist`, `kokertechdfs.egg-info`, `node_modules`, `target`, `_audit*`, `_xray_scan`
 
@@ -17,13 +17,13 @@ non-comment lines.
 
 | Area | Files | Lines | Test files importing it |
 | --- | --- | --- | --- |
-| `tests` | 294 | 45,836 | 11 |
+| `tests` | 294 | 45,838 | 11 |
 | `dfs_headless_cli` | 54 | 18,870 | 52 |
 | `dfs-tui` | 93 | 18,799 | 0 |
 | `dfs.modules.exploitation` | 45 | 12,278 | 34 |
 | `kokertechdfs` | 46 | 10,819 | 60 |
 | `dfs.core` | 46 | 8,501 | 114 |
-| `scripts` | 19 | 4,624 | 0 |
+| `scripts` | 19 | 4,626 | 0 |
 | `dfs-core` | 18 | 4,389 | 0 |
 | `dfs.modules.reporting` | 10 | 4,372 | 19 |
 | `dfs.modules.forensics` | 18 | 3,171 | 17 |
@@ -77,8 +77,8 @@ flowchart LR
     n_rust_dfs_tui["dfs-tui<br/>93 files · 18799 lines"]
   end
   subgraph harness["Tests and scripts"]
-    n_scripts["scripts<br/>19 files · 4624 lines"]
-    n_tests["tests<br/>294 files · 45836 lines"]
+    n_scripts["scripts<br/>19 files · 4626 lines"]
+    n_tests["tests<br/>294 files · 45838 lines"]
   end
   n_dfs -->|"6 files"| n_dfs_core
   n_dfs -->|"2 files"| n_dfs_modules_ai

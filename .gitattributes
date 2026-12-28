@@ -59,3 +59,6 @@ uv.lock text eol=lf
 *.sqlite3 binary
 *.cap binary
 *.pcap binary
+
+# Frida bridge bundle is pinned by hash with CRLF endings on every platform.
+dfs/modules/runtime/_bridge/java-bridge-preamble.js text eol=crlf

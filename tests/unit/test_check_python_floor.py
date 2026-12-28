@@ -64,8 +64,8 @@ class TestSetupFailures:
     def test_install_failure_names_cargo_and_car(self, monkeypatch, capsys) -> None:
         """The documented recipe died here; uv strips CARGO from maturin's env."""
         tools = {
-            "uv": r"C:\tools\uv\uv.exe",
-            "cargo": r"C:\Users\me\.cargo\bin\cargo.exe",
+            "uv": "/tools/uv/uv",
+            "cargo": "/home/me/.cargo/bin/cargo",
         }
         monkeypatch.setattr(floor.shutil, "which", lambda name: tools.get(name))
         monkeypatch.setattr(floor, "run", lambda *_args, **_kwargs: _completed(1))
@@ -74,7 +74,7 @@ class TestSetupFailures:
         message = capsys.readouterr().err
         assert "maturin" in message
         assert "uv strips CARGO" in message
-        assert r"C:\Users\me\.cargo\bin" in message
+        assert "/home/me/.cargo/bin" in message
 
     def test_wrong_interpreter_is_refused_with_the_recreate_hint(self, monkeypatch, capsys) -> None:
         monkeypatch.setattr(floor, "run", lambda *_args, **_kwargs: _completed(0, "3.13.2\n"))
