@@ -9,7 +9,7 @@ Structural map of this repository, generated from the tree: Python imports parse
 with `ast`, Rust `use` edges matched by regex. Counts are files and non-blank,
 non-comment lines.
 
-- **Python**: 654 modules under `dfs`, `dfs_headless_cli`, `kokertechdfs`, `tests`, `scripts` · 130,060 lines
+- **Python**: 654 modules under `dfs`, `dfs_headless_cli`, `kokertechdfs`, `tests`, `scripts` · 130,062 lines
 - **Rust**: 111 files in `dfs-core`, `dfs-tui` · 23,188 lines
 - **Skipped** (build output, vendored tooling, historical scans): `.agents`, `.git`, `.scratch`, `.venv`, `.venv-312`, `__pycache__`, `build`, `dfs_core.egg-info`, `dist`, `kokertechdfs.egg-info`, `node_modules`, `target`, `_audit*`, `_xray_scan`
 
@@ -25,7 +25,7 @@ non-comment lines.
 | `dfs.core` | 46 | 8,501 | 114 |
 | `scripts` | 19 | 4,624 | 0 |
 | `dfs-core` | 18 | 4,389 | 0 |
-| `dfs.modules.reporting` | 10 | 4,370 | 19 |
+| `dfs.modules.reporting` | 10 | 4,372 | 19 |
 | `dfs.modules.forensics` | 18 | 3,171 | 17 |
 | `dfs_headless_cli.exploit` | 9 | 3,125 | 6 |
 | `dfs.modules.apk` | 17 | 3,094 | 16 |
@@ -60,7 +60,7 @@ flowchart LR
     n_dfs_modules_forensics["dfs.modules.forensics<br/>18 files · 3171 lines"]
     n_dfs_modules_intelligence["dfs.modules.intelligence<br/>8 files · 1225 lines"]
     n_dfs_modules_network["dfs.modules.network<br/>8 files · 1118 lines"]
-    n_dfs_modules_reporting["dfs.modules.reporting<br/>10 files · 4370 lines"]
+    n_dfs_modules_reporting["dfs.modules.reporting<br/>10 files · 4372 lines"]
     n_dfs_modules_runtime["dfs.modules.runtime<br/>15 files · 2370 lines"]
     n_dfs_modules_security["dfs.modules.security<br/>17 files · 2565 lines"]
   end

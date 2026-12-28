@@ -18,7 +18,12 @@ completes (see `conductor/workflow.md`).
   new advisories in the locked Rust tree. Dependencies updated
   (`cargo update`, `pyo3` 0.29, `rusqlite` 0.41 / libsqlite3-sys 0.39.1);
   `deny.toml` now ignores only chrono-unmaintained, a transitive
-  build-dependency via yara-x-proto with no direct use here.
+  build-dependency via yara-x-proto with no direct use here. Round two:
+  `pip-audit` advisories cleared by updating the locked Python tree
+  (aiohttp, certifi, filelock, msgpack, pillow 13.0.0, pypdf, setuptools,
+  svglib, urllib3) except CVE-2026-137940, for which no fixed Pillow
+  release exists yet and which needs `ImageMath`, unused here — ignored in
+  CI with a review date; the generated repo graph map was regenerated.
 
 ### Added
 

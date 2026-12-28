@@ -125,8 +125,13 @@ jobs:
           path: bandit-report.json
           if-no-files-found: ignore
 
+      # CVE-2026-137940 (Pillow ImageMath INT32_MIN / -1 crash): no fixed
+      # Pillow release exists yet (13.0.0 is latest, fix merged upstream,
+      # expected 13.1.0 ~2027-01-02) and nothing in this repo uses
+      # ImageMath. Remove this ignore once a fixed Pillow is locked;
+      # review by 2027-01-31 if it has not shipped.
       - name: pip-audit
-        run: uv run pip-audit
+        run: uv run pip-audit --ignore-vuln CVE-2026-137940
 
       # Coverage was configured in pyproject.toml (branch counting, source list,
       # omit list) and pytest-cov was installed, but `--cov` appeared nowhere in
