@@ -162,7 +162,7 @@ if ($LASTEXITCODE -ne 0) {
 $marker
 $completionScript
 
-# Import Dfs module for helper functions (Get-DfsDevice, etc.)
+# Import Dfs module for helper functions (Get-LKDevice, etc.)
 Import-Module Dfs -ErrorAction SilentlyContinue
 "@
 
@@ -194,12 +194,12 @@ Try these:
   dfs completion <Tab>         # Shell options
 
 Module functions available after import:
-  Get-DfsDevice       # Get connected ADB devices
-  New-DfsCase         # Initialize a new case
-  Start-DfsExtraction # Extract data from device
-  Start-DfsSnapshot   # Forensic snapshot
-  Get-DfsTimeline     # Build timeline
-  New-DfsReport       # Generate report
+  Get-LKDevice       # Get connected ADB devices
+  New-LKCase         # Initialize a new case
+  Start-LKExtraction # Extract data from device
+  Start-LKSnapshot   # Forensic snapshot
+  Get-LKTimeline     # Build timeline
+  New-LKReport       # Generate report
 
 ============================================================
 "@ -ForegroundColor Cyan

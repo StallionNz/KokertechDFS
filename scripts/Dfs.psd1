@@ -20,13 +20,13 @@
     # Functions to export
     FunctionsToExport = @(
         'Invoke-Dfs',
-        'Get-DfsDevice',
-        'Get-DfsCase',
-        'New-DfsCase',
-        'Start-DfsExtraction',
-        'Start-DfsSnapshot',
-        'Get-DfsTimeline',
-        'New-DfsReport'
+        'Get-LKDevice',
+        'Get-LKCase',
+        'New-LKCase',
+        'Start-LKExtraction',
+        'Start-LKSnapshot',
+        'Get-LKTimeline',
+        'New-LKReport'
     )
 
     # No cmdlets or variables to export explicitly

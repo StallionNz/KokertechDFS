@@ -471,7 +471,7 @@ function Invoke-Dfs {
     Invoke-DfsExec -DfsCommand $cmd -Arguments $Arguments
 }
 
-function Get-DfsDevice {
+function Get-LKDevice {
     <#
     .SYNOPSIS
         Get connected ADB devices as PowerShell objects
@@ -488,7 +488,7 @@ function Get-DfsDevice {
     }
 }
 
-function Get-DfsCase {
+function Get-LKCase {
     <#
     .SYNOPSIS
         Get Dfs case directories
@@ -501,7 +501,7 @@ function Get-DfsCase {
     }
 }
 
-function New-DfsCase {
+function New-LKCase {
     <#
     .SYNOPSIS
         Initialize a new Dfs case
@@ -528,7 +528,7 @@ function New-DfsCase {
     Invoke-Dfs @("case", "init", "--case-id", $CaseId, "--examiner", $Examiner, "--title", $Title, "--output", $OutputPath)
 }
 
-function Start-DfsExtraction {
+function Start-LKExtraction {
     <#
     .SYNOPSIS
         Extract data from a device
@@ -556,7 +556,7 @@ function Start-DfsExtraction {
     Invoke-Dfs $args
 }
 
-function Start-DfsSnapshot {
+function Start-LKSnapshot {
     <#
     .SYNOPSIS
         Create a forensic snapshot of device paths
@@ -580,7 +580,7 @@ function Start-DfsSnapshot {
     Invoke-Dfs $args
 }
 
-function Get-DfsTimeline {
+function Get-LKTimeline {
     <#
     .SYNOPSIS
         Build a forensic timeline from evidence files
@@ -604,7 +604,7 @@ function Get-DfsTimeline {
     Invoke-Dfs $args
 }
 
-function New-DfsReport {
+function New-LKReport {
     <#
     .SYNOPSIS
         Generate a forensic report
@@ -639,13 +639,13 @@ function New-DfsReport {
 # Export functions
 Export-ModuleMember -Function @(
     'Invoke-Dfs',
-    'Get-DfsDevice',
-    'Get-DfsCase',
-    'New-DfsCase',
-    'Start-DfsExtraction',
-    'Start-DfsSnapshot',
-    'Get-DfsTimeline',
-    'New-DfsReport'
+    'Get-LKDevice',
+    'Get-LKCase',
+    'New-LKCase',
+    'Start-LKExtraction',
+    'Start-LKSnapshot',
+    'Get-LKTimeline',
+    'New-LKReport'
 )
 
 # Export variables (none)
