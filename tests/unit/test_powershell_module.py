@@ -44,13 +44,28 @@ def test_the_fallback_passes_m_dfs_as_separate_tokens(tmp_path: Path) -> None:
     )
 
     result = subprocess.run(
-        ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(script)],
+        [
+            "pwsh",
+            "-NoProfile",
+            "-NonInteractive",
+            # The probe is generated in tmp_path; a runner whose execution
+            # policy refuses unsigned scripts must not fail this test for a
+            # reason that has nothing to do with the module.
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script),
+        ],
         capture_output=True,
         text=True,
         timeout=120,
+        # Run away from the repo root: it holds dfs.bat and the dfs package,
+        # and command discovery must see only the probe bin directory, or
+        # Get-DfsCommand resolves a real dfs instead of the fallback.
+        cwd=tmp_path,
     )
 
-    assert result.returncode == 0, result.stderr
-    assert argv_file.exists(), f"python was never invoked: {result.stderr}"
+    assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+    assert argv_file.exists(), f"python was never invoked: {result.stdout}\n{result.stderr}"
     assert argv_file.read_text(encoding="ascii").split() == ["-m", "dfs", "device", "list"]
     assert result.stdout.strip().endswith("python|-m|dfs")

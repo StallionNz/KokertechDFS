@@ -74,7 +74,9 @@ class TestSetupFailures:
         message = capsys.readouterr().err
         assert "maturin" in message
         assert "uv strips CARGO" in message
-        assert "/home/me/.cargo/bin" in message
+        # The message carries the platform's own separator: on Windows the
+        # same directory prints with backslashes.
+        assert str(pathlib.Path(tools["cargo"]).parent) in message
 
     def test_wrong_interpreter_is_refused_with_the_recreate_hint(self, monkeypatch, capsys) -> None:
         monkeypatch.setattr(floor, "run", lambda *_args, **_kwargs: _completed(0, "3.13.2\n"))

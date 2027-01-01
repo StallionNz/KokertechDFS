@@ -39,7 +39,11 @@ def test_an_oversized_capture_is_never_read_whole(
     real_read_bytes = pathlib.Path.read_bytes
 
     def recording_read_bytes(self: pathlib.Path) -> bytes:
-        reads.append(self)
+        # Only the capture counts: importing the fallback parser on some
+        # platforms reads its own data files through Path.read_bytes, and
+        # that is not the oversized capture being read whole.
+        if self == capture:
+            reads.append(self)
         return real_read_bytes(self)
 
     monkeypatch.setattr(pathlib.Path, "read_bytes", recording_read_bytes)

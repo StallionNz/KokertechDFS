@@ -69,14 +69,25 @@ def test_runtime_session_sigbreak_finalizes_and_restores(tmp_path: Path, monkeyp
     monkeypatch.setattr(runtime, "FridaManager", _Manager)
 
     original = signal.getsignal(signal.SIGBREAK)
-    seen: list[int] = []
 
-    def _fire(_signum, _frame) -> None:  # pragma: no cover - replaced by engine handler
-        seen.append(_signum)
+    def _deliver() -> None:
+        # Wait until the engine has actually installed its handler: a fixed
+        # delay races case registration on a slow runner, and a SIGBREAK
+        # delivered before installation takes the default disposition and
+        # kills the whole test process instead of this session.
+        for _ in range(500):
+            handler = signal.getsignal(signal.SIGBREAK)
+            if handler is not original and callable(handler):
+                # Deliver to the installed handler rather than
+                # raise_signal: on Windows that sends CTRL_BREAK_EVENT to
+                # the process group, which a CI runner without a console
+                # cannot deliver, so the session would hang to the timeout.
+                # The handler is the unit under test either way.
+                handler(signal.SIGBREAK, None)
+                return
+            threading.Event().wait(0.01)
 
-    # The engine replaces whatever is installed; capture via the timer firing
-    # after the engine installs its handler.
-    timer = threading.Timer(0.2, lambda: signal.raise_signal(signal.SIGBREAK))
+    timer = threading.Timer(0.05, _deliver)
     timer.start()
     try:
         runtime._run_runtime_session(

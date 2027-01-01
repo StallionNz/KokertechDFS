@@ -149,8 +149,14 @@ def _run_runtime_session(
         pending_resume()
     console.print("Running. Press Ctrl+C to stop.")
 
+    interrupt_event = threading.Event()
+
     def _handle_interrupt(signum: int, _frame: Any) -> None:
-        raise KeyboardInterrupt(f"session stopped via signal {signum}")
+        # Set the event instead of raising: a handler that raises only
+        # interrupts the thread it runs on, and Windows delivers SIGBREAK
+        # through a console-control thread, so the raise could land
+        # anywhere except the session loop. The loop below owns the exit.
+        interrupt_event.set()
 
     # On Windows, Ctrl+Break maps to SIGBREAK, which has no Python handler
     # by default: the OS terminates the process outright (0xC000013A) and
@@ -161,8 +167,13 @@ def _run_runtime_session(
         previous_sigbreak = signal.signal(signal.SIGBREAK, _handle_interrupt)
     status = "completed"
     try:
-        while stop_event is None or not stop_event.wait(1):
-            pass
+        while not interrupt_event.is_set():
+            if stop_event is not None and stop_event.wait(0.05):
+                break
+            if stop_event is None:
+                interrupt_event.wait(0.05)
+        if interrupt_event.is_set():
+            status = "interrupted"
     except KeyboardInterrupt:
         status = "interrupted"
         return
