@@ -68,6 +68,8 @@ jobs:
           workspaces: dfs-core/fuzz -> target
 
       - uses: taiki-e/install-action@82fc405565b9cf90abfe700ba43b4751ce2fe422  # cargo-fuzz
+              with:
+                tool: cargo-fuzz
 
       # Replay the committed seeds before spending the budget on mutation: a seed
       # that no longer parses fails here in seconds, and the failure names the
