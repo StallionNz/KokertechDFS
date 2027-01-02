@@ -18,7 +18,7 @@ kokertechdfs = ["resources/*", "resources/fonts/*"]
 
 [project]
 name = "kokertechdfs"
-version = "1.4.1"
+version = "1.4.2"
 description = "GUI for the Dfs DFS forensic device analysis engine"
 readme = "README.md"
 requires-python = ">=3.12"

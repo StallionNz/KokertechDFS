@@ -10,6 +10,26 @@ completes (see `conductor/workflow.md`).
 
 ## [Unreleased]
 
+## [1.4.2] - 2027-01-03
+
+### Fixed
+
+- **CI and native fuzzing green.** Fixed the PowerShell fallback test shim
+  and regenerated the repository graph map so the full CI matrix passes.
+  The fuzz workflow now installs cargo-fuzz correctly, uses the nightly
+  toolchain on the gnu target, and sets `ASAN_OPTIONS=detect_leaks=0` so
+  libpython exit leaks do not fail corpus replay; all five fuzz targets
+  pass a full 300-second run with no crash findings.
+- **Repository URLs corrected.** Homepage, repository and clone URLs now
+  point at `StallionNz/KokertechDFS`, and the stale `dfs.vercel.app`
+  documentation URLs were removed from packaging metadata.
+
+### Changed
+
+- **PyPI publishing is opt-in.** The publish job only runs on a release tag
+  when the `PUBLISH_PYPI` repository variable is set to `true`; cutting a
+  GitHub release no longer attempts a PyPI upload by default.
+
 ### Fixed
 
 - **CI gates green again.** `ty check` failed on the traffic-analysis payload
