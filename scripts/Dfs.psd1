@@ -10,7 +10,7 @@
     PowerShellVersion = '5.1'
     Tags              = @('android', 'forensics', 'security', 'dfs', 'tab-completion')
     LicenseUri        = 'https://www.gnu.org/licenses/gpl-3.0.html'
-    ProjectUri        = 'https://github.com/StallionNz/Dfs'
+    ProjectUri        = 'https://github.com/StallionNz/KokertechDFS'
     ReleaseNotes      = 'Initial release with subcommand, device serial, and case ID completion'
 
     # No nested modules or required modules (click-pwsh is auto-loaded by completion)
@@ -37,7 +37,7 @@
     # Private data
     PrivateData = @{
         PSData = @{
-            ProjectUri   = 'https://github.com/StallionNz/Dfs'
+            ProjectUri   = 'https://github.com/StallionNz/KokertechDFS'
             LicenseUri   = 'https://www.gnu.org/licenses/gpl-3.0.html'
             ReleaseNotes = 'Initial release with subcommand, device serial, and case ID completion'
             Tags         = @('android', 'forensics', 'security', 'dfs', 'tab-completion')

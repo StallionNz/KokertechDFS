@@ -38,7 +38,7 @@ $moduleInfo = @{
     Tags          = @('android', 'forensics', 'security', 'dfs', 'tab-completion')
     PrivateData   = @{
         PSData = @{
-            ProjectUri   = 'https://github.com/StallionNz/Dfs'
+            ProjectUri   = 'https://github.com/StallionNz/KokertechDFS'
             LicenseUri   = 'https://www.gnu.org/licenses/gpl-3.0.html'
             ReleaseNotes = 'Initial release with subcommand, device serial, and case ID completion'
         }

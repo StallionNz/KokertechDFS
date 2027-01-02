@@ -4,8 +4,8 @@ version = "1.4.1"
 edition = "2021"
 description = "Native Rust extension and analysis engine for dfs"
 license = "GPL-3.0-only"
-repository = "https://github.com/StallionNz/Dfs"
-homepage = "https://github.com/StallionNz/Dfs"
+repository = "https://github.com/StallionNz/KokertechDFS"
+homepage = "https://github.com/StallionNz/KokertechDFS"
 documentation = "https://dfs.vercel.app"
 
 [lib]
