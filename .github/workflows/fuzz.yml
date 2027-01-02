@@ -65,7 +65,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@2c76c034f9e32a5d6e2c104dc4df23a22476db04  # nightly
         with:
           toolchain: nightly
-          targets: x86_64-unknown-linux-musl
+          targets: x86_64-unknown-linux-gnu
       - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a  # v2
         with:
           workspaces: dfs-core/fuzz -> target
@@ -79,13 +79,13 @@ jobs:
       # input rather than the fuzzer.
       - name: Replay the committed corpus
         working-directory: dfs-core
-        run: cargo +nightly fuzz run ${{ matrix.target }} fuzz/corpus/${{ matrix.target }} -- -runs=0
+        run: cargo +nightly fuzz run --target x86_64-unknown-linux-gnu ${{ matrix.target }} fuzz/corpus/${{ matrix.target }} -- -runs=0
 
       - name: Fuzz
         working-directory: dfs-core
         env:
           MAX_TOTAL_TIME: ${{ github.event.inputs.max_total_time || env.FUZZ_SECONDS }}
-        run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time="$MAX_TOTAL_TIME"
+        run: cargo +nightly fuzz run --target x86_64-unknown-linux-gnu ${{ matrix.target }} -- -max_total_time="$MAX_TOTAL_TIME"
 
       - name: Upload findings and new corpus entries
         if: always()
