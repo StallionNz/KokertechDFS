@@ -9,7 +9,7 @@ Structural map of this repository, generated from the tree: Python imports parse
 with `ast`, Rust `use` edges matched by regex. Counts are files and non-blank,
 non-comment lines.
 
-- **Python**: 654 modules under `dfs`, `dfs_headless_cli`, `kokertechdfs`, `tests`, `scripts` · 130,066 lines
+- **Python**: 654 modules under `dfs`, `dfs_headless_cli`, `kokertechdfs`, `tests`, `scripts` · 130,095 lines
 - **Rust**: 111 files in `dfs-core`, `dfs-tui` · 23,188 lines
 - **Skipped** (build output, vendored tooling, historical scans): `.agents`, `.git`, `.scratch`, `.venv`, `.venv-312`, `__pycache__`, `build`, `dfs_core.egg-info`, `dist`, `kokertechdfs.egg-info`, `node_modules`, `target`, `_audit*`, `_xray_scan`
 
@@ -17,8 +17,8 @@ non-comment lines.
 
 | Area | Files | Lines | Test files importing it |
 | --- | --- | --- | --- |
-| `tests` | 294 | 45,838 | 11 |
-| `dfs_headless_cli` | 54 | 18,870 | 52 |
+| `tests` | 294 | 45,861 | 11 |
+| `dfs_headless_cli` | 54 | 18,876 | 52 |
 | `dfs-tui` | 93 | 18,799 | 0 |
 | `dfs.modules.exploitation` | 45 | 12,278 | 34 |
 | `kokertechdfs` | 46 | 10,819 | 60 |
@@ -65,7 +65,7 @@ flowchart LR
     n_dfs_modules_security["dfs.modules.security<br/>17 files · 2565 lines"]
   end
   subgraph cli["Headless CLI (dfs_headless_cli/)"]
-    n_dfs_headless_cli["dfs_headless_cli<br/>54 files · 18870 lines"]
+    n_dfs_headless_cli["dfs_headless_cli<br/>54 files · 18876 lines"]
     n_dfs_headless_cli_actions["dfs_headless_cli.actions<br/>2 files · 577 lines"]
     n_dfs_headless_cli_exploit["dfs_headless_cli.exploit<br/>9 files · 3125 lines"]
   end
@@ -78,7 +78,7 @@ flowchart LR
   end
   subgraph harness["Tests and scripts"]
     n_scripts["scripts<br/>19 files · 4626 lines"]
-    n_tests["tests<br/>294 files · 45838 lines"]
+    n_tests["tests<br/>294 files · 45861 lines"]
   end
   n_dfs -->|"6 files"| n_dfs_core
   n_dfs -->|"2 files"| n_dfs_modules_ai

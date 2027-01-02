@@ -478,5 +478,5 @@ This project is licensed under the **GNU General Public License v3.0** (`GPL-3.0
 ---
 
 <p align="center">
-  <em>Developed by StallionNz &bull
+  <em>Developed by StallionNz</em>
 </p>

@@ -6,12 +6,16 @@ string as an executable — so on the one host the fallback exists for, every
 cmdlet throws. `Get-DfsDevices` swallows the throw into ``@()``, which makes a
 failed listing look like no device attached.
 
-The probe replaces ``python`` with a batch file that records its argv, so the
-test reads the tokens the module really passed.
+The probe replaces ``python`` with a shim that records its argv, so the
+test reads the tokens the module really passed. The shim is a batch file on
+Windows and a shell script elsewhere: pwsh ships on the Linux CI runners
+too, where a ``.cmd`` probe can never execute and the fallback went
+untested-by-failure instead of tested.
 """
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -30,9 +34,14 @@ def test_the_fallback_passes_m_dfs_as_separate_tokens(tmp_path: Path) -> None:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     argv_file = tmp_path / "argv.txt"
-    (bin_dir / "python.cmd").write_text(
-        f'@echo off\r\necho %* > "{argv_file}"\r\n', encoding="ascii"
-    )
+    if os.name == "nt":
+        (bin_dir / "python.cmd").write_text(
+            f'@echo off\r\necho %* > "{argv_file}"\r\n', encoding="ascii"
+        )
+    else:
+        shim = bin_dir / "python"
+        shim.write_text(f'#!/bin/sh\necho "$@" > "{argv_file}"\n', encoding="ascii")
+        shim.chmod(0o755)
     script = tmp_path / "probe.ps1"
     script.write_text(
         "$ErrorActionPreference = 'Stop'\n"
