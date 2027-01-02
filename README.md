@@ -478,5 +478,5 @@ This project is licensed under the **GNU General Public License v3.0** (`GPL-3.0
 ---
 
 <p align="center">
-  <em>Developed by StallionNz &bull; Documentation at <a href="https://dfs.vercel.app">dfs.vercel.app</a></em>
+  <em>Developed by StallionNz &bull
 </p>
