@@ -6,7 +6,6 @@ description = "Terminal UI crate for dfs"
 license = "GPL-3.0-only"
 repository = "https://github.com/StallionNz/KokertechDFS"
 homepage = "https://github.com/StallionNz/KokertechDFS"
-documentation = "https://dfs.vercel.app"
 
 [lib]
 name = "dfs_tui"

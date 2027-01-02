@@ -9,7 +9,7 @@ description = "Dfs: Android security research, forensics, and ethical hacking to
 readme = "README.md"
 requires-python = ">=3.12"
 authors = [{ name = "StallionNz" }]
-urls = { Homepage = "https://github.com/StallionNz/KokertechDFS", Documentation = "https://dfs.vercel.app" }
+urls = { Homepage = "https://github.com/StallionNz/KokertechDFS" }
 classifiers = [
   "Development Status :: 4 - Beta",
   "Environment :: Console",
