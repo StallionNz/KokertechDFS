@@ -271,8 +271,8 @@ Start-DfsExtraction -Type sms -Serial <TAB> -CaseDir .\cases\CASE-001
 
 ```bash
 # Clone the repository
-git clone https://github.com/StallionNz/Dfs.git
-cd Dfs
+git clone https://github.com/StallionNz/KokertechDFS.git
+cd KokertechDFS
 
 # Create environment and install base dependencies
 uv venv

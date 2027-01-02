@@ -143,8 +143,8 @@ To maintain legal admissibility under Federal Rules of Evidence (FRE Rule 902(14
 
 ```bash
 # Clone the repository
-git clone https://github.com/StallionNz/Dfs.git
-cd Dfs
+git clone https://github.com/StallionNz/KokertechDFS.git
+cd KokertechDFS
 
 # Create Python 3.12+ virtual environment
 uv venv
