@@ -573,7 +573,7 @@ jobs:
               (Get-ChildItem dist/kokertechdfs-*.zip | Select-Object -ExpandProperty FullName) `
               dist/SHA256SUMS
           }
- if ($LASTEXITCODE -ne 0) { throw "gh release publish failed with exit code $LASTEXITCODE" }
+          if ($LASTEXITCODE -ne 0) { throw "gh release publish failed with exit code $LASTEXITCODE" }
 
   # A tag produced a GitHub release but never reached an index, so `pip install
   # dfs` installed nothing and "the shipped package" was whatever had been built
